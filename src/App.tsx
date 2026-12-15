@@ -1,0 +1,688 @@
+import { Archive, Bell, Search, Tag, Trash2, X } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { ConfirmDialog, ShortcutsModal } from './components/ConfirmDialog'
+import { EditLabelsModal } from './components/EditLabelsModal'
+import { NoteCard } from './components/NoteCard'
+import { NoteComposer, type NoteComposerHandle } from './components/NoteComposer'
+import { AppHeader } from './components/AppHeader'
+import { NoteModal } from './components/NoteModal'
+import { AppSidebar } from './components/AppSidebar'
+import { SearchExploreView } from './components/SearchExploreView'
+import { useNoteVault } from './hooks/useNoteVault'
+import { APP_NAME } from './lib/brand'
+import { estimateNoteHeight } from './lib/notes'
+import { hasPrimaryModifier, isEditableTarget } from './lib/shortcuts'
+import type { Note } from './types/note'
+
+function useMasonryColumnCount(
+  containerRef: React.RefObject<HTMLDivElement | null>,
+  viewMode: 'grid' | 'list',
+) {
+  const [gridColumns, setGridColumns] = useState(3)
+
+  useEffect(() => {
+    if (viewMode === 'list') return
+    const element = containerRef.current
+    if (!element) return
+
+    const update = () => {
+      const width = element.clientWidth
+      const next = Math.max(1, Math.floor((width + 16) / (240 + 16)))
+      setGridColumns(Math.min(5, next))
+    }
+
+    update()
+    const observer = new ResizeObserver(update)
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [containerRef, viewMode])
+
+  return viewMode === 'list' ? 1 : gridColumns
+}
+
+function distributeMasonryColumns(notes: Note[], columnCount: number): Note[][] {
+  const cols: Note[][] = Array.from({ length: columnCount }, () => [])
+  const heights = Array.from({ length: columnCount }, () => 0)
+
+  for (const note of notes) {
+    let shortestIdx = 0
+    for (let i = 1; i < columnCount; i += 1) {
+      if (heights[i] < heights[shortestIdx]) {
+        shortestIdx = i
+      }
+    }
+    cols[shortestIdx].push(note)
+    heights[shortestIdx] += estimateNoteHeight(note) + 16
+  }
+
+  return cols
+}
+
+export function App() {
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
+  const [editLabelsOpen, setEditLabelsOpen] = useState(false)
+  const [shortcutsOpen, setShortcutsOpen] = useState(false)
+  const [confirmEmptyTrash, setConfirmEmptyTrash] = useState(false)
+  const [pendingDeleteForever, setPendingDeleteForever] = useState<Note | null>(null)
+  const [focusedNoteId, setFocusedNoteId] = useState<string | null>(null)
+
+  const mainRef = useRef<HTMLDivElement>(null)
+  const composerRef = useRef<NoteComposerHandle>(null)
+
+  const {
+    vaultPath,
+    isDefaultVault,
+    visibleNotes,
+    labels,
+    route,
+    setRoute,
+    enterSearchMode,
+    exitSearchMode,
+    theme,
+    setTheme,
+    viewMode,
+    setViewMode,
+    searchQuery,
+    setSearchQuery,
+    colorFilter,
+    setColorFilter,
+    labelFilter,
+    setLabelFilter,
+    typeFilter,
+    setTypeFilter,
+    hasSearchCriteria,
+    availableSearchColors,
+    selectedIds,
+    toggleSelectNote,
+    clearSelection,
+    bulkUpdate,
+    activeNote,
+    setActiveNoteId,
+    loading,
+    syncing,
+    error,
+    clearError,
+    toast,
+    showToast,
+    dismissToast,
+    refreshWorkspace,
+    openVault,
+    upsertNote,
+    patchNote,
+    moveNoteOrder,
+    toggleArchive,
+    moveToTrash,
+    restoreFromTrash,
+    deleteForever,
+    emptyTrash,
+    duplicateNote,
+    toggleNoteTask,
+    addLabel,
+    renameLabel,
+    deleteLabel,
+    attachImageFromFile,
+  } = useNoteVault()
+
+  const columnCount = useMasonryColumnCount(mainRef, viewMode)
+
+  const pinnedNotes = useMemo(() => {
+    if (route.kind === 'trash' || route.kind === 'search') return []
+    return visibleNotes.filter((n) => n.pinned)
+  }, [route.kind, visibleNotes])
+
+  const otherNotes = useMemo(() => {
+    if (route.kind === 'trash') return visibleNotes
+    if (route.kind === 'search') return visibleNotes.filter((n) => !n.archived)
+    return visibleNotes.filter((n) => !n.pinned)
+  }, [route.kind, visibleNotes])
+
+  const archivedSearchNotes = useMemo(
+    () => (route.kind === 'search' ? visibleNotes.filter((n) => n.archived) : []),
+    [route.kind, visibleNotes],
+  )
+
+  const orderedVisibleNotes = useMemo(
+    () => [...pinnedNotes, ...otherNotes, ...archivedSearchNotes],
+    [archivedSearchNotes, otherNotes, pinnedNotes],
+  )
+
+  useEffect(() => {
+    document.title = route.kind === 'label' ? `${route.label} · ${APP_NAME}` : APP_NAME
+  }, [route])
+
+  useEffect(() => {
+    // Once the theme icons are mounted, exclude the static fallbacks from icon selection.
+    document.head.querySelectorAll('link[data-default-favicon]').forEach((link) => link.remove())
+  }, [])
+
+  useEffect(() => {
+    if (!focusedNoteId) return
+    const el = mainRef.current?.querySelector<HTMLElement>(`[data-note-id="${focusedNoteId}"]`)
+    el?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+  }, [focusedNoteId])
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (editLabelsOpen || confirmEmptyTrash || pendingDeleteForever) {
+        return
+      }
+
+      // ⌘ + / works globally to toggle Keyboard Shortcuts help
+      if (
+        hasPrimaryModifier(event) &&
+        !event.altKey &&
+        !event.shiftKey &&
+        (event.code === 'Slash' || event.key === '/')
+      ) {
+        event.preventDefault()
+        setShortcutsOpen((prev) => !prev)
+        return
+      }
+
+      if (shortcutsOpen) return
+      if (activeNote) return
+
+      // ⌘ + g: toggle Grid <-> List view
+      if (hasPrimaryModifier(event) && !event.altKey && !event.shiftKey && event.code === 'KeyG') {
+        event.preventDefault()
+        setViewMode((prev) => (prev === 'grid' ? 'list' : 'grid'))
+        return
+      }
+
+      // ⌘ + a: select all visible notes when not typing inside an editor/input
+      if (
+        hasPrimaryModifier(event) &&
+        !event.altKey &&
+        !event.shiftKey &&
+        event.code === 'KeyA' &&
+        !isEditableTarget(event.target)
+      ) {
+        if (route.kind !== 'trash' && orderedVisibleNotes.length > 0) {
+          event.preventDefault()
+          const allIds = orderedVisibleNotes.map((n) => n.id)
+          const missing = allIds.filter((id) => !selectedIds.includes(id))
+          if (missing.length === 0) {
+            clearSelection()
+          } else {
+            missing.forEach((id) => toggleSelectNote(id))
+          }
+        }
+        return
+      }
+
+      if (hasPrimaryModifier(event) || event.altKey) return
+      if (isEditableTarget(event.target)) return
+
+      const code = event.code
+      const key = event.key
+
+      if (key === '?') {
+        event.preventDefault()
+        setShortcutsOpen(true)
+        return
+      }
+
+      if ((code === 'KeyC' || key === 'c' || key === 'C') && !event.shiftKey) {
+        if (route.kind !== 'trash' && route.kind !== 'archive' && route.kind !== 'search') {
+          event.preventDefault()
+          composerRef.current?.openNote()
+        }
+        return
+      }
+
+      if ((code === 'KeyL' || key === 'l' || key === 'L') && !event.shiftKey) {
+        if (route.kind !== 'trash' && route.kind !== 'archive' && route.kind !== 'search') {
+          event.preventDefault()
+          composerRef.current?.openChecklist()
+        }
+        return
+      }
+
+      if (key === '/' && !event.shiftKey) {
+        event.preventDefault()
+        enterSearchMode()
+        window.requestAnimationFrame(() => {
+          document.getElementById('cn-global-search-input')?.focus()
+        })
+        return
+      }
+
+      if (key === 'Escape') {
+        if (selectedIds.length > 0) {
+          clearSelection()
+        } else if (focusedNoteId) {
+          setFocusedNoteId(null)
+        } else if (route.kind === 'search') {
+          exitSearchMode()
+        }
+        return
+      }
+
+      if ((code === 'KeyJ' || code === 'KeyK') && orderedVisibleNotes.length > 0) {
+        event.preventDefault()
+        const delta: -1 | 1 = code === 'KeyJ' ? 1 : -1
+
+        // Shift + j / k: reorder focused note within its section
+        if (event.shiftKey) {
+          if (!focusedNoteId) return
+          const targetSection = pinnedNotes.some((n) => n.id === focusedNoteId)
+            ? pinnedNotes
+            : otherNotes.some((n) => n.id === focusedNoteId)
+              ? otherNotes
+              : archivedSearchNotes
+          void moveNoteOrder(focusedNoteId, delta, targetSection)
+          return
+        }
+
+        // j / k: move focus between note cards
+        const currentIdx = focusedNoteId
+          ? orderedVisibleNotes.findIndex((n) => n.id === focusedNoteId)
+          : -1
+        const nextIdx =
+          currentIdx === -1
+            ? delta > 0
+              ? 0
+              : orderedVisibleNotes.length - 1
+            : (currentIdx + delta + orderedVisibleNotes.length) % orderedVisibleNotes.length
+        setFocusedNoteId(orderedVisibleNotes[nextIdx].id)
+        return
+      }
+
+      if (key === 'Enter' && focusedNoteId) {
+        event.preventDefault()
+        setActiveNoteId(focusedNoteId)
+        return
+      }
+
+      if (code === 'KeyX' && !event.shiftKey && focusedNoteId) {
+        if (route.kind !== 'trash') {
+          event.preventDefault()
+          toggleSelectNote(focusedNoteId)
+        }
+        return
+      }
+
+      if (code === 'KeyF' && !event.shiftKey && (selectedIds.length > 0 || focusedNoteId)) {
+        if (route.kind === 'trash') return
+        event.preventDefault()
+        if (selectedIds.length > 0) {
+          const anyUnpinned = orderedVisibleNotes.some(
+            (n) => selectedIds.includes(n.id) && !n.trashed && !n.pinned,
+          )
+          void bulkUpdate(
+            () => ({ pinned: anyUnpinned, archived: false }),
+            anyUnpinned ? '已置顶选中记事' : '已取消置顶',
+            true,
+          )
+        } else if (focusedNoteId) {
+          const target = orderedVisibleNotes.find((n) => n.id === focusedNoteId)
+          if (target && !target.trashed) {
+            void patchNote(target, { pinned: !target.pinned, archived: false })
+          }
+        }
+        return
+      }
+
+      if (code === 'KeyE' && !event.shiftKey && (selectedIds.length > 0 || focusedNoteId)) {
+        if (route.kind === 'trash') return
+        event.preventDefault()
+        if (selectedIds.length > 0) {
+          void bulkUpdate(() => ({ archived: true, pinned: false }), '记事已归档', true)
+        } else if (focusedNoteId) {
+          const target = orderedVisibleNotes.find((n) => n.id === focusedNoteId)
+          if (target && !target.trashed) void toggleArchive(target)
+        }
+        return
+      }
+
+      if ((key === 'Delete' || key === 'Backspace' || key === '#') && (selectedIds.length > 0 || focusedNoteId)) {
+        if (route.kind === 'trash') return
+        event.preventDefault()
+        if (selectedIds.length > 0) {
+          void bulkUpdate(() => ({ trashed: true, pinned: false }), '记事已移至回收站', true)
+        } else if (focusedNoteId) {
+          const target = orderedVisibleNotes.find((n) => n.id === focusedNoteId)
+          if (target && !target.trashed) void moveToTrash(target)
+        }
+      }
+    }
+
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [
+    activeNote,
+    archivedSearchNotes,
+    bulkUpdate,
+    clearSelection,
+    confirmEmptyTrash,
+    editLabelsOpen,
+    enterSearchMode,
+    exitSearchMode,
+    focusedNoteId,
+    moveNoteOrder,
+    moveToTrash,
+    orderedVisibleNotes,
+    otherNotes,
+    patchNote,
+    pendingDeleteForever,
+    pinnedNotes,
+    route.kind,
+    selectedIds,
+    setActiveNoteId,
+    setViewMode,
+    shortcutsOpen,
+    toggleArchive,
+    toggleSelectNote,
+  ])
+
+  const handleCopyNoteText = (note: Note) => {
+    const text = note.title ? `${note.title}\n\n${note.content}` : note.content
+    void navigator.clipboard
+      ?.writeText(text)
+      .then(() => showToast('已复制记事内容'))
+      .catch(() => showToast('复制失败，请检查剪贴板权限'))
+  }
+
+  const showSectionHeaders = pinnedNotes.length > 0 && otherNotes.length > 0
+
+  const renderSection = (sectionNotes: Note[], heading?: string) => {
+    if (sectionNotes.length === 0) return null
+    const cols = distributeMasonryColumns(sectionNotes, columnCount)
+
+    return (
+      <section className="cn-section">
+        {heading ? <div className="cn-section-heading">{heading}</div> : null}
+        <div
+          className={`cn-masonry ${viewMode === 'list' ? 'is-list' : ''}`}
+          style={
+            viewMode === 'grid'
+              ? { gridTemplateColumns: `repeat(${columnCount}, 240px)` }
+              : undefined
+          }
+        >
+          {cols.map((colNotes, colIdx) => (
+            <div key={colIdx} className="cn-masonry-col">
+              {colNotes.map((note) => (
+                <NoteCard
+                  key={note.id}
+                  note={note}
+                  theme={theme}
+                  selected={selectedIds.includes(note.id)}
+                  focused={focusedNoteId === note.id}
+                  searchQuery={route.kind === 'search' ? searchQuery : ''}
+                  allLabels={labels}
+                  onSelectToggle={toggleSelectNote}
+                  onOpen={setActiveNoteId}
+                  onNavigateLabel={(label) => setRoute({ kind: 'label', label })}
+                  onPatch={patchNote}
+                  onToggleTask={toggleNoteTask}
+                  onToggleArchive={toggleArchive}
+                  onMoveToTrash={moveToTrash}
+                  onRestore={restoreFromTrash}
+                  onRequestDeleteForever={setPendingDeleteForever}
+                  onDuplicate={duplicateNote}
+                  onCopyText={handleCopyNoteText}
+                  onCreateLabel={addLabel}
+                  onAttachImage={attachImageFromFile}
+                />
+              ))}
+            </div>
+          ))}
+        </div>
+      </section>
+    )
+  }
+
+  const emptyIcon = () => {
+    switch (route.kind) {
+      case 'reminders':
+        return <Bell size={96} strokeWidth={1.1} />
+      case 'archive':
+        return <Archive size={96} strokeWidth={1.1} />
+      case 'trash':
+        return <Trash2 size={96} strokeWidth={1.1} />
+      case 'label':
+        return <Tag size={96} strokeWidth={1.1} />
+      case 'search':
+        return <Search size={96} strokeWidth={1.1} />
+      default:
+        return <span className="cn-empty-crow" aria-hidden="true" />
+    }
+  }
+
+  const emptyText = () => {
+    if (route.kind === 'search') return '没有匹配的记事'
+    switch (route.kind) {
+      case 'reminders':
+        return '带有即将到来提醒的记事会显示在这里'
+      case 'archive':
+        return '您归档的记事会显示在这里'
+      case 'trash':
+        return '回收站中没有任何记事'
+      case 'label':
+        return `尚无带有“${route.label}”标签的记事`
+      default:
+        return '您添加的记事会显示在这里'
+    }
+  }
+
+  return (
+    <div className="cn-app" data-sidebar-collapsed={sidebarCollapsed}>
+      <link rel="icon" type="image/png" sizes="16x16" href={`/favicon-${theme}-16.png`} />
+      <link rel="icon" type="image/png" sizes="32x32" href={`/favicon-${theme}-32.png`} />
+      <AppHeader
+        route={route}
+        vaultPath={vaultPath}
+        isDefaultVault={isDefaultVault}
+        searchQuery={searchQuery}
+        onSearchChange={setSearchQuery}
+        colorFilter={colorFilter}
+        onColorFilterChange={setColorFilter}
+        labelFilter={labelFilter}
+        onLabelFilterChange={setLabelFilter}
+        typeFilter={typeFilter}
+        onTypeFilterChange={setTypeFilter}
+        onEnterSearch={enterSearchMode}
+        onExitSearch={exitSearchMode}
+        viewMode={viewMode}
+        onToggleViewMode={() => setViewMode((prev) => (prev === 'grid' ? 'list' : 'grid'))}
+        theme={theme}
+        onToggleTheme={() => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))}
+        syncing={syncing}
+        onRefresh={() => void refreshWorkspace()}
+        onOpenVault={() => void openVault()}
+        onOpenShortcuts={() => setShortcutsOpen(true)}
+        onToggleSidebar={() => setSidebarCollapsed((prev) => !prev)}
+        selectedCount={selectedIds.length}
+        onClearSelection={clearSelection}
+        onBulkPin={() =>
+          void bulkUpdate(() => ({ pinned: true, archived: false }), '已置顶选中记事', true)
+        }
+        onBulkColor={(color) => void bulkUpdate(() => ({ color }), '已更新背景颜色', true)}
+        onBulkToggleLabel={(label) =>
+          void bulkUpdate(
+            (n) => ({
+              labels: n.labels.includes(label) ? n.labels : [...n.labels, label],
+            }),
+            `已添加标签“${label}”`,
+            true,
+          )
+        }
+        onBulkCreateLabel={addLabel}
+        onBulkArchive={() =>
+          void bulkUpdate(() => ({ archived: true, pinned: false }), '记事已归档', true)
+        }
+        onBulkTrash={() =>
+          void bulkUpdate(() => ({ trashed: true, pinned: false }), '记事已移至回收站', true)
+        }
+        allLabels={labels}
+      />
+
+      <div className="cn-shell-body">
+        <AppSidebar
+          collapsed={sidebarCollapsed}
+          route={route}
+          labels={labels}
+          vaultPath={vaultPath}
+          onNavigate={setRoute}
+          onOpenEditLabels={() => setEditLabelsOpen(true)}
+        />
+
+        <main className="cn-main" ref={mainRef}>
+          {error ? (
+            <div className="cn-error-banner" role="alert">
+              <span>{error}</span>
+              <button type="button" onClick={clearError}>
+                <X size={14} />
+              </button>
+            </div>
+          ) : null}
+
+          {route.kind === 'trash' ? (
+            <div className="cn-trash-banner">
+              <span>回收站中的记事会在本地目录保留，可随时还原或彻底删除。</span>
+              {visibleNotes.length > 0 ? (
+                <button
+                  type="button"
+                  className="cn-trash-empty-btn"
+                  onClick={() => setConfirmEmptyTrash(true)}
+                >
+                  清空回收站
+                </button>
+              ) : null}
+            </div>
+          ) : route.kind !== 'archive' && route.kind !== 'search' ? (
+            <NoteComposer
+              ref={composerRef}
+              route={route}
+              theme={theme}
+              allLabels={labels}
+              onSaveNewNote={upsertNote}
+              onCreateLabel={addLabel}
+              onAttachImage={attachImageFromFile}
+            />
+          ) : null}
+
+          {loading ? (
+            <div className="cn-empty-state">
+              <div className="cn-empty-text">正在加载记事…</div>
+            </div>
+          ) : route.kind === 'search' && !hasSearchCriteria ? (
+            <SearchExploreView
+              theme={theme}
+              labels={labels}
+              availableColors={availableSearchColors}
+              onSelectType={setTypeFilter}
+              onSelectLabel={setLabelFilter}
+              onSelectColor={setColorFilter}
+            />
+          ) : visibleNotes.length === 0 ? (
+            <div className="cn-empty-state">
+              <div className="cn-empty-icon">{emptyIcon()}</div>
+              <div className="cn-empty-text">{emptyText()}</div>
+            </div>
+          ) : route.kind === 'search' ? (
+            <div className="cn-notes-container">
+              {renderSection(otherNotes, archivedSearchNotes.length > 0 ? '记事' : undefined)}
+              {renderSection(archivedSearchNotes, '归档')}
+            </div>
+          ) : (
+            <div className="cn-notes-container">
+              {renderSection(pinnedNotes, showSectionHeaders ? '已固定' : undefined)}
+              {renderSection(otherNotes, showSectionHeaders ? '其他' : undefined)}
+            </div>
+          )}
+        </main>
+      </div>
+
+      {activeNote ? (
+        <NoteModal
+          key={activeNote.id}
+          note={activeNote}
+          theme={theme}
+          allLabels={labels}
+          onClose={() => setActiveNoteId(null)}
+          onPatch={patchNote}
+          onToggleArchive={toggleArchive}
+          onMoveToTrash={moveToTrash}
+          onRestore={restoreFromTrash}
+          onRequestDeleteForever={setPendingDeleteForever}
+          onDuplicate={duplicateNote}
+          onCopyText={handleCopyNoteText}
+          onCreateLabel={addLabel}
+          onAttachImage={attachImageFromFile}
+        />
+      ) : null}
+
+      {editLabelsOpen ? (
+        <EditLabelsModal
+          labels={labels}
+          onClose={() => setEditLabelsOpen(false)}
+          onCreateLabel={addLabel}
+          onRenameLabel={renameLabel}
+          onDeleteLabel={deleteLabel}
+        />
+      ) : null}
+
+      {shortcutsOpen ? <ShortcutsModal onClose={() => setShortcutsOpen(false)} /> : null}
+
+      {confirmEmptyTrash ? (
+        <ConfirmDialog
+          title="要清空回收站吗？"
+          message="回收站中的所有记事都将被永久删除（磁盘上的对应 .md 文件也会移除），此操作无法撤销。"
+          confirmLabel="清空回收站"
+          destructive
+          onCancel={() => setConfirmEmptyTrash(false)}
+          onConfirm={() => {
+            void emptyTrash()
+            setConfirmEmptyTrash(false)
+          }}
+        />
+      ) : null}
+
+      {pendingDeleteForever ? (
+        <ConfirmDialog
+          title="要永久删除记事吗？"
+          message={`将从本地磁盘永久删除“${pendingDeleteForever.title || pendingDeleteForever.fileName}”，此操作无法撤销。`}
+          confirmLabel="删除"
+          destructive
+          onCancel={() => setPendingDeleteForever(null)}
+          onConfirm={() => {
+            void deleteForever(pendingDeleteForever)
+            setPendingDeleteForever(null)
+          }}
+        />
+      ) : null}
+
+      {toast ? (
+        <div className="cn-snackbar" role="status">
+          <span>{toast.message}</span>
+          <div className="cn-snackbar-actions">
+            {toast.undo ? (
+              <button
+                type="button"
+                className="cn-snackbar-undo"
+                onClick={() => {
+                  toast.undo?.()
+                  dismissToast()
+                }}
+              >
+                撤销
+              </button>
+            ) : null}
+            <button
+              type="button"
+              className="cn-snackbar-close"
+              onClick={dismissToast}
+              aria-label="关闭通知"
+            >
+              <X size={15} />
+            </button>
+          </div>
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
+export default App

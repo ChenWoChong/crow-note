@@ -1,0 +1,23 @@
+[package]
+name = "crow-note"
+version = "0.2.0"
+description = "A minimal local-first macOS Markdown notes app built with Tauri v2, Rust, and Milkdown."
+authors = ["Crow Note"]
+edition = "2021"
+
+[lib]
+name = "crow_note_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tauri = { version = "2", features = ["protocol-asset"] }
+tauri-plugin-dialog = "2"
+
+# Keep Rust macro metadata available to the macOS release build.
+[profile.release.build-override]
+strip = "none"

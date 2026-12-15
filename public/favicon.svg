@@ -1,0 +1,121 @@
+<svg xmlns:xlink="http://www.w3.org/1999/xlink" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2000 2000">
+  <title>Crow Note</title>
+  <defs>
+    <clipPath id="outline">
+      <path d="M107 1534
+        C116 1365 200 1273 298 1150
+        C443 979 379 729 565 500
+        C668 368 836 298 990 298
+        C1201 298 1325 405 1416 529
+        C1428 543 1464 551 1515 566
+        C1725 620 1843 714 1893 880
+        C1724 823 1434 803 1321 920
+        C1206 1032 1331 1170 1263 1400
+        C1212 1558 1059 1676 860 1677
+        C625 1677 455 1503 179 1734
+        C193 1609 285 1473 382 1397
+        C256 1409 173 1462 107 1534Z"/>
+    </clipPath>
+    <linearGradient id="neck" x1="45%" y1="14%" x2="30%" y2="87%">
+      <stop stop-color="#5556bb"/>
+      <stop offset=".29" stop-color="#4d2ca3"/>
+      <stop offset=".58" stop-color="#422b9e"/>
+      <stop offset="1" stop-color="#3e60ab"/>
+    </linearGradient>
+    <radialGradient id="cheek" cx="78%" cy="35%" r="40%">
+      <stop stop-color="#8e41c9"/>
+      <stop offset=".48" stop-color="#7829b9" stop-opacity=".74"/>
+      <stop offset="1" stop-color="#8525b6" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="tail" x1="15%" y1="83%" x2="69%" y2="67%">
+      <stop stop-color="#f764d3"/>
+      <stop offset=".26" stop-color="#873bb8"/>
+      <stop offset=".75" stop-color="#6741c8" stop-opacity=".55"/>
+      <stop offset="1" stop-color="#473ba5" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="breast" gradientUnits="userSpaceOnUse" x1="1236" y1="963" x2="1134" y2="1655">
+      <stop stop-color="#ab40e7"/>
+      <stop offset=".36" stop-color="#825be2"/>
+      <stop offset=".78" stop-color="#447ecb"/>
+      <stop offset="1" stop-color="#529ee2"/>
+    </linearGradient>
+    <linearGradient id="hem" gradientUnits="userSpaceOnUse" x1="207" y1="1726" x2="1220" y2="1320">
+      <stop stop-color="#ff74d6"/>
+      <stop offset=".22" stop-color="#a146e2"/>
+      <stop offset=".55" stop-color="#6357d4"/>
+      <stop offset=".86" stop-color="#5373d8" stop-opacity=".28"/>
+      <stop offset="1" stop-color="#5e79e0" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="feathers" gradientUnits="userSpaceOnUse" x1="658" y1="429" x2="267" y2="1405">
+      <stop stop-color="#60f2de"/>
+      <stop offset=".28" stop-color="#5bbfdb"/>
+      <stop offset=".585" stop-color="#6d66e6"/>
+      <stop offset=".785" stop-color="#b553de"/>
+      <stop offset="1" stop-color="#f875d4"/>
+    </linearGradient>
+    <linearGradient id="crown" gradientUnits="userSpaceOnUse" x1="660" y1="414" x2="1360" y2="418">
+      <stop stop-color="#6de7df" stop-opacity="0"/>
+      <stop offset=".37" stop-color="#66c9e8"/>
+      <stop offset=".78" stop-color="#6a78e6"/>
+      <stop offset="1" stop-color="#9965fa"/>
+    </linearGradient>
+    <linearGradient id="ribbon" gradientUnits="userSpaceOnUse" x1="747" y1="380" x2="631" y2="1410">
+      <stop stop-color="#8ffff0" stop-opacity="0"/>
+      <stop offset=".26" stop-color="#93efdc" stop-opacity=".86"/>
+      <stop offset=".49" stop-color="#7bc6f3" stop-opacity=".76"/>
+      <stop offset=".6" stop-color="#7872f0" stop-opacity=".65"/>
+      <stop offset=".88" stop-color="#ac89ff" stop-opacity=".24"/>
+      <stop offset="1" stop-color="#ffb8e6" stop-opacity=".27"/>
+    </linearGradient>
+    <linearGradient id="bill" gradientUnits="userSpaceOnUse" x1="1600" y1="570" x2="1507" y2="817">
+      <stop stop-color="#91dbfa"/>
+      <stop offset=".4" stop-color="#9385e9"/>
+      <stop offset="1" stop-color="#7660dd"/>
+    </linearGradient>
+    <linearGradient id="tip" x1="43%" y1="40%" x2="95%" y2="60%">
+      <stop stop-color="#f774d5" stop-opacity="0"/>
+      <stop offset="1" stop-color="#fe72d6"/>
+    </linearGradient>
+    <radialGradient id="gloss" gradientUnits="userSpaceOnUse" cx="970" cy="1324" r="360">
+      <stop stop-color="#c0dcff"/>
+      <stop offset=".52" stop-color="#b9ceff" stop-opacity=".38"/>
+      <stop offset="1" stop-color="#bbd3ff" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="edge" gradientUnits="userSpaceOnUse" x1="1050" y1="1320" x2="1255" y2="1508">
+      <stop stop-color="#60d8e7" stop-opacity="0"/>
+      <stop offset=".61" stop-color="#5eecdf" stop-opacity=".44"/>
+      <stop offset="1" stop-color="#62fcde"/>
+    </linearGradient>
+    <radialGradient id="forehead" gradientUnits="userSpaceOnUse" cx="1420" cy="429" r="437">
+      <stop stop-color="#9967f7"/>
+      <stop offset=".33" stop-color="#875cf0" stop-opacity=".83"/>
+      <stop offset="1" stop-color="#826fec" stop-opacity="0"/>
+    </radialGradient>
+    <path id="lower" d="M177 1737C333 1498 489 1486 707 1490C1060 1496 1077 1242 1136 1087C1184 961 1270 856 1530 839L1550 1800H177Z"/>
+    <path id="upper" d="M80 1559V220H1500L1420 540C1365 451 1195 410 1035 412C870 414 722 538 744 729C762 886 947 977 930 1191C919 1334 795 1424 567 1401C375 1381 248 1390 107 1534Z"/>
+    <path id="mouth" d="M1172 762C1303 708 1372 632 1420 530L1910 543V894C1746 734 1430 692 1172 762Z"/>
+  </defs>
+  <g clip-path="url(#outline)">
+    <rect width="2000" height="2000" fill="url(#neck)"/>
+    <rect width="2000" height="2000" fill="url(#cheek)"/>
+    <path fill="url(#tail)" d="M90 1290H1030V1820H90Z"/>
+    <g id="lower-feather">
+      <use fill="url(#breast)" xlink:href="#lower"/>
+      <use fill="url(#hem)" xlink:href="#lower"/>
+      <use fill="url(#edge)" xlink:href="#lower"/>
+    </g>
+    <g id="upper-feather">
+      <use fill="url(#feathers)" xlink:href="#upper"/>
+      <path fill="url(#crown)" d="M520 220H1500L1420 540C1365 451 1195 410 1035 412C870 414 722 538 744 729L520 805Z"/>
+      <path fill="url(#ribbon)" d="M107 1534C259 1214 664 1396 639 972C630 822 552 583 781 443C848 402 926 380 1035 412C870 414 722 538 744 729C762 886 947 977 930 1191C919 1334 795 1424 567 1401C375 1381 248 1390 107 1534Z"/>
+      <use fill="url(#gloss)" xlink:href="#upper"/>
+    </g>
+    <rect x="950" y="220" width="950" height="670" fill="url(#forehead)"/>
+    <g id="beak">
+      <use fill="url(#bill)" xlink:href="#mouth"/>
+      <use fill="url(#tip)" xlink:href="#mouth"/>
+      <path fill="white" opacity=".2" d="M1172 762C1427 650 1743 701 1910 894C1746 734 1430 692 1172 762Z"/>
+    </g>
+    <circle id="eye" cx="1079" cy="609" r="69" fill="white"/>
+  </g>
+</svg>
