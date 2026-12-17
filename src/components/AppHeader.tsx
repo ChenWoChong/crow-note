@@ -4,7 +4,8 @@ import {
   FolderOpen,
   Keyboard,
   LayoutGrid,
-  Menu,
+  PanelLeft,
+  Columns3,
   Moon,
   Palette,
   Pin,
@@ -18,16 +19,21 @@ import {
   X,
 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
+import type { WorkspaceView } from '../hooks/useNoteVault'
 import { getColorLabel, getNoteSurface, routeTitle } from '../lib/notes'
-import type { AppRoute, SearchTypeFilter, ThemeMode, ViewMode } from '../types/note'
+import type { AppRoute, SearchTypeFilter, ThemeMode } from '../types/note'
 import { ColorPalettePopover, LabelPickerPopover } from './NotePopovers'
 import { Button } from './ui/button'
 import { Input } from './ui/input'
 
+const views = [
+  ['grid', LayoutGrid, '网格视图'],
+  ['list', Rows3, '列表视图'],
+  ['split', Columns3, '三栏视图'],
+] as const
+
 interface AppHeaderProps {
   route: AppRoute
-  vaultPath: string | null
-  isDefaultVault: boolean
   searchQuery: string
   onSearchChange: (q: string) => void
   colorFilter: string | null
@@ -38,8 +44,8 @@ interface AppHeaderProps {
   onTypeFilterChange: (type: SearchTypeFilter | null) => void
   onEnterSearch: () => void
   onExitSearch: () => void
-  viewMode: ViewMode
-  onToggleViewMode: () => void
+  viewMode: WorkspaceView
+  onViewChange: (view: WorkspaceView) => void
   theme: ThemeMode
   onToggleTheme: () => void
   syncing: boolean
@@ -67,8 +73,6 @@ const TYPE_LABEL: Record<SearchTypeFilter, string> = {
 
 export function AppHeader({
   route,
-  vaultPath,
-  isDefaultVault,
   searchQuery,
   onSearchChange,
   colorFilter,
@@ -80,7 +84,7 @@ export function AppHeader({
   onEnterSearch,
   onExitSearch,
   viewMode,
-  onToggleViewMode,
+  onViewChange,
   theme,
   onToggleTheme,
   syncing,
@@ -125,8 +129,11 @@ export function AppHeader({
     }
   }, [onEnterSearch])
 
-  const vaultName = isDefaultVault ? '默认库' : vaultPath?.split(/[\\/]/).filter(Boolean).at(-1) ?? '笔记库'
   const inSearch = route.kind === 'search'
+  useEffect(() => {
+    if (inSearch) searchInputRef.current?.focus()
+  }, [inSearch])
+
   const hasAnyFilter = Boolean(searchQuery || colorFilter || labelFilter || typeFilter)
 
   if (selectedCount > 0) {
@@ -224,21 +231,20 @@ export function AppHeader({
           title="主菜单"
           aria-label="主菜单"
         >
-          <Menu size={20} />
+          <PanelLeft size={18} />
         </Button>
-
-        {route.kind === 'home' ? (
-          <div className="cn-brand" data-tauri-drag-region>
-            <span className="cn-logo-mark" aria-hidden="true" />
-            <span className="cn-brand-title">{routeTitle(route)}</span>
-          </div>
-        ) : (
-          <span className="cn-route-title" title={routeTitle(route)} data-tauri-drag-region>
-            {routeTitle(route)}
-          </span>
-        )}
       </div>
-
+      <span className="cn-route-title" title={routeTitle(route)} data-tauri-drag-region>
+        {route.kind === 'home' ? '全部笔记' : routeTitle(route)}
+      </span>
+      <div className="cn-view-switch" role="group" aria-label="视图">
+        {views.map(([value, Icon, label]) => (
+          <Button key={value} variant="ghost" size="icon" title={label} aria-label={label}
+            aria-pressed={viewMode === value} onClick={() => onViewChange(value)}>
+            <Icon />
+          </Button>
+        ))}
+      </div>
       <div className="cn-header-center">
         <div className="cn-search-box">
           {inSearch ? (
@@ -366,16 +372,6 @@ export function AppHeader({
           <RefreshCw size={19} />
         </Button>
 
-        <Button
-          variant="ghost"
-          size="icon-lg"
-          onClick={onToggleViewMode}
-          title={viewMode === 'grid' ? '列表视图' : '网格视图'}
-          aria-label={viewMode === 'grid' ? '列表视图' : '网格视图'}
-        >
-          {viewMode === 'grid' ? <Rows3 size={19} /> : <LayoutGrid size={19} />}
-        </Button>
-
         <div className="cn-popover-anchor" ref={settingsRef}>
           <Button
             variant="ghost"
@@ -424,16 +420,6 @@ export function AppHeader({
             </div>
           ) : null}
         </div>
-
-        <Button
-          variant="outline"
-          size="sm"
-          className="cn-vault-pill"
-          onClick={onOpenVault}
-          title={`当前本地笔记库：${vaultPath ?? ''}`}
-        >
-          <span>{vaultName}</span>
-        </Button>
       </div>
     </header>
   )

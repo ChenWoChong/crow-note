@@ -17,7 +17,7 @@
 
 ## 2. 改动隔离原则
 
-- **沿用 Maia 风格**：修改界面前对照 `DESIGN.md` 的浅深色参考图和组件表。优先复用 `src/components/ui/` 下的 shadcn/ui Maia 组件。主题与业务样式集中在 `src/styles/app.css`，不要覆盖现有主题或启用全局样式重置。完成后按 `DESIGN.md` 检查受影响的状态。
+- **沿用第六套融合版**：修改界面前对照 `DESIGN.md` 的浅深色参考图和组件表。保持浅色纯白工作区、浅灰导航栏、绿色操作与选中态，保留三栏、网格和列表。优先复用 `src/components/ui/` 下的 shadcn/ui Maia 组件。主题与业务样式集中在 `src/styles/app.css`，不要覆盖现有主题或启用全局样式重置。完成后按 `DESIGN.md` 检查受影响的状态。
 - **UI / 表现层改动**：修改 `src/components/*`、`src/App.tsx`、`src/styles/app.css` 时，严禁顺手改动 `src/types/note.ts`、`src-tauri/src/models.rs`、Frontmatter Schema 或 Tauri IPC 命令签名；组件严禁绕过 `useNoteVault` 直接调用 `src/lib/tauri.ts` 或 `invoke`。
 - **底层 / 持久化层改动**：重构 `src-tauri/src/commands/vault.rs`、`src/lib/tauri.ts` 或 `src/hooks/useNoteVault.ts` 时，必须保持既有对外行为、排序规则与双运行时（Tauri 桌面端 + 浏览器 `localStorage` 预览）兼容。
 - **数据契约同步**：经明确批准修改实体字段时，必须同步更新 `src/types/note.ts`、`src-tauri/src/models.rs`、`vault.rs` 序列化/反序列化逻辑、对应单测以及 `ARCHITECTURE.md`。

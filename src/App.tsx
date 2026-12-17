@@ -1,14 +1,15 @@
 import { Archive, Bell, Search, Tag, Trash2, X } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ConfirmDialog, ShortcutsModal } from './components/ConfirmDialog'
 import { EditLabelsModal } from './components/EditLabelsModal'
+import { NoteIndex } from './components/NoteIndex'
 import { NoteCard } from './components/NoteCard'
 import { NoteComposer, type NoteComposerHandle } from './components/NoteComposer'
 import { AppHeader } from './components/AppHeader'
 import { NoteModal } from './components/NoteModal'
 import { AppSidebar } from './components/AppSidebar'
 import { SearchExploreView } from './components/SearchExploreView'
-import { useNoteVault } from './hooks/useNoteVault'
+import { useNoteVault, type WorkspaceView } from './hooks/useNoteVault'
 import { APP_NAME } from './lib/brand'
 import { estimateNoteHeight } from './lib/notes'
 import { hasPrimaryModifier, isEditableTarget } from './lib/shortcuts'
@@ -16,12 +17,12 @@ import type { Note } from './types/note'
 
 function useMasonryColumnCount(
   containerRef: React.RefObject<HTMLDivElement | null>,
-  viewMode: 'grid' | 'list',
+  viewMode: WorkspaceView,
 ) {
   const [gridColumns, setGridColumns] = useState(3)
 
   useEffect(() => {
-    if (viewMode === 'list') return
+    if (viewMode !== 'grid') return
     const element = containerRef.current
     if (!element) return
 
@@ -37,7 +38,7 @@ function useMasonryColumnCount(
     return () => observer.disconnect()
   }, [containerRef, viewMode])
 
-  return viewMode === 'list' ? 1 : gridColumns
+  return viewMode === 'grid' ? gridColumns : 1
 }
 
 function distributeMasonryColumns(notes: Note[], columnCount: number): Note[][] {
@@ -66,6 +67,8 @@ export function App() {
   const [pendingDeleteForever, setPendingDeleteForever] = useState<Note | null>(null)
   const [focusedNoteId, setFocusedNoteId] = useState<string | null>(null)
 
+  const [readingPath, setReadingPath] = useState<string | null>(null)
+  const [readerVersion, setReaderVersion] = useState(0)
   const mainRef = useRef<HTMLDivElement>(null)
   const composerRef = useRef<NoteComposerHandle>(null)
 
@@ -123,7 +126,17 @@ export function App() {
     attachImageFromFile,
   } = useNoteVault()
 
+  const split = viewMode === 'split' && route.kind !== 'search'
   const columnCount = useMasonryColumnCount(mainRef, viewMode)
+  const canCreate = route.kind === 'home' || route.kind === 'label' || route.kind === 'reminders'
+  const createNote = useCallback(() => {
+    if (composerRef.current?.isExpanded()) return
+    if (!canCreate) setRoute({ kind: 'home' })
+    window.requestAnimationFrame(() => {
+      if (mainRef.current) mainRef.current.scrollTop = 0
+      composerRef.current?.openNote()
+    })
+  }, [canCreate, setRoute])
 
   const pinnedNotes = useMemo(() => {
     if (route.kind === 'trash' || route.kind === 'search') return []
@@ -145,6 +158,15 @@ export function App() {
     () => [...pinnedNotes, ...otherNotes, ...archivedSearchNotes],
     [archivedSearchNotes, otherNotes, pinnedNotes],
   )
+
+  const readingNote = split
+    ? orderedVisibleNotes.find((note) => note.path === readingPath) ?? orderedVisibleNotes[0]
+    : undefined
+  const editorNote = activeNote ?? readingNote
+
+  useEffect(() => {
+    mainRef.current?.querySelector('.cn-entry[data-current="true"]')?.scrollIntoView({ block: 'nearest' })
+  }, [readingNote?.path])
 
   useEffect(() => {
     document.title = route.kind === 'label' ? `${route.label} · ${APP_NAME}` : APP_NAME
@@ -182,6 +204,12 @@ export function App() {
       if (shortcutsOpen) return
       if (activeNote) return
 
+      if (hasPrimaryModifier(event) && !event.altKey && !event.shiftKey && event.code === 'KeyN') {
+        event.preventDefault()
+        createNote()
+        return
+      }
+
       // ⌘ + g: toggle Grid <-> List view
       if (hasPrimaryModifier(event) && !event.altKey && !event.shiftKey && event.code === 'KeyG') {
         event.preventDefault()
@@ -212,6 +240,7 @@ export function App() {
 
       if (hasPrimaryModifier(event) || event.altKey) return
       if (isEditableTarget(event.target)) return
+      if (event.key === 'Enter' && event.target instanceof Element && event.target.closest('button')) return
 
       const code = event.code
       const key = event.key
@@ -290,7 +319,9 @@ export function App() {
 
       if (key === 'Enter' && focusedNoteId) {
         event.preventDefault()
-        setActiveNoteId(focusedNoteId)
+        const target = orderedVisibleNotes.find((note) => note.id === focusedNoteId)
+        if (split && target) setReadingPath(target.path)
+        else if (target) setActiveNoteId(focusedNoteId)
         return
       }
 
@@ -351,6 +382,8 @@ export function App() {
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [
     activeNote,
+    split,
+    createNote,
     archivedSearchNotes,
     bulkUpdate,
     clearSelection,
@@ -393,7 +426,7 @@ export function App() {
       <section className="cn-section">
         {heading ? <div className="cn-section-heading">{heading}</div> : null}
         <div
-          className={`cn-masonry ${viewMode === 'list' ? 'is-list' : ''}`}
+          className={`cn-masonry ${viewMode !== 'grid' ? 'is-list' : ''}`}
           style={
             viewMode === 'grid'
               ? { gridTemplateColumns: `repeat(${columnCount}, 240px)` }
@@ -466,13 +499,11 @@ export function App() {
   }
 
   return (
-    <div className="cn-app" data-sidebar-collapsed={sidebarCollapsed}>
+    <div className="cn-app" data-sidebar-collapsed={sidebarCollapsed} data-split={split}>
       <link rel="icon" type="image/png" sizes="16x16" href={`/favicon-${theme}-16.png`} />
       <link rel="icon" type="image/png" sizes="32x32" href={`/favicon-${theme}-32.png`} />
       <AppHeader
         route={route}
-        vaultPath={vaultPath}
-        isDefaultVault={isDefaultVault}
         searchQuery={searchQuery}
         onSearchChange={setSearchQuery}
         colorFilter={colorFilter}
@@ -484,11 +515,14 @@ export function App() {
         onEnterSearch={enterSearchMode}
         onExitSearch={exitSearchMode}
         viewMode={viewMode}
-        onToggleViewMode={() => setViewMode((prev) => (prev === 'grid' ? 'list' : 'grid'))}
+        onViewChange={setViewMode}
         theme={theme}
         onToggleTheme={() => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))}
         syncing={syncing}
-        onRefresh={() => void refreshWorkspace()}
+        onRefresh={async () => {
+          await refreshWorkspace()
+          setReaderVersion((version) => version + 1)
+        }}
         onOpenVault={() => void openVault()}
         onOpenShortcuts={() => setShortcutsOpen(true)}
         onToggleSidebar={() => setSidebarCollapsed((prev) => !prev)}
@@ -523,6 +557,13 @@ export function App() {
           route={route}
           labels={labels}
           vaultPath={vaultPath}
+          isDefaultVault={isDefaultVault}
+          onNew={createNote}
+          onSearch={() => {
+            enterSearchMode()
+            document.getElementById('cn-global-search-input')?.focus()
+          }}
+          onOpenVault={() => void openVault()}
           onNavigate={setRoute}
           onOpenEditLabels={() => setEditLabelsOpen(true)}
         />
@@ -550,12 +591,16 @@ export function App() {
                 </button>
               ) : null}
             </div>
-          ) : route.kind !== 'archive' && route.kind !== 'search' ? (
+          ) : canCreate ? (
             <NoteComposer
               ref={composerRef}
               route={route}
               allLabels={labels}
-              onSaveNewNote={upsertNote}
+              onSaveNewNote={async (payload) => {
+                const saved = await upsertNote(payload)
+                if (saved) setReadingPath(saved.path)
+                return saved
+              }}
               onCreateLabel={addLabel}
               onAttachImage={attachImageFromFile}
             />
@@ -578,6 +623,18 @@ export function App() {
               <div className="cn-empty-icon">{emptyIcon()}</div>
               <div className="cn-empty-text">{emptyText()}</div>
             </div>
+          ) : readingNote ? (
+            <NoteIndex
+              notes={orderedVisibleNotes}
+              currentPath={readingNote.path}
+              focusedId={focusedNoteId}
+              selectedIds={selectedIds}
+              onOpen={(note) => {
+                setFocusedNoteId(null)
+                setReadingPath(note.path)
+              }}
+              onToggle={toggleSelectNote}
+            />
           ) : route.kind === 'search' ? (
             <div className="cn-notes-container">
               {renderSection(otherNotes, archivedSearchNotes.length > 0 ? '记事' : undefined)}
@@ -590,25 +647,26 @@ export function App() {
             </div>
           )}
         </main>
-      </div>
 
-      {activeNote ? (
-        <NoteModal
-          key={activeNote.id}
-          note={activeNote}
-          allLabels={labels}
-          onClose={() => setActiveNoteId(null)}
-          onPatch={patchNote}
-          onToggleArchive={toggleArchive}
-          onMoveToTrash={moveToTrash}
-          onRestore={restoreFromTrash}
-          onRequestDeleteForever={setPendingDeleteForever}
-          onDuplicate={duplicateNote}
-          onCopyText={handleCopyNoteText}
-          onCreateLabel={addLabel}
-          onAttachImage={attachImageFromFile}
-        />
-      ) : null}
+        {editorNote ? (
+          <NoteModal
+            key={editorNote.path + ':' + readerVersion}
+            embedded={!activeNote}
+            note={editorNote}
+            allLabels={labels}
+            onClose={() => setActiveNoteId(null)}
+            onPatch={patchNote}
+            onToggleArchive={toggleArchive}
+            onMoveToTrash={moveToTrash}
+            onRestore={restoreFromTrash}
+            onRequestDeleteForever={setPendingDeleteForever}
+            onDuplicate={duplicateNote}
+            onCopyText={handleCopyNoteText}
+            onCreateLabel={addLabel}
+            onAttachImage={attachImageFromFile}
+          />
+        ) : null}
+      </div>
 
       {editLabelsOpen ? (
         <EditLabelsModal

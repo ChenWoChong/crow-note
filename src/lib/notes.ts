@@ -337,6 +337,19 @@ export function getReminderPresets(now = new Date()): { label: string; time: str
   ]
 }
 
+// Only rewrite the rendered URL. The Markdown serializer keeps the original relative link.
+export function resolveMarkdownImage(url: string, notePath?: string): string {
+  if (!notePath || !isTauri() || /^(?:[a-z][a-z0-9+.-]*:|\/)/i.test(url)) return url
+  const directory = notePath.slice(0, notePath.lastIndexOf('/'))
+  try {
+    const relative = decodeURIComponent(url.split(/[?#]/)[0])
+    if (!relative || relative.split('/').includes('..')) return url
+    return convertFileSrc(directory + '/' + relative.replace(/^\.\//, ''))
+  } catch {
+    return url
+  }
+}
+
 export function resolveImageSrc(src: string): string {
   if (!src) return src
   if (src.startsWith('data:') || src.startsWith('http://') || src.startsWith('https://')) {

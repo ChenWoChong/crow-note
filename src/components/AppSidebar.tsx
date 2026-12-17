@@ -1,5 +1,7 @@
-import { Archive, Bell, Pencil, StickyNote, Tag, Trash2 } from 'lucide-react'
+import { Archive, Bell, Pencil, FileText, Plus, Search, FolderOpen, Trash2 } from 'lucide-react'
 import { useState } from 'react'
+import { APP_NAME } from '../lib/brand'
+import { Button } from './ui/button'
 import type { AppRoute } from '../types/note'
 
 interface AppSidebarProps {
@@ -7,6 +9,10 @@ interface AppSidebarProps {
   route: AppRoute
   labels: string[]
   vaultPath: string | null
+  isDefaultVault: boolean
+  onOpenVault: () => void
+  onNew: () => void
+  onSearch: () => void
   onNavigate: (route: AppRoute) => void
   onOpenEditLabels: () => void
 }
@@ -16,11 +22,16 @@ export function AppSidebar({
   route,
   labels,
   vaultPath,
+  isDefaultVault,
+  onOpenVault,
+  onNew,
+  onSearch,
   onNavigate,
   onOpenEditLabels,
 }: AppSidebarProps) {
   const [hoverExpanded, setHoverExpanded] = useState(false)
 
+  const vaultName = isDefaultVault ? '默认库' : vaultPath?.split(/[\\/]/).filter(Boolean).at(-1) ?? '笔记库'
   const isExpanded = !collapsed || hoverExpanded
 
   const isRouteActive = (target: AppRoute) => {
@@ -44,16 +55,29 @@ export function AppSidebar({
         aria-label="主导航"
       >
         <nav className="cn-sidebar-nav">
+          <div className="cn-brand" data-tauri-drag-region>
+            <span className="cn-logo-mark" aria-hidden="true" />
+            {isExpanded && <span className="cn-brand-title">{APP_NAME}</span>}
+          </div>
+          <Button className="cn-create" title="新建笔记 (⌘N)" onClick={onNew}>
+            <Plus />{isExpanded && <>新建笔记<kbd>⌘ N</kbd></>}
+          </Button>
+          <button type="button" className={`cn-nav-item ${route.kind === 'search' ? 'is-active' : ''}`}
+            title="搜索" onClick={onSearch}>
+            <span className="cn-nav-icon"><Search /></span>
+            <span className="cn-nav-label">搜索</span>
+            {isExpanded && <kbd>⌘ K</kbd>}
+          </button>
           <button
             type="button"
             className={`cn-nav-item ${isRouteActive({ kind: 'home' }) ? 'is-active' : ''}`}
             onClick={() => onNavigate({ kind: 'home' })}
-            title="记事"
+            title="全部笔记"
           >
             <span className="cn-nav-icon">
-              <StickyNote size={20} />
+              <FileText size={20} />
             </span>
-            <span className="cn-nav-label">记事</span>
+            <span className="cn-nav-label">全部笔记</span>
           </button>
 
           <button
@@ -68,7 +92,8 @@ export function AppSidebar({
             <span className="cn-nav-label">提醒</span>
           </button>
 
-          {labels.map((label) => (
+          {isExpanded && <span className="cn-label-heading">标签</span>}
+          {labels.map((label, index) => (
             <button
               key={label}
               type="button"
@@ -77,7 +102,7 @@ export function AppSidebar({
               title={label}
             >
               <span className="cn-nav-icon">
-                <Tag size={20} />
+                <i className="cn-label-dot" data-tone={index % 5} />
               </span>
               <span className="cn-nav-label">{label}</span>
             </button>
@@ -120,11 +145,9 @@ export function AppSidebar({
           </button>
         </nav>
 
-        {isExpanded ? (
-          <div className="cn-sidebar-footer" title={vaultPath ?? ''}>
-            <span>本地 Markdown 笔记库</span>
-          </div>
-        ) : null}
+        <Button variant="ghost" className="cn-sidebar-footer" title={vaultPath ?? '切换笔记库'} onClick={onOpenVault}>
+          <FolderOpen />{isExpanded && <span>{vaultName}</span>}
+        </Button>
       </aside>
     </div>
   )

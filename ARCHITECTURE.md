@@ -10,13 +10,13 @@
 - **桌面壳与后端**：Tauri v2 (`tauri 2`, `tauri-plugin-dialog 2`), Rust (edition 2021), `serde` + `serde_json`
 - **前端**：React 19, TypeScript 7 (`tsc -b`), Vite 8, Oxlint
 - **富文本与图标**：`@milkdown/crepe ^7.23.0`（含 ProseMirror / remark）, `lucide-react ^1.72.0`
-- **样式**：shadcn/ui 的 Maia 风格组件源码（Base UI + Tailwind CSS 4），由 Vite 插件编译。应用布局、主题与编辑器样式保留在 `src/styles/app.css`。
+- **样式**：融合版沿用 shadcn/ui Maia 基础组件源码（Base UI + Tailwind CSS 4），由 Vite 插件编译。应用布局、主题与编辑器样式保留在 `src/styles/app.css`。
 
 ### 目录职责与边界
 | 路径 | 职责 | 边界限制 |
 | :--- | :--- | :--- |
 | `src/main.tsx` | React 挂载入口与全局样式引入 | 仅做根节点挂载，不承载业务逻辑 |
-| `src/App.tsx` | 应用主壳、瀑布流分列计算、全局快捷键调度、弹窗编排 | 不直接调用 Tauri IPC 或操作存储 |
+| `src/App.tsx` | 应用主壳、三栏选中路径与内嵌编辑、瀑布流分列计算、全局快捷键调度、弹窗编排 | 不直接调用 Tauri IPC 或操作存储 |
 | `src/components/` | 纯表现与局部交互组件（Header/Sidebar/Card/Composer/Modal/Popovers/Editors） | 通过 Props 接收数据与回调，严禁直接 import `lib/tauri.ts` 或调用 `invoke` |
 | `src/components/ui/` | Maia 基础组件，使用 `src/lib/utils.ts` 的 `cn` 合并样式 | 不依赖笔记、路由或存储，组件只接收属性与回调 |
 | `src/hooks/useNoteVault.ts` | 前端唯一状态容器与业务编排（加载、筛选、排序、CRUD、批量、Undo、路由、主题） | 唯一允许调用 `src/lib/tauri.ts` 的业务层 |
@@ -77,10 +77,11 @@
 - **应用与存储**：Crow Note 的应用标识为 `com.wochong.crownote`，浏览器和桌面端使用 `crow-note:*` 存储键。优先打开上次成功加载的库。没有有效记录时，在系统文档目录下打开或创建 `Crow Note`，无法定位文档目录时回退到应用数据目录。自选库保留原路径，附件和标签元数据写入该库的 `.crow-note/`。
 - **Markdown 文件格式**：由 `serialize_note_markdown` 生成，头部为 `---\n...\n---\n`，字段顺序固定：`id`、`title`、`color`、`pinned`、`archived`、`trashed`、`isChecklist`、`labels`（行内数组）、按需写入 `reminder` / `images` / `order`、`createdAt`、`updatedAt`，后接正文并以 `\n` 结尾。
 - **Frontmatter 解析兼容性**：`parse_frontmatter_lines` 同时兼容 `isChecklist`/`is_checklist`、`createdAt`/`created_at`、`updatedAt`/`updated_at`；无 Frontmatter 的普通 `.md` 文件若首行为 `# <title>`，自动提取为 `title` 并将余下内容作为 `content`。
+- **图片显示与保存**：应用导入的图片继续使用 `images` 数组。macOS 资源协议显式匹配 `**/.crow-note/assets/*`，无需开放其他隐藏目录。正文相对图片由 `resolveMarkdownImage` 按文档所在目录转换显示地址，仅支持该目录及子目录。保留原 Markdown 路径和非数字图片说明，旧版数值比例仍可读取。编辑器在文档变化时同步草稿，应用合并 450ms 内的写入，切换文件时提交待保存内容。
 - **浏览器 WebView 持久化 (`localStorage`)**：
   - `crow-note:last-vault`：上次打开的笔记库路径
   - `crow-note:theme`：`"light" | "dark"`
-  - `crow-note:view`：`"grid" | "list"`
+  - `crow-note:view`：`"split" | "grid" | "list"`。无偏好时使用三栏。三栏用文件路径定位当前笔记，右侧复用 NoteModal 与原保存链路。选中路径不写入文件。
   - `crow-note:browser-workspace-v1`：仅非 Tauri 浏览器预览模式存储序列化后的 `NoteWorkspace`
   - `crow-note:notified-reminders`：已触发过到期通知的提醒键（`<noteId>::<reminder>`）集合，随活跃提醒自动裁剪
 
@@ -118,7 +119,7 @@
 ```
 
 ### 强制依赖规则
-1. **视图层零 I/O**：`src/components/*` 与 `src/App.tsx` 严禁直接调用 `@tauri-apps/api/core` 的 `invoke` 或直接读写 `localStorage`（唯一例外：`lib/notes.ts` 的 `resolveImageSrc` 使用 `convertFileSrc` 转换本地文件路径用于 `<img>` 展示）。
+1. **视图层零 I/O**：`src/components/*` 与 `src/App.tsx` 严禁直接调用 `@tauri-apps/api/core` 的 `invoke` 或直接读写 `localStorage`（唯一例外：`lib/notes.ts` 的 `resolveImageSrc` 和 `resolveMarkdownImage` 使用 `convertFileSrc` 转换本地文件路径用于附件与 Markdown 正文图片展示）。
 2. **双运行时对齐**：`src/lib/tauri.ts` 中每新增或修改一个 IPC 命令，必须同步维护 `!isTauri()` 浏览器回退分支，确保 `npm run dev` 预览模式不崩溃。
 3. **契约同步**：修改 `Note`、`NoteWorkspace`、`SaveNotePayload` 任一字段时，必须同步更新 `src/types/note.ts`、`src-tauri/src/models.rs`、`serialize_note_markdown` 及 `parse_frontmatter_lines`。
 

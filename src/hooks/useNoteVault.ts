@@ -62,9 +62,11 @@ function loadInitialTheme(): ThemeMode {
   return 'light'
 }
 
-function loadInitialView(): ViewMode {
+export type WorkspaceView = ViewMode | 'split'
+
+function loadInitialView(): WorkspaceView {
   const stored = localStorage.getItem(VIEW_KEY)
-  return stored === 'list' ? 'list' : 'grid'
+  return stored === 'list' || stored === 'grid' ? stored : 'split'
 }
 
 function sortNotes(notes: Note[]): Note[] {
@@ -90,7 +92,7 @@ export function useNoteVault() {
   )
 
   const [theme, setTheme] = useState<ThemeMode>(loadInitialTheme)
-  const [viewMode, setViewMode] = useState<ViewMode>(loadInitialView)
+  const [viewMode, setViewMode] = useState<WorkspaceView>(loadInitialView)
   const [searchQuery, setSearchQuery] = useState('')
   const [colorFilter, setColorFilter] = useState<string | null>(null)
   const [labelFilter, setLabelFilter] = useState<string | null>(null)

@@ -1,8 +1,10 @@
+import { imageBlockSchema } from '@milkdown/kit/component/image-block'
 import { Crepe } from '@milkdown/crepe'
 import '@milkdown/crepe/theme/common/style.css'
 import '@milkdown/crepe/theme/frame.css'
 import {
   editorViewCtx,
+  serializerCtx,
   remarkStringifyOptionsCtx,
 } from '@milkdown/kit/core'
 import { redoCommand, undoCommand } from '@milkdown/kit/plugin/history'
@@ -20,7 +22,9 @@ import {
 } from '@milkdown/kit/preset/commonmark'
 import { toggleStrikethroughCommand } from '@milkdown/kit/preset/gfm'
 import { toggleMark } from '@milkdown/kit/prose/commands'
-import { $command, $markSchema, $remark, callCommand } from '@milkdown/kit/utils'
+import { Plugin } from '@milkdown/kit/prose/state'
+import { resolveMarkdownImage } from '../lib/notes'
+import { $prose, $command, $markSchema, $remark, callCommand } from '@milkdown/kit/utils'
 import {
   forwardRef,
   useEffect,
@@ -54,6 +58,7 @@ export interface NoteEditorHandle {
 }
 
 interface NoteMilkdownProps {
+  notePath?: string
   initialValue: string
   placeholder?: string
   autoFocus?: boolean
@@ -132,6 +137,7 @@ const remarkUnderline = $remark('underline', () => () => (tree) => {
 export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
   function NoteMilkdown(
     {
+      notePath,
       initialValue,
       placeholder = '添加记事...',
       autoFocus = false,
@@ -237,6 +243,9 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
           [Crepe.Feature.Latex]: false,
         },
         featureConfigs: {
+          [Crepe.Feature.ImageBlock]: {
+            proxyDomURL: (url) => resolveMarkdownImage(url, notePath),
+          },
           [Crepe.Feature.Placeholder]: {
             text: placeholder,
             mode: 'doc',
@@ -246,6 +255,42 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
 
       crepe.editor
         .config((ctx) => {
+          // Crepe stores its resize ratio in the Markdown alt field. Keep author text
+          // separate so that editing a paragraph cannot replace it with "1.00".
+          ctx.update(imageBlockSchema.key, (base) => (context) => {
+            const schema = base(context)
+            return {
+              ...schema,
+              attrs: { ...schema.attrs, alt: { default: '' } },
+              parseMarkdown: {
+                ...schema.parseMarkdown,
+                runner(state, node, type) {
+                  const alt = String(node.alt ?? '')
+                  const ratio = Number(alt)
+                  state.addNode(type, {
+                    src: node.url,
+                    caption: node.title ?? '',
+                    alt,
+                    ratio: Number.isFinite(ratio) && ratio > 0 && ratio <= 1 ? ratio : 1,
+                  })
+                },
+              },
+              toMarkdown: {
+                ...schema.toMarkdown,
+                runner(state, node) {
+                  const { alt, ratio, caption, src } = node.attrs
+                  const resized = ratio !== 1 && (!alt || Number(alt) > 0)
+                  state.openNode('paragraph')
+                  state.addNode('image', undefined, undefined, {
+                    title: caption,
+                    url: src,
+                    alt: resized ? ratio.toFixed(2) : alt,
+                  })
+                  state.closeNode()
+                },
+              },
+            }
+          })
           ctx.update(remarkStringifyOptionsCtx, (prev) => ({
             ...prev,
             handlers: {
@@ -269,13 +314,17 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
 
       crepe.setReadonly(readOnly)
 
-      crepe.on((listener) => {
-        listener.markdownUpdated((_ctx, markdown, prevMarkdown) => {
-          if (!disposed && markdown !== prevMarkdown) {
-            onChangeRef.current(markdown)
-          }
-        })
-      })
+      // The bundled Markdown listener waits 200 ms and drops pending changes on destroy.
+      // Keep the draft current even when the next index entry is clicked immediately.
+      crepe.editor.use($prose((ctx) => new Plugin({
+        view: () => ({
+          update(view, previous) {
+            if (!disposed && !readOnly && !view.state.doc.eq(previous.doc)) {
+              onChangeRef.current(ctx.get(serializerCtx)(view.state.doc))
+            }
+          },
+        }),
+      })))
 
       crepeRef.current = crepe
 
@@ -295,7 +344,7 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
         crepeRef.current = null
         void crepe.destroy()
       }
-    }, [autoFocus, placeholder, readOnly])
+    }, [autoFocus, notePath, placeholder, readOnly])
 
     useImperativeHandle(ref, () => ({
       exec: runAction,

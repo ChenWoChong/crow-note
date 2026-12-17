@@ -22,7 +22,7 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
   {
     title: '应用',
     items: [
-      { keys: 'c', desc: '新建记事' },
+      { keys: 'c / ⌘ + n', desc: '新建记事' },
       { keys: 'l', desc: '创建新清单' },
       { keys: '/, ⌘ + k', desc: '搜索记事' },
       { keys: '⌘ + a', desc: '选择所有记事' },
@@ -36,7 +36,7 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
       { keys: '#, Delete, Backspace', desc: '将记事移到回收站' },
       { keys: 'f', desc: '置顶或取消置顶记事' },
       { keys: 'x', desc: '选择记事' },
-      { keys: '⌘ + g', desc: '在列表和网格视图之间切换' },
+      { keys: '⌘ + g', desc: '切换列表和网格，三栏时进入网格' },
     ],
   },
   {

@@ -132,7 +132,7 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
         images.length > 0
 
       if (hasContent) {
-        await onSaveNewNote({
+        const saved = await onSaveNewNote({
           title: title.trim(),
           content,
           color,
@@ -144,6 +144,7 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
           reminder,
           images,
         })
+        if (!saved) return
       }
       setExpanded(false)
       resetDraft()
@@ -242,6 +243,7 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
       }
       if (imageFiles.length === 0) return
       event.preventDefault()
+      event.stopPropagation()
       void (async () => {
         const uploaded: string[] = []
         for (const file of imageFiles) {

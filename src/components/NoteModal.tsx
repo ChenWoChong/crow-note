@@ -4,6 +4,8 @@ import {
   Baseline,
   Bell,
   Clock,
+  Maximize2,
+  Minimize2,
   Image as ImageIcon,
   MoreVertical,
   Palette,
@@ -46,6 +48,7 @@ import { Badge } from './ui/badge'
 import { Button } from './ui/button'
 
 interface NoteModalProps {
+  embedded?: boolean
   note: Note
   allLabels: string[]
   onClose: () => void
@@ -61,6 +64,7 @@ interface NoteModalProps {
 }
 
 export function NoteModal({
+  embedded = false,
   note,
   allLabels,
   onClose,
@@ -74,8 +78,10 @@ export function NoteModal({
   onCreateLabel,
   onAttachImage,
 }: NoteModalProps) {
+  const [expanded, setExpanded] = useState(false)
   const [title, setTitle] = useState(note.title)
   const [content, setContent] = useState(note.content)
+  const draft = { ...note, title, content }
   const [formatBarOpen, setFormatBarOpen] = useState(false)
   const [popover, setPopover] = useState<'color' | 'reminder' | 'more' | 'labels' | null>(null)
   const [editorResetKey, setEditorResetKey] = useState(0)
@@ -135,7 +141,10 @@ export function NoteModal({
 
   const handleClose = async () => {
     await flushDraft()
-    onClose()
+    if (embedded) {
+      setExpanded(false)
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
+    } else onClose()
   }
 
   const handleCloseRef = useRef(handleClose)
@@ -154,6 +163,7 @@ export function NoteModal({
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
+        if (embedded && !expanded && !popover && !modalRef.current?.contains(event.target as Node)) return
         if (popover) {
           setPopover(null)
         } else {
@@ -165,7 +175,7 @@ export function NoteModal({
     return () => {
       window.removeEventListener('keydown', onKeyDown)
     }
-  }, [popover])
+  }, [embedded, expanded, popover])
 
   const toggleChecklistMode = () => {
     if (note.trashed) return
@@ -174,7 +184,7 @@ export function NoteModal({
       : markdownToChecklist(content)
     setContent(nextContent)
     setEditorResetKey((k) => k + 1)
-    void onPatch(note, {
+    void onPatch(draft, {
       title,
       isChecklist: !note.isChecklist,
       content: nextContent,
@@ -214,13 +224,22 @@ export function NoteModal({
     }
   }
 
+  const appendImages = (images: string[]) => {
+    const target = latestNoteRef.current
+    return onPatch(target, {
+      title: latestTitleRef.current,
+      content: latestContentRef.current,
+      images: [...target.images, ...images],
+    })
+  }
+
   const handleImagePick = async (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0]
     event.target.value = ''
     if (!file) return
     const saved = await onAttachImage(file)
     if (saved) {
-      await onPatch(note, { images: [...note.images, saved] })
+      await appendImages([saved])
     }
   }
 
@@ -237,6 +256,7 @@ export function NoteModal({
     }
     if (imageFiles.length === 0) return
     event.preventDefault()
+    event.stopPropagation()
     void (async () => {
       const uploaded: string[] = []
       for (const file of imageFiles) {
@@ -244,30 +264,32 @@ export function NoteModal({
         if (saved) uploaded.push(saved)
       }
       if (uploaded.length > 0) {
-        const target = latestNoteRef.current
-        await onPatch(target, { images: [...target.images, ...uploaded] })
+        await appendImages(uploaded)
       }
     })()
   }
 
   return (
     <div
-      className="cn-modal-backdrop"
+      className={embedded && !expanded ? 'cn-reader' : 'cn-modal-backdrop'}
       onClick={() => void handleClose()}
       role="presentation"
     >
       <div
         ref={modalRef}
-        className="cn-modal"
+        className={embedded && !expanded ? 'cn-modal cn-page' : 'cn-modal'}
         style={{ backgroundColor: getNoteSurface(note.color) }}
         onClick={(event) => {
           event.stopPropagation()
           if (popover) setPopover(null)
         }}
+        onBlurCapture={(event) => {
+          if (embedded && !event.currentTarget.contains(event.relatedTarget)) void flushDraft()
+        }}
         onKeyDownCapture={handleModalKeyDownCapture}
         onPasteCapture={handlePasteCapture}
-        role="dialog"
-        aria-modal="true"
+        role={embedded && !expanded ? 'region' : 'dialog'}
+        aria-modal={embedded && !expanded ? undefined : true}
         aria-label={title || '编辑记事'}
       >
         <input
@@ -279,30 +301,6 @@ export function NoteModal({
         />
 
         <div className="cn-modal-scroll">
-          {note.images.length > 0 ? (
-            <div className="cn-note-images">
-              {note.images.map((src, idx) => (
-                <div key={`${src}-${idx}`} className="cn-note-image-wrap">
-                  <img src={resolveImageSrc(src)} alt="" className="cn-note-image" />
-                  {!note.trashed ? (
-                    <button
-                      type="button"
-                      className="cn-image-remove"
-                      onClick={() =>
-                        void onPatch(note, {
-                          images: note.images.filter((_, i) => i !== idx),
-                        })
-                      }
-                      title="移除图片"
-                    >
-                      <X size={13} />
-                    </button>
-                  ) : null}
-                </div>
-              ))}
-            </div>
-          ) : null}
-
           <div className="cn-modal-title-row">
             <input
               type="text"
@@ -320,13 +318,82 @@ export function NoteModal({
                 variant="ghost"
                 size="icon"
                 className={note.pinned ? 'is-pinned' : ''}
-                onClick={() => void onPatch(note, { pinned: !note.pinned, archived: false })}
+                onClick={() => void onPatch(draft, { pinned: !note.pinned, archived: false })}
                 title={note.pinned ? '取消置顶' : '置顶记事'}
               >
                 <Pin size={19} />
               </Button>
             ) : null}
           </div>
+
+          {embedded || note.labels.length > 0 || note.reminder ? (
+            <div className="cn-chip-row">
+              {embedded && <time>{formatEditedTime(note.updatedAt)}</time>}
+              {note.reminder ? (
+                <Badge
+                  variant={isReminderOverdue(note.reminder) ? 'destructive' : 'warning'}
+                  className="cn-chip cn-chip--reminder"
+                  title={note.reminder}
+                >
+                  <Clock size={12} />
+                  <span>{formatReminderDisplay(note.reminder)}</span>
+                  {!note.trashed ? (
+                    <button
+                      type="button"
+                      className="cn-chip-remove"
+                      onClick={() => void onPatch(draft, { reminder: null })}
+                      aria-label="移除提醒"
+                    >
+                      <X size={11} />
+                    </button>
+                  ) : null}
+                </Badge>
+              ) : null}
+              {note.labels.map((label) => (
+                <Badge key={label} variant="secondary" className="cn-chip">
+                  <span>{label}</span>
+                  {!note.trashed ? (
+                    <button
+                      type="button"
+                      className="cn-chip-remove"
+                      onClick={() =>
+                        void onPatch(draft, {
+                          labels: note.labels.filter((l) => l !== label),
+                        })
+                      }
+                      aria-label={`移除标签 ${label}`}
+                    >
+                      <X size={11} />
+                    </button>
+                  ) : null}
+                </Badge>
+              ))}
+            </div>
+          ) : null}
+
+          {note.images.length > 0 ? (
+            <div className="cn-note-images">
+              {note.images.map((src, idx) => (
+                <div key={`${src}-${idx}`} className="cn-note-image-wrap">
+                  <img src={resolveImageSrc(src)} alt="" className="cn-note-image" />
+                  {!note.trashed ? (
+                    <button
+                      type="button"
+                      className="cn-image-remove"
+                      onClick={() =>
+                        void onPatch(draft, {
+                          images: note.images.filter((_, i) => i !== idx),
+                        })
+                      }
+                      title="移除图片"
+                    >
+                      <X size={13} />
+                    </button>
+                  ) : null}
+                </div>
+              ))}
+            </div>
+          ) : null}
 
           <div className="cn-modal-body">
             {note.isChecklist ? (
@@ -343,7 +410,8 @@ export function NoteModal({
                 ref={editorRef}
                 key={`${note.id}-${editorResetKey}`}
                 initialValue={content}
-                autoFocus={!note.trashed}
+                notePath={note.path}
+                autoFocus={!embedded && !note.trashed}
                 readOnly={note.trashed}
                 onChange={(next) => {
                   setContent(next)
@@ -353,55 +421,11 @@ export function NoteModal({
             )}
           </div>
 
-          {note.labels.length > 0 || note.reminder ? (
-            <div className="cn-chip-row">
-              {note.reminder ? (
-                <Badge
-                  variant={isReminderOverdue(note.reminder) ? 'destructive' : 'warning'}
-                  className="cn-chip cn-chip--reminder"
-                  title={note.reminder}
-                >
-                  <Clock size={12} />
-                  <span>{formatReminderDisplay(note.reminder)}</span>
-                  {!note.trashed ? (
-                    <button
-                      type="button"
-                      className="cn-chip-remove"
-                      onClick={() => void onPatch(note, { reminder: null })}
-                      aria-label="移除提醒"
-                    >
-                      <X size={11} />
-                    </button>
-                  ) : null}
-                </Badge>
-              ) : null}
-              {note.labels.map((label) => (
-                <Badge key={label} variant="secondary" className="cn-chip">
-                  <span>{label}</span>
-                  {!note.trashed ? (
-                    <button
-                      type="button"
-                      className="cn-chip-remove"
-                      onClick={() =>
-                        void onPatch(note, {
-                          labels: note.labels.filter((l) => l !== label),
-                        })
-                      }
-                      aria-label={`移除标签 ${label}`}
-                    >
-                      <X size={11} />
-                    </button>
-                  ) : null}
-                </Badge>
-              ))}
-            </div>
-          ) : null}
-
           <div className="cn-modal-meta">
             <span title={note.path}>
               {note.trashed ? '无法在回收站中修改记事' : note.fileName}
             </span>
-            <span>{formatEditedTime(note.updatedAt)}</span>
+            {embedded ? <span>{content.replace(/\s/g, '').length} 字 · Markdown</span> : <span>{formatEditedTime(note.updatedAt)}</span>}
           </div>
         </div>
 
@@ -459,7 +483,7 @@ export function NoteModal({
                   <ColorPalettePopover
                     currentColor={note.color}
                     onSelect={(nextColor) => {
-                      void onPatch(note, { color: nextColor })
+                      void onPatch(draft, { color: nextColor })
                       setPopover(null)
                     }}
                   />
@@ -478,7 +502,7 @@ export function NoteModal({
                 {popover === 'reminder' ? (
                   <ReminderPopover
                     reminder={note.reminder}
-                    onChange={(next) => void onPatch(note, { reminder: next })}
+                    onChange={(next) => void onPatch(draft, { reminder: next })}
                     onClose={() => setPopover(null)}
                   />
                 ) : null}
@@ -498,7 +522,7 @@ export function NoteModal({
                 size="icon"
                 title={note.archived ? '取消归档' : '归档'}
                 onClick={() => {
-                  void onToggleArchive(note)
+                  void onToggleArchive(draft)
                   onClose()
                 }}
               >
@@ -518,16 +542,16 @@ export function NoteModal({
                   <NoteMoreMenu
                     isChecklist={note.isChecklist}
                     onDelete={() => {
-                      void onMoveToTrash(note)
+                      void onMoveToTrash(draft)
                       onClose()
                     }}
                     onOpenLabels={() => setPopover('labels')}
                     onDuplicate={() => {
-                      void onDuplicate(note)
+                      void onDuplicate(draft)
                       setPopover(null)
                     }}
                     onCopyText={() => {
-                      onCopyText(note)
+                      onCopyText(draft)
                       setPopover(null)
                     }}
                     onToggleChecklist={toggleChecklistMode}
@@ -542,11 +566,11 @@ export function NoteModal({
                       const nextLabels = note.labels.includes(label)
                         ? note.labels.filter((l) => l !== label)
                         : [...note.labels, label]
-                      void onPatch(note, { labels: nextLabels })
+                      void onPatch(draft, { labels: nextLabels })
                     }}
                     onCreateAndAddLabel={async (label) => {
                       await onCreateLabel(label)
-                      void onPatch(note, {
+                      void onPatch(draft, {
                         labels: note.labels.includes(label) ? note.labels : [...note.labels, label],
                       })
                     }}
@@ -577,13 +601,16 @@ export function NoteModal({
             </div>
           )}
 
-          <Button
-            size="sm"
-            onClick={() => void handleClose()}
-            title="完成修改 (⌘Enter)"
-          >
-            关闭
-          </Button>
+          {embedded ? (
+            <Button variant="ghost" size="icon" onClick={() => setExpanded(!expanded)}
+              title={expanded ? '返回三栏' : '单独阅读'}>
+              {expanded ? <Minimize2 /> : <Maximize2 />}
+            </Button>
+          ) : (
+            <Button size="sm" onClick={() => void handleClose()} title="完成修改 (⌘Enter)">
+              关闭
+            </Button>
+          )}
         </div>
       </div>
     </div>
