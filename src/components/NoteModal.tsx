@@ -32,7 +32,7 @@ import {
   resolveImageSrc,
 } from '../lib/notes'
 import { focusToolbarFirstButton, hasPrimaryModifier } from '../lib/shortcuts'
-import type { Note, SaveNotePayload, ThemeMode } from '../types/note'
+import type { Note, SaveNotePayload } from '../types/note'
 import { ChecklistEditor } from './ChecklistEditor'
 import { FormatBar } from './FormatBar'
 import { NoteMilkdown, type NoteEditorHandle } from './NoteMilkdown'
@@ -42,10 +42,11 @@ import {
   NoteMoreMenu,
   ReminderPopover,
 } from './NotePopovers'
+import { Badge } from './ui/badge'
+import { Button } from './ui/button'
 
 interface NoteModalProps {
   note: Note
-  theme: ThemeMode
   allLabels: string[]
   onClose: () => void
   onPatch: (note: Note, patch: Partial<SaveNotePayload>) => Promise<unknown>
@@ -61,7 +62,6 @@ interface NoteModalProps {
 
 export function NoteModal({
   note,
-  theme,
   allLabels,
   onClose,
   onPatch,
@@ -250,8 +250,6 @@ export function NoteModal({
     })()
   }
 
-  const surface = getNoteSurface(note.color, theme)
-
   return (
     <div
       className="cn-modal-backdrop"
@@ -261,7 +259,7 @@ export function NoteModal({
       <div
         ref={modalRef}
         className="cn-modal"
-        style={{ backgroundColor: surface.background, borderColor: surface.borderColor }}
+        style={{ backgroundColor: getNoteSurface(note.color) }}
         onClick={(event) => {
           event.stopPropagation()
           if (popover) setPopover(null)
@@ -318,14 +316,15 @@ export function NoteModal({
               }}
             />
             {!note.trashed ? (
-              <button
-                type="button"
-                className={`cn-icon-btn ${note.pinned ? 'is-pinned' : ''}`}
+              <Button
+                variant="ghost"
+                size="icon"
+                className={note.pinned ? 'is-pinned' : ''}
                 onClick={() => void onPatch(note, { pinned: !note.pinned, archived: false })}
                 title={note.pinned ? '取消置顶' : '置顶记事'}
               >
                 <Pin size={19} />
-              </button>
+              </Button>
             ) : null}
           </div>
 
@@ -357,8 +356,9 @@ export function NoteModal({
           {note.labels.length > 0 || note.reminder ? (
             <div className="cn-chip-row">
               {note.reminder ? (
-                <span
-                  className={`cn-chip cn-chip--reminder ${isReminderOverdue(note.reminder) ? 'cn-chip--overdue' : ''}`}
+                <Badge
+                  variant={isReminderOverdue(note.reminder) ? 'destructive' : 'warning'}
+                  className="cn-chip cn-chip--reminder"
                   title={note.reminder}
                 >
                   <Clock size={12} />
@@ -373,10 +373,10 @@ export function NoteModal({
                       <X size={11} />
                     </button>
                   ) : null}
-                </span>
+                </Badge>
               ) : null}
               {note.labels.map((label) => (
-                <span key={label} className="cn-chip">
+                <Badge key={label} variant="secondary" className="cn-chip">
                   <span>{label}</span>
                   {!note.trashed ? (
                     <button
@@ -392,7 +392,7 @@ export function NoteModal({
                       <X size={11} />
                     </button>
                   ) : null}
-                </span>
+                </Badge>
               ))}
             </div>
           ) : null}
@@ -412,17 +412,17 @@ export function NoteModal({
         <div className="cn-note-toolbar cn-note-toolbar--modal">
           {note.trashed ? (
             <div className="cn-note-toolbar-actions">
-              <button
-                type="button"
-                className="cn-icon-btn"
+              <Button
+                variant="ghost"
+                size="icon"
                 title="彻底删除"
                 onClick={() => onRequestDeleteForever(note)}
               >
                 <Trash2 size={16} />
-              </button>
-              <button
-                type="button"
-                className="cn-icon-btn"
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon"
                 title="还原"
                 onClick={() => {
                   void onRestore(note)
@@ -430,34 +430,34 @@ export function NoteModal({
                 }}
               >
                 <RotateCcw size={16} />
-              </button>
+              </Button>
             </div>
           ) : (
             <div className="cn-note-toolbar-actions" onClick={(e) => e.stopPropagation()}>
               {!note.isChecklist ? (
-                <button
-                  type="button"
-                  className={`cn-icon-btn ${formatBarOpen ? 'is-active' : ''}`}
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className={formatBarOpen ? 'is-active' : ''}
                   title="格式设置选项"
                   onClick={() => setFormatBarOpen((prev) => !prev)}
                 >
                   <Baseline size={16} />
-                </button>
+                </Button>
               ) : null}
 
               <div className="cn-popover-anchor">
-                <button
-                  type="button"
-                  className="cn-icon-btn"
+                <Button
+                  variant="ghost"
+                  size="icon"
                   title="背景选项"
                   onClick={() => setPopover((p) => (p === 'color' ? null : 'color'))}
                 >
                   <Palette size={16} />
-                </button>
+                </Button>
                 {popover === 'color' ? (
                   <ColorPalettePopover
                     currentColor={note.color}
-                    theme={theme}
                     onSelect={(nextColor) => {
                       void onPatch(note, { color: nextColor })
                       setPopover(null)
@@ -467,14 +467,14 @@ export function NoteModal({
               </div>
 
               <div className="cn-popover-anchor">
-                <button
-                  type="button"
-                  className="cn-icon-btn"
+                <Button
+                  variant="ghost"
+                  size="icon"
                   title="提醒我"
                   onClick={() => setPopover((p) => (p === 'reminder' ? null : 'reminder'))}
                 >
                   <Bell size={16} />
-                </button>
+                </Button>
                 {popover === 'reminder' ? (
                   <ReminderPopover
                     reminder={note.reminder}
@@ -484,18 +484,18 @@ export function NoteModal({
                 ) : null}
               </div>
 
-              <button
-                type="button"
-                className="cn-icon-btn"
+              <Button
+                variant="ghost"
+                size="icon"
                 title="添加图片"
                 onClick={() => fileInputRef.current?.click()}
               >
                 <ImageIcon size={16} />
-              </button>
+              </Button>
 
-              <button
-                type="button"
-                className="cn-icon-btn"
+              <Button
+                variant="ghost"
+                size="icon"
                 title={note.archived ? '取消归档' : '归档'}
                 onClick={() => {
                   void onToggleArchive(note)
@@ -503,17 +503,17 @@ export function NoteModal({
                 }}
               >
                 {note.archived ? <ArchiveRestore size={16} /> : <Archive size={16} />}
-              </button>
+              </Button>
 
               <div className="cn-popover-anchor">
-                <button
-                  type="button"
-                  className="cn-icon-btn"
+                <Button
+                  variant="ghost"
+                  size="icon"
                   title="更多"
                   onClick={() => setPopover((p) => (p === 'more' ? null : 'more'))}
                 >
                   <MoreVertical size={16} />
-                </button>
+                </Button>
                 {popover === 'more' ? (
                   <NoteMoreMenu
                     isChecklist={note.isChecklist}
@@ -556,35 +556,34 @@ export function NoteModal({
 
               {!note.isChecklist ? (
                 <>
-                  <button
-                    type="button"
-                    className="cn-icon-btn"
+                  <Button
+                    variant="ghost"
+                    size="icon"
                     title="撤销"
                     onClick={() => editorRef.current?.undo()}
                   >
                     <Undo2 size={16} />
-                  </button>
-                  <button
-                    type="button"
-                    className="cn-icon-btn"
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="icon"
                     title="重做"
                     onClick={() => editorRef.current?.redo()}
                   >
                     <Redo2 size={16} />
-                  </button>
+                  </Button>
                 </>
               ) : null}
             </div>
           )}
 
-          <button
-            type="button"
-            className="cn-close-btn"
+          <Button
+            size="sm"
             onClick={() => void handleClose()}
             title="完成修改 (⌘Enter)"
           >
             关闭
-          </button>
+          </Button>
         </div>
       </div>
     </div>

@@ -18,9 +18,11 @@ import {
   X,
 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import { getColorLabel, NOTE_COLORS, routeTitle } from '../lib/notes'
+import { getColorLabel, getNoteSurface, routeTitle } from '../lib/notes'
 import type { AppRoute, SearchTypeFilter, ThemeMode, ViewMode } from '../types/note'
 import { ColorPalettePopover, LabelPickerPopover } from './NotePopovers'
+import { Button } from './ui/button'
+import { Input } from './ui/input'
 
 interface AppHeaderProps {
   route: AppRoute
@@ -131,39 +133,38 @@ export function AppHeader({
     return (
       <header className="cn-header cn-header--selection" data-tauri-drag-region>
         <div className="cn-header-left">
-          <button
-            type="button"
-            className="cn-icon-btn cn-icon-btn--lg"
+          <Button
+            variant="ghost"
+            size="icon-lg"
             onClick={onClearSelection}
             title="取消选择"
           >
             <X size={20} />
-          </button>
+          </Button>
           <span className="cn-selection-count">已选择 {selectedCount} 项</span>
         </div>
 
         <div className="cn-header-right">
-          <button
-            type="button"
-            className="cn-icon-btn cn-icon-btn--lg"
+          <Button
+            variant="ghost"
+            size="icon-lg"
             onClick={onBulkPin}
             title="置顶"
           >
             <Pin size={19} />
-          </button>
+          </Button>
           <div className="cn-popover-anchor">
-            <button
-              type="button"
-              className="cn-icon-btn cn-icon-btn--lg"
+            <Button
+              variant="ghost"
+              size="icon-lg"
               onClick={() => setBulkPopover((p) => (p === 'color' ? null : 'color'))}
               title="背景选项"
             >
               <Palette size={19} />
-            </button>
+            </Button>
             {bulkPopover === 'color' ? (
               <ColorPalettePopover
                 currentColor="default"
-                theme={theme}
                 onSelect={(color) => {
                   onBulkColor(color)
                   setBulkPopover(null)
@@ -172,14 +173,14 @@ export function AppHeader({
             ) : null}
           </div>
           <div className="cn-popover-anchor">
-            <button
-              type="button"
-              className="cn-icon-btn cn-icon-btn--lg"
+            <Button
+              variant="ghost"
+              size="icon-lg"
               onClick={() => setBulkPopover((p) => (p === 'label' ? null : 'label'))}
               title="添加标签"
             >
               <Tag size={19} />
-            </button>
+            </Button>
             {bulkPopover === 'label' ? (
               <LabelPickerPopover
                 allLabels={allLabels}
@@ -192,22 +193,22 @@ export function AppHeader({
               />
             ) : null}
           </div>
-          <button
-            type="button"
-            className="cn-icon-btn cn-icon-btn--lg"
+          <Button
+            variant="ghost"
+            size="icon-lg"
             onClick={onBulkArchive}
             title="归档"
           >
             <Archive size={19} />
-          </button>
-          <button
-            type="button"
-            className="cn-icon-btn cn-icon-btn--lg"
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon-lg"
             onClick={onBulkTrash}
             title="删除"
           >
             <Trash2 size={19} />
-          </button>
+          </Button>
         </div>
       </header>
     )
@@ -216,15 +217,15 @@ export function AppHeader({
   return (
     <header className={`cn-header${inSearch ? ' cn-header--search' : ''}`} data-tauri-drag-region>
       <div className="cn-header-left">
-        <button
-          type="button"
-          className="cn-icon-btn cn-icon-btn--lg"
+        <Button
+          variant="ghost"
+          size="icon-lg"
           onClick={onToggleSidebar}
           title="主菜单"
           aria-label="主菜单"
         >
           <Menu size={20} />
-        </button>
+        </Button>
 
         {route.kind === 'home' ? (
           <div className="cn-brand" data-tauri-drag-region>
@@ -239,11 +240,11 @@ export function AppHeader({
       </div>
 
       <div className="cn-header-center">
-        <div className={`cn-search-box ${inSearch ? 'is-focused' : ''}`}>
+        <div className="cn-search-box">
           {inSearch ? (
-            <button
-              type="button"
-              className="cn-icon-btn"
+            <Button
+              variant="ghost"
+              size="icon"
               onClick={() => {
                 onExitSearch()
                 searchInputRef.current?.blur()
@@ -252,11 +253,11 @@ export function AppHeader({
               aria-label="退出搜索"
             >
               <ArrowLeft size={18} />
-            </button>
+            </Button>
           ) : (
-            <button
-              type="button"
-              className="cn-icon-btn"
+            <Button
+              variant="ghost"
+              size="icon"
               onClick={() => {
                 onEnterSearch()
                 searchInputRef.current?.focus()
@@ -264,7 +265,7 @@ export function AppHeader({
               aria-label="搜索"
             >
               <Search size={18} />
-            </button>
+            </Button>
           )}
 
           {typeFilter ? (
@@ -299,12 +300,7 @@ export function AppHeader({
             <span className="cn-search-chip">
               <span
                 className="cn-search-color-dot"
-                style={{
-                  backgroundColor:
-                    NOTE_COLORS.find((c) => c.id === colorFilter)?.[
-                      theme === 'dark' ? 'darkBg' : 'lightBg'
-                    ] ?? '#fff',
-                }}
+                style={{ backgroundColor: getNoteSurface(colorFilter) }}
               />
               <span>{getColorLabel(colorFilter)}</span>
               <button
@@ -318,7 +314,7 @@ export function AppHeader({
             </span>
           ) : null}
 
-          <input
+          <Input
             ref={searchInputRef}
             id="cn-global-search-input"
             type="text"
@@ -339,9 +335,9 @@ export function AppHeader({
           />
 
           {hasAnyFilter ? (
-            <button
-              type="button"
-              className="cn-icon-btn"
+            <Button
+              variant="ghost"
+              size="icon"
               onClick={() => {
                 onSearchChange('')
                 onColorFilterChange(null)
@@ -353,42 +349,43 @@ export function AppHeader({
               aria-label="清除搜索"
             >
               <X size={18} />
-            </button>
+            </Button>
           ) : null}
         </div>
       </div>
 
       <div className="cn-header-right">
-        <button
-          type="button"
-          className={`cn-icon-btn cn-icon-btn--lg ${syncing ? 'is-spinning' : ''}`}
+        <Button
+          variant="ghost"
+          size="icon-lg"
+          className={syncing ? 'is-spinning' : ''}
           onClick={onRefresh}
           title="刷新"
           aria-label="刷新"
         >
           <RefreshCw size={19} />
-        </button>
+        </Button>
 
-        <button
-          type="button"
-          className="cn-icon-btn cn-icon-btn--lg"
+        <Button
+          variant="ghost"
+          size="icon-lg"
           onClick={onToggleViewMode}
           title={viewMode === 'grid' ? '列表视图' : '网格视图'}
           aria-label={viewMode === 'grid' ? '列表视图' : '网格视图'}
         >
           {viewMode === 'grid' ? <Rows3 size={19} /> : <LayoutGrid size={19} />}
-        </button>
+        </Button>
 
         <div className="cn-popover-anchor" ref={settingsRef}>
-          <button
-            type="button"
-            className="cn-icon-btn cn-icon-btn--lg"
+          <Button
+            variant="ghost"
+            size="icon-lg"
             onClick={() => setSettingsOpen((prev) => !prev)}
             title="设置"
             aria-label="设置"
           >
             <Settings size={19} />
-          </button>
+          </Button>
           {settingsOpen ? (
             <div className="cn-popover cn-settings-menu" role="menu">
               <button
@@ -428,14 +425,15 @@ export function AppHeader({
           ) : null}
         </div>
 
-        <button
-          type="button"
+        <Button
+          variant="outline"
+          size="sm"
           className="cn-vault-pill"
           onClick={onOpenVault}
           title={`当前本地笔记库：${vaultPath ?? ''}`}
         >
-          {vaultName}
-        </button>
+          <span>{vaultName}</span>
+        </Button>
       </div>
     </header>
   )

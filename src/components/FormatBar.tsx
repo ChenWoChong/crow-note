@@ -13,6 +13,7 @@ import {
   Underline,
 } from 'lucide-react'
 import type { NoteFormatAction } from './NoteMilkdown'
+import { Button } from './ui/button'
 
 interface FormatBarProps {
   onAction: (action: NoteFormatAction) => void
@@ -42,16 +43,17 @@ export function FormatBar({ onAction }: FormatBarProps) {
       aria-label="格式设置"
     >
       {FORMAT_BUTTONS.map(({ action, title, icon: Icon }) => (
-        <button
+        <Button
           key={action}
-          type="button"
+          variant="ghost"
+          size="icon"
           className="cn-format-btn"
           title={title}
           aria-label={title}
           onClick={() => onAction(action)}
         >
           <Icon size={15} />
-        </button>
+        </Button>
       ))}
     </div>
   )

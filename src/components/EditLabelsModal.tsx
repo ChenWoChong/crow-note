@@ -1,6 +1,7 @@
 import { Check, Pencil, Plus, Tag, Trash2, X } from 'lucide-react'
 import { useState } from 'react'
 import { ConfirmDialog } from './ConfirmDialog'
+import { Button } from './ui/button'
 
 interface EditLabelsModalProps {
   labels: string[]
@@ -49,14 +50,14 @@ export function EditLabelsModal({
         <div className="cn-edit-labels-header">修改标签</div>
 
         <div className="cn-edit-labels-row">
-          <button
-            type="button"
-            className="cn-icon-btn"
+          <Button
+            variant="ghost"
+            size="icon"
             onClick={() => setNewLabel('')}
             title={newLabel ? '清除' : '新建'}
           >
             {newLabel ? <X size={16} /> : <Plus size={16} />}
-          </button>
+          </Button>
           <input
             type="text"
             className="cn-edit-labels-input"
@@ -68,14 +69,14 @@ export function EditLabelsModal({
               if (event.key === 'Enter') submitCreate()
             }}
           />
-          <button
-            type="button"
-            className="cn-icon-btn"
+          <Button
+            variant="ghost"
+            size="icon"
             onClick={submitCreate}
             title="创建标签"
           >
             <Check size={16} />
-          </button>
+          </Button>
         </div>
 
         <div className="cn-edit-labels-list">
@@ -83,15 +84,16 @@ export function EditLabelsModal({
             const isEditing = editingLabel === label
             return (
               <div key={label} className="cn-edit-labels-row cn-edit-labels-item">
-                <button
-                  type="button"
-                  className="cn-icon-btn cn-label-delete-swap"
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="cn-label-delete-swap"
                   onClick={() => setPendingDelete(label)}
                   title="删除标签"
                 >
                   <Tag size={15} className="cn-label-swap-tag" />
                   <Trash2 size={15} className="cn-label-swap-trash" />
-                </button>
+                </Button>
 
                 {isEditing ? (
                   <input
@@ -117,9 +119,9 @@ export function EditLabelsModal({
                   </span>
                 )}
 
-                <button
-                  type="button"
-                  className="cn-icon-btn"
+                <Button
+                  variant="ghost"
+                  size="icon"
                   onClick={() => {
                     if (isEditing) {
                       submitRename(label)
@@ -131,16 +133,16 @@ export function EditLabelsModal({
                   title={isEditing ? '保存标签名' : '重命名标签'}
                 >
                   {isEditing ? <Check size={15} /> : <Pencil size={15} />}
-                </button>
+                </Button>
               </div>
             )
           })}
         </div>
 
         <div className="cn-edit-labels-footer">
-          <button type="button" className="cn-close-btn" onClick={onClose}>
+          <Button size="sm" onClick={onClose}>
             完成
-          </button>
+          </Button>
         </div>
       </div>
 

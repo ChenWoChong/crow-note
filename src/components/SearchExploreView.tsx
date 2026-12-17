@@ -1,9 +1,8 @@
 import { Bell, CheckSquare, Image as ImageIcon, Link2, Tag } from 'lucide-react'
-import { NOTE_COLORS } from '../lib/notes'
-import type { SearchTypeFilter, ThemeMode } from '../types/note'
+import { getNoteSurface, NOTE_COLORS } from '../lib/notes'
+import type { SearchTypeFilter } from '../types/note'
 
 interface SearchExploreViewProps {
-  theme: ThemeMode
   labels: string[]
   availableColors: string[]
   onSelectType: (type: SearchTypeFilter) => void
@@ -19,7 +18,6 @@ const TYPE_ITEMS: { id: SearchTypeFilter; label: string; icon: typeof Bell }[] =
 ]
 
 export function SearchExploreView({
-  theme,
   labels,
   availableColors,
   onSelectType,
@@ -75,21 +73,17 @@ export function SearchExploreView({
       <section className="cn-search-section">
         <div className="cn-search-section-header">颜色</div>
         <div className="cn-search-colors-wrap">
-          {swatches.map((swatch) => {
-            const bg = theme === 'dark' ? swatch.darkBg : swatch.lightBg
-            const border = theme === 'dark' ? swatch.darkBorder : swatch.lightBorder
-            return (
-              <button
-                key={swatch.id}
-                type="button"
-                className="cn-search-color-circle"
-                style={{ backgroundColor: bg, borderColor: border }}
-                title={swatch.label}
-                aria-label={swatch.label}
-                onClick={() => onSelectColor(swatch.id)}
-              />
-            )
-          })}
+          {swatches.map((swatch) => (
+            <button
+              key={swatch.id}
+              type="button"
+              className="cn-search-color-circle"
+              style={{ backgroundColor: getNoteSurface(swatch.id) }}
+              title={swatch.label}
+              aria-label={swatch.label}
+              onClick={() => onSelectColor(swatch.id)}
+            />
+          ))}
         </div>
       </section>
     </div>

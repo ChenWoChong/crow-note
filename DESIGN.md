@@ -1,109 +1,94 @@
-# DESIGN.md — 视觉 Token、组件规范与交互契约
+# DESIGN.md — Crow Note 的 Maia 视觉与交互规范
 
-> 本文档从 `src/styles/app.css`、`src/lib/notes.ts` 与 `src/lib/shortcuts.ts` 提取当前视觉与交互契约。后续所有 UI 开发必须复用本文档定义的语义化 Token 与现有组件体系。
+**保持 Crow Note 的布局，用语雀绿标记操作和状态，让笔记内容占据视觉中心。** 新页面和新组件都沿用本仓库的 Maia 版本。先对照下图，再看对应组件和样式。
 
----
+| 浅色 | 深色 |
+| --- | --- |
+| [![Maia 浅色首页](assets/design/maia-light.png)](assets/design/maia-light.png) | [![Maia 深色首页](assets/design/maia-dark.png)](assets/design/maia-dark.png) |
 
-## 1. 强制视觉约束
+两张图由同一组示例笔记在 1136 × 816 的浏览器环境中渲染。左上角留给 macOS 原生窗口按钮。示例仅用于文档，不随应用写入笔记库。
 
-1. **禁止引入第二套 UI 库 / CSS 框架**：当前界面仅使用原生 CSS（`src/styles/app.css`）、`lucide-react` 图标与 `@milkdown/crepe` 富文本编辑器；严禁未经允许引入 Tailwind、Ant Design、MUI、shadcn/Radix 等额外 UI 套件。
-2. **严禁新增硬编码色值**：所有新增样式必须引用 `:root` / `:root[data-theme='dark']` 下的 `--cn-*` 语义化变量（或通过 `NOTE_COLORS` 查询卡片表面色）。若现有 Token 无法覆盖新语义（如报错红、成功绿、品牌黄），必须先在 `:root` 与暗黑模式下成对补充语义 Token，再在选择器中引用。
-3. **类名前缀统一**：全部自定义样式类与 CSS 变量统一使用 `cn-` / `--cn-` 前缀。
-4. **窗口拖动区兼容 macOS Overlay 标题栏**：顶部 Header（`64px`）左侧须保留 `76px` 左内边距以避让 macOS 红绿灯按钮，并维持 `data-tauri-drag-region` 可拖拽区域。
+## 1. 以后修改 UI 时
 
----
+1. **找相似的现有界面。** 顶栏和搜索看 `AppHeader`，卡片和标签看 `NoteCard`，编辑器看 `NoteComposer`、`NoteModal`，危险操作看 `ConfirmDialog`。保留现有布局、事件、焦点与快捷键。
+2. **先复用基础组件。** [src/components/ui/](src/components/ui/) 保存按需精简的 shadcn/ui Maia（`base-maia`）组件源码。Base UI 处理按钮、输入和勾选交互，Lucide 提供图标。共用尺寸和状态直接扩展组件的 `variant` 或 `size`，避免再包一层同义组件。未经同意不引入其他 UI 库或 CSS 框架。
+3. **样式按职责放置。** Tailwind CSS 4 仅扫描 `src/components/ui/`。基础组件使用主题工具类，通过 `cn()` 合并类名。页面和业务组件在 [app.css](src/styles/app.css) 中使用 `cn-*` 类。不要开启 Tailwind 全局样式重置（Preflight），以免覆盖 Milkdown、清单和原生表单。
+4. **颜色只在主题中定义。** 复用第 2 节的 `--cn-*` 变量。确有新语义时同时定义浅色和深色，基础组件需要时再映射到 `@theme inline`。禁止在 JSX、业务样式或工具类中写具体色值。不要用生成器覆盖本地组件、主题或全局样式。
+5. **按改动范围核对两套主题。** 检查下方相关状态。若经确认更改了视觉基线，同步更新本页对应规则和受影响的参考图。
 
-## 2. 语义化颜色 Token 与暗黑模式映射
+### 组件选用
 
-### 2.1 应用级 Token（`src/styles/app.css`）
-| 语义 Token | 浅色模式 (`:root`) | 深色模式 (`[data-theme='dark']`) | 用途 |
-| :--- | :--- | :--- | :--- |
-| `--cn-brand-icon` | `url('/crow.png')` | `url('/crow-dark.png')` | 首页顶栏的透明主题图标 |
-| `--cn-bg` | `#ffffff` | `#202124` | 页面/顶栏/侧边栏主背景 |
-| `--cn-surface` | `#ffffff` | `#2d2e30` | 浮层、弹窗、搜索探索卡片表面 |
-| `--cn-search-bg` | `#f1f3f4` | `rgba(241, 243, 244, 0.24)` | 搜索框默认背景 |
-| `--cn-search-focus-bg` | `#ffffff` | `#303134` | 搜索框聚焦背景 |
-| `--cn-text` | `#202124` | `#e8eaed` | 主文字、卡片标题与正文 |
-| `--cn-text-secondary` | `#5f6368` | `#9aa0a6` | 次级文字、图标默认色、元数据 |
-| `--cn-text-muted` | `#80868b` | `#80868b` | 弱化提示、空态图标、页脚 |
-| `--cn-border` | `#e0e0e0` | `#5f6368` | 卡片、弹窗、创建栏描边 |
-| `--cn-divider` | `#dadce0` | `#3c4043` | 顶栏底线、分割线、快捷键边框 |
-| `--cn-hover` | `rgba(60, 64, 67, 0.08)` | `rgba(232, 234, 237, 0.08)` | 图标按钮/导航/菜单悬停底色 |
-| `--cn-pill-active` | `#eeedfa` | `#353451` | 左侧导航选中态蓝紫色胶囊背景 |
-| `--cn-pill-active-text` | `#48438a` | `#d9d6ff` | 左侧导航选中态文字与图标色 |
-| `--cn-chip-bg` | `rgba(0, 0, 0, 0.08)` | `rgba(255, 255, 255, 0.12)` | 标签/提醒/搜索筛选胶囊底色 |
-| `--cn-reminder-overdue-bg` | `rgba(217, 48, 37, 0.12)` | `rgba(242, 139, 130, 0.18)` | 已到期提醒胶囊背景色 |
-| `--cn-reminder-overdue-text` | `#b31412` | `#f28b82` | 已到期提醒胶囊文字与图标色 |
-| `--cn-link` | `#1a73e8` | `#8ab4f8` | 强调链接、主确认按钮、键盘聚焦环 |
-| `--cn-shadow-composer` | `0 1px 2px 0 rgba(60,64,67,.3), 0 2px 6px 2px rgba(60,64,67,.15)` | `0 1px 2px 0 rgba(0,0,0,.6), 0 2px 6px 2px rgba(0,0,0,.3)` | 创建栏阴影 |
-| `--cn-shadow-card-hover` | `0 1px 2px 0 rgba(60,64,67,.3), 0 1px 3px 1px rgba(60,64,67,.15)` | `0 1px 2px 0 rgba(0,0,0,.6), 0 1px 3px 1px rgba(0,0,0,.3)` | 卡片悬停阴影 |
-| `--cn-shadow-popover` | `0 1px 2px 0 rgba(60,64,67,.3), 0 2px 6px 2px rgba(60,64,67,.15)` | `0 1px 2px 0 rgba(0,0,0,.6), 0 2px 6px 2px rgba(0,0,0,.3)` | 弹出菜单/调色板阴影 |
-| `--cn-shadow-modal` | `0 1px 3px 0 rgba(60,64,67,.3), 0 4px 8px 3px rgba(60,64,67,.15)` | `0 4px 16px rgba(0,0,0,.55)` | 弹窗对话框阴影 |
+| 场景 | 现有用法 | 必须保留 |
+| --- | --- | --- |
+| 工具栏 | `<Button variant="ghost" size="icon">` | 图标按钮有可访问名称，悬停显示淡底，置顶或启用时变绿 |
+| 关闭、完成、取消、删除 | `Button` 的 `sm` 尺寸，分别用默认、默认、`ghost`、`destructive` | 危险动作保留二次确认和键盘焦点 |
+| 笔记库名称 | `<Button variant="outline" size="sm">` | 长名称省略，悬停显示路径 |
+| 标签与提醒 | `Badge` 的 `secondary`、`warning`、`destructive` | 标签的 # 由样式展示，不写入名称。提醒保留时钟，过期后变红 |
+| 清单和标签选择 | `Checkbox` 的 `checked`、`onCheckedChange`、`disabled` | 复选框获得焦点时不触发全局单键操作，回收站禁用编辑 |
+| 顶部搜索 | `Input` 放在 `.cn-search-box` 内 | 整组共享一个焦点环。标题、清单行、文件和日期输入沿用原生控件 |
 
-> Milkdown Crepe 编辑器同步维护了 `--crepe-color-*` 与 `--crepe-font-*` 覆盖 Token。`--crepe-color-secondary` 和 `--crepe-color-on-secondary` 直接引用导航选中态的背景与文字 Token。
+### 视觉回归检查
 
-### 2.2 12 色记事表面调色板（`NOTE_COLORS` in `src/lib/notes.ts`）
-| ID | 中文名 | 浅色背景 / 边框 | 深色背景 / 边框 |
-| :--- | :--- | :--- | :--- |
-| `default` | 默认 | `#ffffff` / `#e0e0e0` | `#202124` / `#5f6368` |
-| `coral` | 珊瑚红 | `#faafa8` | `#77172e` |
-| `peach` | 桃色 | `#f39f76` | `#692b17` |
-| `sand` | 沙色 | `#fff8b8` | `#7c4a03` |
-| `mint` | 薄荷绿 | `#e2f6d3` | `#264d3b` |
-| `sage` | 鼠尾草绿 | `#b4ddd3` | `#0c625d` |
-| `fog` | 雾色 | `#d4e4ed` | `#256377` |
-| `storm` | 暴风蓝 | `#aeccdc` | `#284255` |
-| `dusk` | 暮光紫 | `#d3bfdb` | `#472e5b` |
-| `blossom` | 花朵粉 | `#f6e2dd` | `#6c394f` |
-| `clay` | 陶土棕 | `#e9e3d4` | `#4b443a` |
-| `chalk` | 粉笔灰 | `#efeff1` | `#232427` |
+- 用默认窗口和最小窗口检查导航展开、折叠和悬停展开，确认搜索与右侧操作不重叠。
+- 对比网格、列表和空状态。用图片、长标题、长标签、清单、提醒检查换行、截断、悬停工具栏及焦点。卡片保持柔和底色和轻阴影，常态不加明显描边。
+- 检查搜索筛选、创建、详情、浮层和二次确认。确认键盘可见焦点、弹层关闭顺序和只读状态。快捷键见第 5 节。
+- 运行 `npm run lint && npm run build`。以实际测试覆盖范围说明结果。
 
-### 2.3 现状硬编码色值清单（历史遗留，后续修改建议逐步抽为 Token）
-- Snackbar 撤销强调黄：`#fbbc04`、搜索高亮 `rgba(251, 188, 4, 0.42)`
-- 危险/错误红：`#d93025`（危险操作按钮）、`#b31412` + `rgba(217, 48, 37, 0.1)`（顶部错误横幅）
-- 调色板选中态紫：`#a142f4`
-- Snackbar 底色：`#323232` / 文字 `#ffffff`
-- 搜索类型磁贴蓝：浅色 `#e8f0fe`（hover `#d2e3fc`）/ 文字 `#1967d2`；深色 `rgba(138, 180, 248, 0.14)`（hover `0.22`）/ 文字 `#8ab4f8`
+## 2. 颜色与主题
 
----
+[app.css](src/styles/app.css) 中的 `:root` 和 `:root[data-theme='dark']` 是颜色的唯一来源。应用切换根节点的 `data-theme`，基础组件和 Milkdown 的 `--crepe-*` 变量一起更新。
+
+| 用途 | 语义变量 | 浅色 | 深色 |
+| --- | --- | --- | --- |
+| 工作区与顶栏 | `--cn-bg` | `#f3f7f5` | `#17211d` |
+| 侧栏与对应顶栏区域 | `--cn-side` | `#e5f1ea` | `#101a16` |
+| 默认纸张、浮层 | `--cn-surface` | `#ffffff` | `#27332f` |
+| 导航选中背景 | `--cn-side-active` | `#ffffff` | `#254637` |
+| 搜索背景 | `--cn-search-bg` | `#e5ede9` | `#24302a` |
+| 标题、编辑正文 | `--cn-text` | `#20342c` | `#ecedec` |
+| 卡片正文 | `--cn-copy` | `#40534b` | `#c2c5c3` |
+| 次要文字和图标 | `--cn-text-secondary` | `#54695f` | `#b5bbb7` |
+| 加号底色、勾选、焦点 | `--cn-primary` | `#00aa68` | `#40d89a` |
+| 主按钮、分区标题、置顶 | `--cn-strong` | `#007f50` | `#5adfa8` |
+| 提醒文字 | `--cn-reminder` | `#925200` | `#f4c475` |
+| 删除、错误、过期 | `--cn-danger` | `#b31412` | `#ff9f97` |
+| 正文链接 | `--cn-link` | `#0b68c9` | `#82bfff` |
+
+- 工具类 `bg-primary` 映射到 `--cn-strong`，文字用 `text-primary-foreground`。勾选用 `bg-accent`，键盘焦点用 `ring-ring`，两者跟随 `--cn-primary`。
+- 菜单、弹窗、常态卡片和悬停卡片分别使用 `--cn-shadow-popover`、`--cn-shadow-modal`、`--cn-sheet-shadow` 和 `--cn-shadow-card-hover`。选中及键盘聚焦用绿色边界和淡绿外圈，不改变卡片尺寸。
+- [NOTE_COLORS](src/lib/notes.ts) 维护 12 种颜色的 ID、名称和顺序。使用 `getNoteSurface(id)` 取得 `var(--cn-paper-<id>)`，未知值回退到 `default`。卡片、弹窗、创建栏、调色板、搜索共用这套颜色。调色只改 CSS，保持 Markdown 中的颜色 ID 稳定。
 
 ## 3. 排版、尺寸、圆角与层级规范
 
-### 字体族
-- **正文字体 (`--cn-font`)**：`-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Helvetica Neue', Arial, sans-serif`
-- **等宽字体 (`--cn-mono`)**：`'SF Mono', ui-monospace, Menlo, Monaco, Consolas, monospace`
+### 排版
 
-### 字号阶梯
-| 角色 | 字号 / 字重 / 行高 | 典型元素 |
-| :--- | :--- | :--- |
-| 首页品牌名 Crow Note | `20px` / `500` | `.cn-brand-title` |
-| 路由标题 | `22px` / `400` | `.cn-route-title` |
-| 弹窗标题 / H1 / 空态文案 | `20px` / `500` (标题) / `400` (空态) | `.cn-note-title-input--modal`, `.ProseMirror h1`, `.cn-empty-text` |
-| 弹窗页眉 / 选中计数 | `18px` / `500` | `.cn-shortcuts-header`, `.cn-selection-count` |
-| 确认框标题 / H2 | `17px` / `500` | `.cn-confirm-title`, `.ProseMirror h2` |
-| 卡片标题 / 创建栏标题 | `16px` / `500` / `22-24px` | `.cn-card-title`, `.cn-note-title-input` |
-| 搜索输入 / 创建栏占位 | `15px` / `400-500` | `.cn-search-input`, `.cn-composer-placeholder` |
-| 正文 / 导航 / 清单 / 按钮 | `14px` / `400-500` / `20-22px` | `.cn-card-body`, `.cn-nav-item`, `.cn-checklist-input`, `.cn-snackbar` |
-| 菜单项 / 弹窗提示 / 快捷键项 | `13px` / `400-500` | `.cn-menu-item`, `.cn-popover-title`, `.cn-shortcut-item-row` |
-| 元数据 / 筛选胶囊 / 链接主机 | `12px` / `400-500` | `.cn-modal-meta`, `.cn-search-chip`, `.cn-vault-pill` |
-| 分区标题 / 卡片胶囊 / 链接路径 | `11px` / `500` | `.cn-section-heading`, `.cn-chip`, `.cn-link-preview-url` |
+正文使用 `--cn-font`（系统字体，中文优先苹方），代码与键帽使用 `--cn-mono`。
+
+| 角色 | 字号 / 字重 | 行高或细节 |
+| --- | --- | --- |
+| 品牌名、路由标题 | 19px / 650、18px / 600 | 单行，长路由标题省略 |
+| 详情标题、正文 | 22px / 640、16px / 400 | 32px、28px |
+| 卡片标题、正文 | 17px / 610、14px / 400 | 均为 24px，标题右侧给置顶图标留位 |
+| 导航、分区标题 | 15px / 440、14px / 600 | 导航选中加粗至 600 |
+| 创建栏占位、搜索、菜单 | 14px、14px、13px | 辅助操作降低文字对比度 |
+| 标签与提醒、元数据 | 12px | 标签和提醒高 23px |
 
 ### 布局尺寸与间距
 - **窗口**：默认 `1340 × 860`，最小 `820 × 560`（`src-tauri/tauri.conf.json`）
-- **顶栏 Header**：高 `64px`，内边距 `8px 16px 8px 76px`，右侧操作按钮随窗口宽度在 `34–44px` 间调整。
-- **搜索框**高 `46px`，与创建栏共用 `600px` 最大宽度。桌面首页两栏沿主内容区中线对齐，随侧栏一起移动。进入搜索后，若可用宽度不足 `400px`，搜索框向左扩展，给筛选条件和输入框留出空间，与左侧标题至少间隔 `12px`。
+- **顶栏 Header**：高 `64px`，内边距 `8px 16px 8px 76px`，左侧保留 macOS 窗口按钮空间和 `data-tauri-drag-region` 拖动区域。右侧操作按钮随窗口宽度在 `34–44px` 间调整。
+- **搜索框**高 `36px`，与创建栏共用 `600px` 最大宽度。桌面首页两栏沿主内容区中线对齐，随侧栏一起移动。进入搜索后，若可用宽度不足 `400px`，搜索框向左扩展，给筛选条件和输入框留出空间，与左侧标题至少间隔 `12px`。
 - **侧边栏 Sidebar**：展开 `280px`，折叠 `72px`，导航项高 `48px`
 - **主内容区**：内边距 `28px 24px 80px`，容器最大宽 `1264px`
-- **创建栏 & 详情弹窗 & 列表视图**：最大宽 `600px`
+- **创建栏 & 详情弹窗 & 列表视图**：最大宽 `600px`，收起的创建栏高 `46px`
 - **瀑布流网格**：单列宽 `240px`，列间距/行间距 `16px`，列数 `1–5`（由 `ResizeObserver` 动态计算）
-- **图标按钮**：常规 `34px`（`.cn-icon-btn`）、小号 `26px`（`--sm`）、大号 `44px`（`--lg`）
+- **图标按钮**：常规 `34px`（`icon`）、小号 `26px`（`icon-sm`）、大号 `44px`（`icon-lg`）
 
 ### 圆角规范
-- `50%` / `999px`：图标按钮、颜色圆点、选中圆点、折叠导航项、库名胶囊
-- `0 25px 25px 0`：展开态侧边栏导航项
-- `12px` / `13px`：标签/提醒/搜索筛选胶囊
-- `8px`：卡片、创建栏、详情弹窗、确认框、快捷键框、搜索框、Popover
-- `4px`：文字按钮（关闭/对话按钮）、格式栏按钮、快捷键 `<kbd>`、Snackbar、修改标签弹窗
+
+- 卡片、展开的创建栏和浮层用 `--cn-radius-panel`（19px）。卡片内容上留 17px、左右各 18px，图片顶部跟随卡片圆角。
+- 详情、确认、快捷键和标签弹窗用 `--cn-radius-modal`（21px）。
+- 搜索、收起的创建栏、导航选中底和菜单项用 `--cn-radius-pill`。导航底色左右内缩 12px、上下 3px，保留整行点击范围。
+- Maia 按钮、标签、输入框用 `rounded-4xl`，复选框为 16px 方形、6px 圆角。色块与多选圆点保持正圆。
 
 ### Z-Index 层级约定
 - `4–5`：卡片内悬浮控件（pin / select）

@@ -11,6 +11,7 @@ import {
 import { parseChecklist, serializeChecklist } from '../lib/notes'
 import { hasPrimaryModifier } from '../lib/shortcuts'
 import type { ChecklistItem } from '../types/note'
+import { Checkbox } from './ui/checkbox'
 
 interface ChecklistEditorProps {
   value: string
@@ -226,12 +227,12 @@ export function ChecklistEditor({
               <GripVertical size={13} />
             </span>
           ) : null}
-          <input
-            type="checkbox"
+          <Checkbox
+            aria-label={item.text || '清单项'}
             className="cn-checkbox"
             checked={false}
             disabled={readOnly}
-            onChange={() => updateItem(idx, { checked: true })}
+            onCheckedChange={() => updateItem(idx, { checked: true })}
           />
           <input
             ref={(el) => {
@@ -302,12 +303,12 @@ export function ChecklistEditor({
           {completedOpen
             ? checkedItems.map(({ item, idx }, checkedPos) => (
                 <div key={`${item.id}-${idx}`} className="cn-checklist-row is-checked">
-                  <input
-                    type="checkbox"
+                  <Checkbox
+                    aria-label={item.text || '清单项'}
                     className="cn-checkbox"
                     checked
                     disabled={readOnly}
-                    onChange={() => updateItem(idx, { checked: false })}
+                    onCheckedChange={() => updateItem(idx, { checked: false })}
                   />
                   <input
                     ref={(el) => {

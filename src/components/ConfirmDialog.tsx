@@ -1,6 +1,7 @@
 import { X } from 'lucide-react'
 import { useEffect } from 'react'
 import { SHORTCUT_GROUPS } from '../lib/shortcuts'
+import { Button } from './ui/button'
 
 interface ConfirmDialogProps {
   title: string
@@ -46,17 +47,17 @@ export function ConfirmDialog({
         </div>
         <div className="cn-confirm-message">{message}</div>
         <div className="cn-confirm-actions">
-          <button type="button" className="cn-dialog-btn" onClick={onCancel}>
+          <Button variant="ghost" size="sm" onClick={onCancel}>
             {cancelLabel}
-          </button>
-          <button
-            type="button"
-            className={`cn-dialog-btn ${destructive ? 'cn-dialog-btn--danger' : 'cn-dialog-btn--primary'}`}
+          </Button>
+          <Button
+            variant={destructive ? 'destructive' : 'default'}
+            size="sm"
             onClick={onConfirm}
             autoFocus
           >
             {confirmLabel}
-          </button>
+          </Button>
         </div>
       </div>
     </div>
@@ -90,15 +91,15 @@ export function ShortcutsModal({ onClose }: ShortcutsModalProps) {
       >
         <div className="cn-shortcuts-header">
           <span>键盘快捷键</span>
-          <button
-            type="button"
-            className="cn-icon-btn"
+          <Button
+            variant="ghost"
+            size="icon"
             onClick={onClose}
             title="关闭"
             aria-label="关闭"
           >
             <X size={18} />
-          </button>
+          </Button>
         </div>
         <div className="cn-shortcuts-scroll">
           <table className="cn-shortcuts-table" aria-label="键盘快捷键一览表">

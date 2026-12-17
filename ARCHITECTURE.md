@@ -10,7 +10,7 @@
 - **桌面壳与后端**：Tauri v2 (`tauri 2`, `tauri-plugin-dialog 2`), Rust (edition 2021), `serde` + `serde_json`
 - **前端**：React 19, TypeScript 7 (`tsc -b`), Vite 8, Oxlint
 - **富文本与图标**：`@milkdown/crepe ^7.23.0`（含 ProseMirror / remark）, `lucide-react ^1.72.0`
-- **样式**：单文件原生 CSS（`src/styles/app.css`），无 CSS 框架或第三方组件库
+- **样式**：shadcn/ui 的 Maia 风格组件源码（Base UI + Tailwind CSS 4），由 Vite 插件编译。应用布局、主题与编辑器样式保留在 `src/styles/app.css`。
 
 ### 目录职责与边界
 | 路径 | 职责 | 边界限制 |
@@ -18,13 +18,14 @@
 | `src/main.tsx` | React 挂载入口与全局样式引入 | 仅做根节点挂载，不承载业务逻辑 |
 | `src/App.tsx` | 应用主壳、瀑布流分列计算、全局快捷键调度、弹窗编排 | 不直接调用 Tauri IPC 或操作存储 |
 | `src/components/` | 纯表现与局部交互组件（Header/Sidebar/Card/Composer/Modal/Popovers/Editors） | 通过 Props 接收数据与回调，严禁直接 import `lib/tauri.ts` 或调用 `invoke` |
+| `src/components/ui/` | Maia 基础组件，使用 `src/lib/utils.ts` 的 `cn` 合并样式 | 不依赖笔记、路由或存储，组件只接收属性与回调 |
 | `src/hooks/useNoteVault.ts` | 前端唯一状态容器与业务编排（加载、筛选、排序、CRUD、批量、Undo、路由、主题） | 唯一允许调用 `src/lib/tauri.ts` 的业务层 |
 | `src/lib/brand.ts` | 前端品牌名称和工程标识 | 统一定义存储键前缀 |
 | `src/lib/tauri.ts` | 运行环境适配层（Tauri `invoke` / 浏览器 `localStorage` 模拟实现） | 只做协议转发与浏览器回退，不包含 React 状态 |
 | `src/lib/notes.ts` | 无状态领域纯函数（调色板映射、Hash 路由解析、清单序列化、链接提取、高度估算、图片 URL 转换） | 除 `convertFileSrc`/`isTauri` 外保持纯函数 |
 | `src/lib/shortcuts.ts` | 快捷键清单常量与键盘事件判定工具 | 无状态纯函数与常量 |
 | `src/types/note.ts` | 前端核心数据契约类型定义 | 必须与 `src-tauri/src/models.rs` 的 camelCase 序列化严格对齐 |
-| `src/styles/app.css` | 全部视觉 Token、主题映射与组件样式 | 单一样式真源 |
+| `src/styles/app.css` | 全部视觉 Token、Tailwind 主题映射与业务组件样式 | 颜色和主题的唯一来源，禁用全局 Preflight 重置 |
 | `src-tauri/src/lib.rs` | Tauri Builder 初始化与 IPC Command 注册 | 仅做插件与命令装配 |
 | `src-tauri/src/models.rs` | Rust 侧 IPC DTO（`#[serde(rename_all = "camelCase")]`） | 仅定义结构，不含 I/O |
 | `src-tauri/src/commands/vault.rs` | 本地文件系统读写、Frontmatter 解析/序列化、标签与图片资源管理 | 全部磁盘 I/O 收敛于此 |

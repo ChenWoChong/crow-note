@@ -9,6 +9,7 @@ import {
   MoreVertical,
   Palette,
   Pin,
+  Plus,
   Redo2,
   Undo2,
   X,
@@ -33,7 +34,7 @@ import {
   resolveImageSrc,
 } from '../lib/notes'
 import { focusToolbarFirstButton, hasPrimaryModifier } from '../lib/shortcuts'
-import type { AppRoute, SaveNotePayload, ThemeMode } from '../types/note'
+import type { AppRoute, SaveNotePayload } from '../types/note'
 import { ChecklistEditor } from './ChecklistEditor'
 import { FormatBar } from './FormatBar'
 import { NoteMilkdown, type NoteEditorHandle } from './NoteMilkdown'
@@ -43,6 +44,8 @@ import {
   NoteMoreMenu,
   ReminderPopover,
 } from './NotePopovers'
+import { Badge } from './ui/badge'
+import { Button } from './ui/button'
 
 export interface NoteComposerHandle {
   openNote: () => void
@@ -52,7 +55,6 @@ export interface NoteComposerHandle {
 
 interface NoteComposerProps {
   route: AppRoute
-  theme: ThemeMode
   allLabels: string[]
   onSaveNewNote: (payload: SaveNotePayload) => Promise<unknown>
   onCreateLabel: (label: string) => Promise<void>
@@ -63,7 +65,6 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
   function NoteComposer(
     {
       route,
-      theme,
       allLabels,
       onSaveNewNote,
       onCreateLabel,
@@ -253,8 +254,6 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
       })()
     }
 
-    const surface = getNoteSurface(color, theme)
-
     return (
       <div className="cn-composer-wrap" ref={containerRef}>
         <input
@@ -275,38 +274,41 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
               if (event.key === 'Enter' || event.key === ' ') openComposer()
             }}
           >
-            <span className="cn-composer-placeholder">添加记事...</span>
+            <span className="cn-composer-placeholder">
+              <Plus size={26} strokeWidth={1.7} />
+              添加记事...
+            </span>
             <div className="cn-composer-quick-actions" onClick={(e) => e.stopPropagation()}>
-              <button
-                type="button"
-                className="cn-icon-btn cn-icon-btn--lg"
+              <Button
+                variant="ghost"
+                size="icon-lg"
                 title="新建清单 (L)"
                 onClick={() => openComposer({ checklist: true })}
               >
                 <CheckSquare size={19} />
-              </button>
-              <button
-                type="button"
-                className="cn-icon-btn cn-icon-btn--lg"
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon-lg"
                 title="新建带格式记事"
                 onClick={() => openComposer({ checklist: false, showFormat: true })}
               >
                 <Brush size={19} />
-              </button>
-              <button
-                type="button"
-                className="cn-icon-btn cn-icon-btn--lg"
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon-lg"
                 title="新建含图片的记事"
                 onClick={() => fileInputRef.current?.click()}
               >
                 <ImageIcon size={19} />
-              </button>
+              </Button>
             </div>
           </div>
         ) : (
           <div
             className="cn-composer-expanded"
-            style={{ backgroundColor: surface.background, borderColor: surface.borderColor }}
+            style={{ backgroundColor: getNoteSurface(color) }}
             onKeyDownCapture={handleExpandedKeyDownCapture}
             onPasteCapture={handlePasteCapture}
           >
@@ -342,14 +344,15 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
                   }
                 }}
               />
-              <button
-                type="button"
-                className={`cn-icon-btn ${pinned ? 'is-pinned' : ''}`}
+              <Button
+                variant="ghost"
+                size="icon"
+                className={pinned ? 'is-pinned' : ''}
                 onClick={() => setPinned((prev) => !prev)}
                 title={pinned ? '取消置顶' : '置顶记事'}
               >
                 <Pin size={18} />
-              </button>
+              </Button>
             </div>
 
             <div className="cn-composer-body">
@@ -369,8 +372,9 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
             {labels.length > 0 || reminder ? (
               <div className="cn-chip-row">
                 {reminder ? (
-                  <span
-                    className={`cn-chip cn-chip--reminder ${isReminderOverdue(reminder) ? 'cn-chip--overdue' : ''}`}
+                  <Badge
+                    variant={isReminderOverdue(reminder) ? 'destructive' : 'warning'}
+                    className="cn-chip cn-chip--reminder"
                     title={reminder}
                   >
                     <Clock size={12} />
@@ -383,10 +387,10 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
                     >
                       <X size={11} />
                     </button>
-                  </span>
+                  </Badge>
                 ) : null}
                 {labels.map((label) => (
-                  <span key={label} className="cn-chip">
+                  <Badge key={label} variant="secondary" className="cn-chip">
                     <span>{label}</span>
                     <button
                       type="button"
@@ -396,7 +400,7 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
                     >
                       <X size={11} />
                     </button>
-                  </span>
+                  </Badge>
                 ))}
               </div>
             ) : null}
@@ -408,29 +412,29 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
             <div className="cn-note-toolbar">
               <div className="cn-note-toolbar-actions">
                 {!isChecklist ? (
-                  <button
-                    type="button"
-                    className={`cn-icon-btn ${formatBarOpen ? 'is-active' : ''}`}
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className={formatBarOpen ? 'is-active' : ''}
                     title="格式设置选项"
                     onClick={() => setFormatBarOpen((prev) => !prev)}
                   >
                     <Baseline size={16} />
-                  </button>
+                  </Button>
                 ) : null}
 
                 <div className="cn-popover-anchor">
-                  <button
-                    type="button"
-                    className="cn-icon-btn"
+                  <Button
+                    variant="ghost"
+                    size="icon"
                     title="背景选项"
                     onClick={() => setOpenPopover((p) => (p === 'color' ? null : 'color'))}
                   >
                     <Palette size={16} />
-                  </button>
+                  </Button>
                   {openPopover === 'color' ? (
                     <ColorPalettePopover
                       currentColor={color}
-                      theme={theme}
                       onSelect={(next) => {
                         setColor(next)
                         setOpenPopover(null)
@@ -440,14 +444,14 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
                 </div>
 
                 <div className="cn-popover-anchor">
-                  <button
-                    type="button"
-                    className="cn-icon-btn"
+                  <Button
+                    variant="ghost"
+                    size="icon"
                     title="提醒我"
                     onClick={() => setOpenPopover((p) => (p === 'reminder' ? null : 'reminder'))}
                   >
                     <Bell size={16} />
-                  </button>
+                  </Button>
                   {openPopover === 'reminder' ? (
                     <ReminderPopover
                       reminder={reminder}
@@ -457,33 +461,33 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
                   ) : null}
                 </div>
 
-                <button
-                  type="button"
-                  className="cn-icon-btn"
+                <Button
+                  variant="ghost"
+                  size="icon"
                   title="添加图片"
                   onClick={() => fileInputRef.current?.click()}
                 >
                   <ImageIcon size={16} />
-                </button>
+                </Button>
 
-                <button
-                  type="button"
-                  className="cn-icon-btn"
+                <Button
+                  variant="ghost"
+                  size="icon"
                   title="归档"
                   onClick={() => void commitAndClose(true)}
                 >
                   <Archive size={16} />
-                </button>
+                </Button>
 
                 <div className="cn-popover-anchor">
-                  <button
-                    type="button"
-                    className="cn-icon-btn"
+                  <Button
+                    variant="ghost"
+                    size="icon"
                     title="更多"
                     onClick={() => setOpenPopover((p) => (p === 'more' ? null : 'more'))}
                   >
                     <MoreVertical size={16} />
-                  </button>
+                  </Button>
                   {openPopover === 'more' ? (
                     <NoteMoreMenu
                       isChecklist={isChecklist}
@@ -513,34 +517,33 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
 
                 {!isChecklist ? (
                   <>
-                    <button
-                      type="button"
-                      className="cn-icon-btn"
+                    <Button
+                      variant="ghost"
+                      size="icon"
                       title="撤销"
                       onClick={() => editorRef.current?.undo()}
                     >
                       <Undo2 size={16} />
-                    </button>
-                    <button
-                      type="button"
-                      className="cn-icon-btn"
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="icon"
                       title="重做"
                       onClick={() => editorRef.current?.redo()}
                     >
                       <Redo2 size={16} />
-                    </button>
+                    </Button>
                   </>
                 ) : null}
               </div>
 
-              <button
-                type="button"
-                className="cn-close-btn"
+              <Button
+                size="sm"
                 onClick={() => void commitAndClose(false)}
                 title="完成修改 (⌘Enter)"
               >
                 关闭
-              </button>
+              </Button>
             </div>
           </div>
         )}

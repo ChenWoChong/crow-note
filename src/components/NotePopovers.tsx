@@ -1,17 +1,16 @@
 import { ArrowLeft, Check, DropletOff, Plus, Search, X } from 'lucide-react'
 import { useMemo, useState } from 'react'
-import { getReminderPresets, NOTE_COLORS, toDateTimeLocalValue } from '../lib/notes'
-import type { ThemeMode } from '../types/note'
+import { getNoteSurface, getReminderPresets, NOTE_COLORS, toDateTimeLocalValue } from '../lib/notes'
+import { Button } from './ui/button'
+import { Checkbox } from './ui/checkbox'
 
 interface ColorPalettePopoverProps {
   currentColor: string
-  theme: ThemeMode
   onSelect: (colorId: string) => void
 }
 
 export function ColorPalettePopover({
   currentColor,
-  theme,
   onSelect,
 }: ColorPalettePopoverProps) {
   return (
@@ -24,14 +23,12 @@ export function ColorPalettePopover({
       <div className="cn-color-grid">
         {NOTE_COLORS.map((swatch) => {
           const active = (currentColor || 'default') === swatch.id
-          const bg = theme === 'dark' ? swatch.darkBg : swatch.lightBg
-          const border = theme === 'dark' ? swatch.darkBorder : swatch.lightBorder
           return (
             <button
               key={swatch.id}
               type="button"
               className={`cn-color-swatch ${active ? 'is-active' : ''}`}
-              style={{ backgroundColor: bg, borderColor: border }}
+              style={{ backgroundColor: getNoteSurface(swatch.id) }}
               title={swatch.label}
               aria-label={swatch.label}
               onClick={() => onSelect(swatch.id)}
@@ -83,14 +80,14 @@ export function LabelPickerPopover({
     >
       <div className="cn-popover-header-row">
         {onBack ? (
-          <button
-            type="button"
-            className="cn-icon-btn cn-icon-btn--sm"
+          <Button
+            variant="ghost"
+            size="icon-sm"
             onClick={onBack}
             aria-label="返回"
           >
             <ArrowLeft size={14} />
-          </button>
+          </Button>
         ) : null}
         <div className="cn-popover-title">为记事添加标签</div>
       </div>
@@ -112,10 +109,10 @@ export function LabelPickerPopover({
           const checked = selectedLabels.includes(label)
           return (
             <label key={label} className="cn-label-option">
-              <input
-                type="checkbox"
+              <Checkbox
+                aria-label={label}
                 checked={checked}
-                onChange={() => onToggleLabel(label)}
+                onCheckedChange={() => onToggleLabel(label)}
               />
               <span>{label}</span>
             </label>

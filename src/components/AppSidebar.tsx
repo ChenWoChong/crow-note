@@ -58,7 +58,7 @@ export function AppSidebar({
 
           <button
             type="button"
-            className={`cn-nav-item ${isRouteActive({ kind: 'reminders' }) ? 'is-active' : ''}`}
+            className={`cn-nav-item cn-nav-item--divider ${isRouteActive({ kind: 'reminders' }) ? 'is-active' : ''}`}
             onClick={() => onNavigate({ kind: 'reminders' })}
             title="提醒"
           >
@@ -85,7 +85,7 @@ export function AppSidebar({
 
           <button
             type="button"
-            className="cn-nav-item"
+            className="cn-nav-item cn-nav-item--divider"
             onClick={onOpenEditLabels}
             title="修改标签"
           >

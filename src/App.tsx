@@ -406,7 +406,6 @@ export function App() {
                 <NoteCard
                   key={note.id}
                   note={note}
-                  theme={theme}
                   selected={selectedIds.includes(note.id)}
                   focused={focusedNoteId === note.id}
                   searchQuery={route.kind === 'search' ? searchQuery : ''}
@@ -555,7 +554,6 @@ export function App() {
             <NoteComposer
               ref={composerRef}
               route={route}
-              theme={theme}
               allLabels={labels}
               onSaveNewNote={upsertNote}
               onCreateLabel={addLabel}
@@ -569,7 +567,6 @@ export function App() {
             </div>
           ) : route.kind === 'search' && !hasSearchCriteria ? (
             <SearchExploreView
-              theme={theme}
               labels={labels}
               availableColors={availableSearchColors}
               onSelectType={setTypeFilter}
@@ -599,7 +596,6 @@ export function App() {
         <NoteModal
           key={activeNote.id}
           note={activeNote}
-          theme={theme}
           allLabels={labels}
           onClose={() => setActiveNoteId(null)}
           onPatch={patchNote}

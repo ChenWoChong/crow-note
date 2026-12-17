@@ -27,17 +27,19 @@ import {
   resolveImageSrc,
   stripMarkdownSyntax,
 } from '../lib/notes'
-import type { Note, SaveNotePayload, ThemeMode } from '../types/note'
+import type { Note, SaveNotePayload } from '../types/note'
 import {
   ColorPalettePopover,
   LabelPickerPopover,
   NoteMoreMenu,
   ReminderPopover,
 } from './NotePopovers'
+import { Badge } from './ui/badge'
+import { Button } from './ui/button'
+import { Checkbox } from './ui/checkbox'
 
 interface NoteCardProps {
   note: Note
-  theme: ThemeMode
   selected: boolean
   focused?: boolean
   searchQuery?: string
@@ -96,7 +98,6 @@ function renderInlineTextWithLinks(text: string, query: string) {
 
 export function NoteCard({
   note,
-  theme,
   selected,
   focused = false,
   searchQuery = '',
@@ -141,7 +142,6 @@ export function NoteCard({
     }
   }, [popover])
 
-  const surface = getNoteSurface(note.color, theme)
   const checklistItems = useMemo(
     () => (note.isChecklist ? parseChecklist(note.content) : []),
     [note.content, note.isChecklist],
@@ -179,7 +179,7 @@ export function NoteCard({
       ref={cardRef}
       data-note-id={note.id}
       className={`cn-card ${selected ? 'is-selected' : ''} ${focused ? 'is-keyboard-focused' : ''} ${popover ? 'has-popover' : ''}`}
-      style={{ backgroundColor: surface.background, borderColor: surface.borderColor }}
+      style={{ backgroundColor: getNoteSurface(note.color) }}
       onClick={() => onOpen(note.id)}
     >
       <input
@@ -206,9 +206,10 @@ export function NoteCard({
       ) : null}
 
       {!note.trashed ? (
-        <button
-          type="button"
-          className={`cn-card-pin cn-icon-btn ${note.pinned ? 'is-pinned' : ''}`}
+        <Button
+          variant="ghost"
+          size="icon"
+          className={`cn-card-pin ${note.pinned ? 'is-pinned' : ''}`}
           title={note.pinned ? '取消置顶' : '置顶记事'}
           aria-label={note.pinned ? '取消置顶' : '置顶记事'}
           onClick={(event) => {
@@ -217,7 +218,7 @@ export function NoteCard({
           }}
         >
           <Pin size={16} />
-        </button>
+        </Button>
       ) : null}
 
       {note.images.length > 0 ? (
@@ -241,12 +242,12 @@ export function NoteCard({
                 className="cn-card-check-item"
                 onClick={(event) => event.stopPropagation()}
               >
-                <input
-                  type="checkbox"
+                <Checkbox
+                  aria-label={item.text || '清单项'}
                   className="cn-checkbox"
                   checked={false}
                   disabled={note.trashed}
-                  onChange={() => void onToggleTask(note, idx)}
+                  onCheckedChange={() => void onToggleTask(note, idx)}
                 />
                 <span className="cn-card-check-text">
                   {renderInlineTextWithLinks(item.text, searchQuery)}
@@ -270,12 +271,12 @@ export function NoteCard({
                 {completedExpanded
                   ? checked.slice(0, 6).map(({ item, idx }) => (
                       <div key={item.id} className="cn-card-check-item is-checked">
-                        <input
-                          type="checkbox"
+                        <Checkbox
+                          aria-label={item.text || '清单项'}
                           className="cn-checkbox"
                           checked
                           disabled={note.trashed}
-                          onChange={() => void onToggleTask(note, idx)}
+                          onCheckedChange={() => void onToggleTask(note, idx)}
                         />
                         <span className="cn-card-check-text">
                           {renderInlineTextWithLinks(item.text, searchQuery)}
@@ -296,8 +297,9 @@ export function NoteCard({
         {note.reminder || note.labels.length > 0 ? (
           <div className="cn-chip-row cn-chip-row--card">
             {note.reminder ? (
-              <span
-                className={`cn-chip cn-chip--reminder cn-chip--clickable ${isReminderOverdue(note.reminder) ? 'cn-chip--overdue' : ''}`}
+              <Badge
+                variant={isReminderOverdue(note.reminder) ? 'destructive' : 'warning'}
+                className="cn-chip cn-chip--reminder cn-chip--clickable"
                 title={note.reminder}
                 onClick={(event) => {
                   event.stopPropagation()
@@ -321,12 +323,13 @@ export function NoteCard({
                     <X size={10} />
                   </button>
                 ) : null}
-              </span>
+              </Badge>
             ) : null}
 
             {note.labels.map((label) => (
-              <span
+              <Badge
                 key={label}
+                variant="secondary"
                 className="cn-chip cn-chip--clickable"
                 onClick={(event) => {
                   event.stopPropagation()
@@ -350,7 +353,7 @@ export function NoteCard({
                     <X size={10} />
                   </button>
                 ) : null}
-              </span>
+              </Badge>
             ))}
           </div>
         ) : null}
@@ -380,34 +383,34 @@ export function NoteCard({
       <div className="cn-card-toolbar" onClick={(event) => event.stopPropagation()}>
         {note.trashed ? (
           <div className="cn-card-toolbar-actions">
-            <button
-              type="button"
-              className="cn-icon-btn"
+            <Button
+              variant="ghost"
+              size="icon"
               title="彻底删除"
               onClick={() => onRequestDeleteForever(note)}
             >
               <Trash2 size={15} />
-            </button>
-            <button
-              type="button"
-              className="cn-icon-btn"
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon"
               title="还原"
               onClick={() => void onRestore(note)}
             >
               <RotateCcw size={15} />
-            </button>
+            </Button>
           </div>
         ) : (
           <div className="cn-card-toolbar-actions">
             <div className="cn-popover-anchor">
-              <button
-                type="button"
-                className="cn-icon-btn"
+              <Button
+                variant="ghost"
+                size="icon"
                 title="提醒我"
                 onClick={() => setPopover((p) => (p === 'reminder' ? null : 'reminder'))}
               >
                 <Bell size={15} />
-              </button>
+              </Button>
               {popover === 'reminder' ? (
                 <ReminderPopover
                   reminder={note.reminder}
@@ -418,18 +421,17 @@ export function NoteCard({
             </div>
 
             <div className="cn-popover-anchor">
-              <button
-                type="button"
-                className="cn-icon-btn"
+              <Button
+                variant="ghost"
+                size="icon"
                 title="背景选项"
                 onClick={() => setPopover((p) => (p === 'color' ? null : 'color'))}
               >
                 <Palette size={15} />
-              </button>
+              </Button>
               {popover === 'color' ? (
                 <ColorPalettePopover
                   currentColor={note.color}
-                  theme={theme}
                   onSelect={(nextColor) => {
                     void onPatch(note, { color: nextColor })
                     setPopover(null)
@@ -438,33 +440,33 @@ export function NoteCard({
               ) : null}
             </div>
 
-            <button
-              type="button"
-              className="cn-icon-btn"
+            <Button
+              variant="ghost"
+              size="icon"
               title="添加图片"
               onClick={() => fileInputRef.current?.click()}
             >
               <ImageIcon size={15} />
-            </button>
+            </Button>
 
-            <button
-              type="button"
-              className="cn-icon-btn"
+            <Button
+              variant="ghost"
+              size="icon"
               title={note.archived ? '取消归档' : '归档'}
               onClick={() => void onToggleArchive(note)}
             >
               {note.archived ? <ArchiveRestore size={15} /> : <Archive size={15} />}
-            </button>
+            </Button>
 
             <div className="cn-popover-anchor">
-              <button
-                type="button"
-                className="cn-icon-btn"
+              <Button
+                variant="ghost"
+                size="icon"
                 title="更多"
                 onClick={() => setPopover((p) => (p === 'more' ? null : 'more'))}
               >
                 <MoreVertical size={15} />
-              </button>
+              </Button>
               {popover === 'more' ? (
                 <NoteMoreMenu
                   isChecklist={note.isChecklist}
