@@ -34,12 +34,12 @@ macOS 桌面保留黑色底板。侧栏使用透明标志，和浏览器标签�
 
 | 导出文件 | 尺寸 | 显示位置 |
 | --- | --- | --- |
-| [crow.png](../../public/crow.png) | 192 × 192 | 浅色侧栏，透明底彩色版 |
-| [crow-dark.png](../../public/crow-dark.png) | 192 × 192 | 深色侧栏，透明底珍珠白版 |
+| [crow-perched-light.svg](./crow-perched-light.svg) | 200 × 200 | 浅色侧栏，墨黑乌鸦与暖米色便签 |
+| [crow-perched-dark.svg](./crow-perched-dark.svg) | 200 × 200 | 深色侧栏，象牙白乌鸦与浅暖色便签 |
 | [favicon-light-16.png](../../public/favicon-light-16.png) · [favicon-light-32.png](../../public/favicon-light-32.png) | 16、32 px | 浅色浏览器标签页，浏览器按显示需求选择尺寸 |
 | [favicon-dark-16.png](../../public/favicon-dark-16.png) · [favicon-dark-32.png](../../public/favicon-dark-32.png) | 16、32 px | 深色浏览器标签页，保留黑色圆角底板 |
 
-[app.css](../../src/styles/app.css) 通过 `--cn-brand-icon` 为侧栏选择 27 px 的透明标志，与品牌名相隔 7 px。首页空状态用 96 px 单色蒙版，颜色跟随 `--cn-text-muted`，透明度为 35%。[App.tsx](../../src/App.tsx) 根据主题设置标签页图标。侧栏「全部笔记」使用 Lucide 的 `FileText`，其他页面的空状态保留各自的功能图标。
+[app.css](../../src/styles/app.css) 通过 `--cn-brand-icon` 为侧栏选择 27 px 的透明「乌鸦停驻便签」标志，与品牌名相隔 7 px。首页空状态用 96 px 单色蒙版，颜色跟随 `--cn-text-muted`，透明度为 35%。[App.tsx](../../src/App.tsx) 根据主题设置标签页图标。侧栏「全部笔记」使用 Lucide 的 `FileText`，其他页面的空状态保留各自的功能图标。
 
 ### macOS 应用包
 

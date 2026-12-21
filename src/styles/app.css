@@ -27,7 +27,7 @@
   --cn-radius-panel: 13px;
   --cn-radius-modal: 16px;
   --cn-radius-pill: 8px;
-  --cn-brand-icon: url('/crow.png');
+  --cn-brand-icon: url('/crow-perched-light.svg');
   --cn-danger: #b31412;
   --cn-shadow-nav: 0 1px 6px #12291a10;
   --cn-image-overlay: #0009;
@@ -114,7 +114,7 @@
 }
 
 :root[data-theme='dark'] {
-  --cn-brand-icon: url('/crow-dark.png');
+  --cn-brand-icon: url('/crow-perched-dark.svg');
   --cn-danger: #ff9f97;
   --cn-shadow-nav: 0 1px 6px #0002;
 

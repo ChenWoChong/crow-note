@@ -107,9 +107,9 @@
 
 - **通用图标**由彩色矢量母版导出。网页通过 `index.html` 声明 `/favicon.png` 和 `/favicon.svg`，并在站点根路径提供 `/favicon.ico`。应用挂载后移除静态声明，保留当前主题的两种尺寸。项目文档用 `assets/logo.png`。
 - **应用图标**：macOS 桌面固定使用图 1 的黑底珍珠白乌鸦。浏览器标签页的 16px 和 32px 图标跟随应用内主题，深色使用图 1，浅色使用图 4 的透明底彩色乌鸦。
-- **侧栏品牌**通过 `--cn-brand-icon` 切换透明标志。浅色用彩色乌鸦，深色用珍珠白版。标志 27 × 27px，与 Crow Note 相隔 7px。底部显示库名，悬停显示完整路径。
+- **侧栏品牌**通过 `--cn-brand-icon` 切换透明的「乌鸦停驻便签」标志。浅色用墨黑乌鸦、暖米色便签和绿色折角，深色用象牙白乌鸦、浅暖色便签和绿色折角。标志 27 × 27px，与 Crow Note 相隔 7px。底部显示库名，悬停显示完整路径。
 - **导航与空状态**：侧栏「全部笔记」使用 `FileText`。首页空状态使用 `crow-mono.svg` 作为 96px 的 CSS 蒙版，以 `--cn-text-muted` 填充，透明度为 35%。其他路由沿用对应的 Lucide 图标。
-- **矢量资源**：`assets/brand/` 下的 `crow-master.svg`（彩色）和 `crow-pearl.svg`（珍珠白）均为独立矢量稿。两者采用相同的 2000 × 2000 画布和外轮廓，改动轮廓时同步核对两份路径。`crow-mono.svg` 以 `currentColor` 填充，眼睛、鸟喙与羽毛分界镂空，适用于内联 SVG 或 CSS 蒙版。
+- **矢量资源**：`assets/brand/` 下的 `crow-perched-light.svg` 和 `crow-perched-dark.svg` 是侧栏正式 Logo，均采用 200 × 200 画布和相同的乌鸦、便签、绿色折角结构。`crow-mono.svg` 仍以 `currentColor` 填充，作为空状态单色剪影使用。
 - **资源导出**：在 macOS 安装项目依赖后，从仓库根目录运行 `bash assets/brand/export.sh`。脚本将彩色和珍珠白矢量稿分别导出为同目录的 `crow-color.png` 和 `crow-pearl.png`（2000 × 2000 透明底）。深色侧栏的 `public/crow-dark.png` 由 `crow-pearl.svg` 导出。浅色侧栏、浏览器标签页和桌面图标沿用 `originals/` 中的原图，`crow-app.svg` 控制黑底图标的圆角与留白。详见[品牌图标使用指南](assets/brand/README.md)。
 - **图标库**：统一使用 `lucide-react`，常用尺寸为 `10–13px`（胶囊/内联小图标）、`14–16px`（卡片/弹窗/菜单工具栏）、`18–20px`（顶栏/侧边栏主图标）、`96px`（`strokeWidth={1.1}` 空状态占位图标）。
 - **核心交互模式**：
