@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCardDrafts } from './useCardDrafts'
 import { APP_SLUG } from '../lib/brand'
 import {
   formatReminderDisplay,
@@ -29,7 +30,6 @@ import type {
   SaveNotePayload,
   SearchTypeFilter,
   ThemeMode,
-  ViewMode,
 } from '../types/note'
 
 const LAST_VAULT_KEY = `${APP_SLUG}:last-vault`
@@ -62,11 +62,11 @@ function loadInitialTheme(): ThemeMode {
   return 'light'
 }
 
-export type WorkspaceView = ViewMode | 'split'
+export type WorkspaceView = 'grid' | 'split'
 
 function loadInitialView(): WorkspaceView {
   const stored = localStorage.getItem(VIEW_KEY)
-  return stored === 'list' || stored === 'grid' ? stored : 'split'
+  return stored === 'split' ? 'split' : 'grid'
 }
 
 function sortNotes(notes: Note[]): Note[] {
@@ -91,6 +91,8 @@ export function useNoteVault() {
       : parseHashRoute(window.location.hash),
   )
 
+  const drafts = useCardDrafts(vaultPath, route)
+  const [sort, setSort] = useState<'default' | 'updated' | 'created' | 'title'>('default')
   const [theme, setTheme] = useState<ThemeMode>(loadInitialTheme)
   const [viewMode, setViewMode] = useState<WorkspaceView>(loadInitialView)
   const [searchQuery, setSearchQuery] = useState('')
@@ -98,7 +100,6 @@ export function useNoteVault() {
   const [labelFilter, setLabelFilter] = useState<string | null>(null)
   const [typeFilter, setTypeFilter] = useState<SearchTypeFilter | null>(null)
   const [selectedIds, setSelectedIds] = useState<string[]>([])
-  const [activeNoteId, setActiveNoteId] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [syncing, setSyncing] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -106,14 +107,18 @@ export function useNoteVault() {
   const [, setReminderTick] = useState(0)
 
   const toastTimerRef = useRef<number | null>(null)
+  const vaultRef = useRef(vaultPath)
   const notesRef = useRef<Note[]>(notes)
   const notifiedRemindersRef = useRef<Set<string>>(readNotifiedReminders())
 
   useEffect(() => {
     notesRef.current = notes
-  }, [notes])
+    vaultRef.current = vaultPath
+  }, [notes, vaultPath])
 
-  const showToast = useCallback((message: string, undo?: () => void) => {
+  const [toastAction, setToastAction] = useState('撤销')
+  const showToast = useCallback((message: string, undo?: () => void, action = '撤销') => {
+    setToastAction(action)
     if (toastTimerRef.current !== null) {
       window.clearTimeout(toastTimerRef.current)
     }
@@ -135,6 +140,10 @@ export function useNoteVault() {
     if (nextRoute.kind !== 'search') {
       lastNonSearchRouteRef.current = nextRoute
     }
+    setSearchQuery('')
+    setColorFilter(null)
+    setLabelFilter(null)
+    setTypeFilter(null)
     setRouteState(nextRoute)
     setSelectedIds([])
     const targetHash = toHashRoute(nextRoute)
@@ -142,13 +151,6 @@ export function useNoteVault() {
       window.location.hash = targetHash
     }
   }, [])
-
-  const enterSearchMode = useCallback(() => {
-    if (route.kind !== 'search') {
-      lastNonSearchRouteRef.current = route
-      setRoute({ kind: 'search' })
-    }
-  }, [route, setRoute])
 
   const exitSearchMode = useCallback(() => {
     setSearchQuery('')
@@ -325,6 +327,7 @@ export function useNoteVault() {
           order: payload.order !== undefined ? payload.order : payload.path ? undefined : -Date.now(),
         }
         const saved = await saveNote(vaultPath, normalizedPayload)
+        if (vaultRef.current !== vaultPath) return saved
         setNotes((prev) => {
           const exists = prev.some((n) => n.path === saved.path || n.id === saved.id)
           const next = exists
@@ -423,13 +426,12 @@ export function useNoteVault() {
     async (note: Note) => {
       const prevPinned = note.pinned
       await patchNote(note, { trashed: true, pinned: false })
-      if (activeNoteId === note.id) setActiveNoteId(null)
       showToast('记事已移至回收站', () => {
         const latest = notesRef.current.find((item) => item.id === note.id) ?? note
         void patchNote(latest, { trashed: false, pinned: prevPinned })
       })
     },
-    [activeNoteId, patchNote, showToast],
+    [patchNote, showToast],
   )
 
   const restoreFromTrash = useCallback(
@@ -446,14 +448,13 @@ export function useNoteVault() {
       try {
         await deleteNoteForever(vaultPath, note.path)
         setNotes((prev) => prev.filter((n) => n.id !== note.id))
-        if (activeNoteId === note.id) setActiveNoteId(null)
         showToast('已永久删除记事')
       } catch (err) {
         console.error(err)
         setError(err instanceof Error ? err.message : '永久删除失败')
       }
     },
-    [activeNoteId, showToast, vaultPath],
+    [showToast, vaultPath],
   )
 
   const emptyTrash = useCallback(async () => {
@@ -512,6 +513,7 @@ export function useNoteVault() {
       const clean = newName.trim()
       if (!clean || clean === oldName) return
       const ws = await renameLabelApi(vaultPath, oldName, clean)
+      drafts.changeLabel(ws.notes, oldName, clean)
       setNotes(sortNotes(ws.notes))
       setLabels(ws.labels)
       if (route.kind === 'label' && route.label === oldName) {
@@ -521,13 +523,14 @@ export function useNoteVault() {
         setLabelFilter(clean)
       }
     },
-    [labelFilter, route, setRoute, vaultPath],
+    [drafts, labelFilter, route, setRoute, vaultPath],
   )
 
   const deleteLabel = useCallback(
     async (name: string) => {
       if (!vaultPath) return
       const ws = await deleteLabelApi(vaultPath, name)
+      drafts.changeLabel(ws.notes, name)
       setNotes(sortNotes(ws.notes))
       setLabels(ws.labels)
       if (route.kind === 'label' && route.label === name) {
@@ -537,17 +540,29 @@ export function useNoteVault() {
         setLabelFilter(null)
       }
     },
-    [labelFilter, route, setRoute, vaultPath],
+    [drafts, labelFilter, route, setRoute, vaultPath],
   )
 
   const attachImageFromFile = useCallback(
     async (file: File): Promise<string | null> => {
       if (!vaultPath) return null
-      const buffer = await file.arrayBuffer()
-      return saveNoteImage(vaultPath, file.name, new Uint8Array(buffer))
+      try {
+        const buffer = await file.arrayBuffer()
+        return await saveNoteImage(vaultPath, file.name, new Uint8Array(buffer))
+      } catch {
+        setError('添加附件失败，请检查笔记库和可用空间')
+        return null
+      }
     },
     [vaultPath],
   )
+
+  const attachFile = async (file: File, path?: string) => {
+    const saved = await attachImageFromFile(file)
+    if (!saved || saved.startsWith('data:') || !vaultPath) return saved
+    const depth = path ? path.slice(vaultPath.length + 1).split('/').length - 1 : 0
+    return '../'.repeat(depth) + saved.slice(vaultPath.length + 1).split('/').map(encodeURIComponent).join('/')
+  }
 
   const toggleSelectNote = useCallback((id: string) => {
     setSelectedIds((prev) =>
@@ -560,6 +575,10 @@ export function useNoteVault() {
   const bulkUpdate = useCallback(
     async (updater: (note: Note) => Partial<SaveNotePayload>, message?: string, undoable = false) => {
       const targets = notes.filter((n) => selectedIds.includes(n.id) && !n.trashed)
+      if (targets.some(note => drafts.editing.has(note.path))) {
+        showToast('请先保存或放弃正在编辑的草稿')
+        return
+      }
       if (targets.length === 0) {
         setSelectedIds([])
         return
@@ -593,7 +612,7 @@ export function useNoteVault() {
         )
       }
     },
-    [notes, patchNote, selectedIds, showToast],
+    [drafts.editing, notes, patchNote, selectedIds, showToast],
   )
 
   const hasSearchCriteria = Boolean(
@@ -603,10 +622,10 @@ export function useNoteVault() {
   const visibleNotes = useMemo(() => {
     const keyword = searchQuery.trim().toLowerCase()
 
-    return notes.filter((note) => {
+    const filtered = notes.filter((note) => {
       if (route.kind === 'search') {
         if (note.trashed) return false
-        if (!hasSearchCriteria) return false
+        if (!hasSearchCriteria && note.archived) return false
       } else if (route.kind === 'trash') {
         if (!note.trashed) return false
       } else if (route.kind === 'archive') {
@@ -616,7 +635,7 @@ export function useNoteVault() {
       } else if (route.kind === 'label') {
         if (note.trashed || !note.labels.includes(route.label)) return false
       } else {
-        if (note.trashed || note.archived) return false
+        if (note.trashed || (note.archived && !hasSearchCriteria)) return false
       }
 
       if (colorFilter && note.color !== colorFilter) return false
@@ -632,22 +651,27 @@ export function useNoteVault() {
       }
       return true
     })
-  }, [colorFilter, hasSearchCriteria, labelFilter, notes, route, searchQuery, typeFilter])
-
-  const activeNote = useMemo(
-    () => notes.find((n) => n.id === activeNoteId) ?? null,
-    [activeNoteId, notes],
-  )
+    if (sort !== 'default') {
+      filtered.sort((a, b) => {
+        if (a.pinned !== b.pinned) return a.pinned ? -1 : 1
+        if (sort === 'created') return b.createdAt - a.createdAt
+        if (sort === 'updated') return b.updatedAt - a.updatedAt
+        return (a.title || a.content).localeCompare(b.title || b.content, 'zh')
+      })
+    }
+    return filtered
+  }, [sort, colorFilter, hasSearchCriteria, labelFilter, notes, route, searchQuery, typeFilter])
 
   const availableSearchColors = useMemo(() => {
     const set = new Set<string>()
     notes.forEach((n) => {
-      if (!n.trashed) set.add(n.color || 'default')
+      if (n.trashed === (route.kind === 'trash')) set.add(n.color || 'default')
     })
     return Array.from(set)
-  }, [notes])
+  }, [notes, route.kind])
 
   return {
+    drafts, sort, setSort, toastAction, attachFile,
     vaultPath,
     isDefaultVault: vaultPath !== null && vaultPath.replace(/[\\/]+$/, '') === defaultVaultPath,
     notes,
@@ -655,7 +679,6 @@ export function useNoteVault() {
     labels,
     route,
     setRoute,
-    enterSearchMode,
     exitSearchMode,
     theme,
     setTheme,
@@ -675,8 +698,6 @@ export function useNoteVault() {
     toggleSelectNote,
     clearSelection,
     bulkUpdate,
-    activeNote,
-    setActiveNoteId,
     loading,
     syncing,
     error,

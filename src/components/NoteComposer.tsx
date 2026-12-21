@@ -1,13 +1,17 @@
 import {
   Archive,
+  ArchiveRestore,
   Baseline,
   Bell,
-  Brush,
   CheckSquare,
   Clock,
+  Ellipsis,
   Image as ImageIcon,
-  MoreVertical,
+  Layers,
+  Maximize,
+  Minimize,
   Palette,
+  Paperclip,
   Pin,
   Plus,
   Redo2,
@@ -20,535 +24,467 @@ import {
   useImperativeHandle,
   useRef,
   useState,
-  type ChangeEvent,
-  type ClipboardEvent as ReactClipboardEvent,
+  type ClipboardEvent,
   type KeyboardEvent as ReactKeyboardEvent,
 } from 'react'
 import {
   checklistToMarkdown,
   formatReminderDisplay,
   getNoteSurface,
-  getReminderPresets,
+  hasCardContent,
   isReminderOverdue,
   markdownToChecklist,
   resolveImageSrc,
 } from '../lib/notes'
 import { focusToolbarFirstButton, hasPrimaryModifier } from '../lib/shortcuts'
-import type { AppRoute, SaveNotePayload } from '../types/note'
+import type { SaveNotePayload } from '../types/note'
 import { ChecklistEditor } from './ChecklistEditor'
 import { FormatBar } from './FormatBar'
 import { NoteMilkdown, type NoteEditorHandle } from './NoteMilkdown'
-import {
-  ColorPalettePopover,
-  LabelPickerPopover,
-  NoteMoreMenu,
-  ReminderPopover,
-} from './NotePopovers'
+import { ColorPalettePopover, LabelPickerPopover, ReminderPopover } from './NotePopovers'
 import { Badge } from './ui/badge'
 import { Button } from './ui/button'
 
 export interface NoteComposerHandle {
-  openNote: () => void
-  openChecklist: () => void
-  isExpanded: () => boolean
+  focus: () => void
 }
 
 interface NoteComposerProps {
-  route: AppRoute
+  draft: SaveNotePayload
+  drafts: SaveNotePayload[]
+  onChange: (patch: Partial<SaveNotePayload>) => void
+  onSwitch: (index: number) => void
+  onDiscard: () => void
+  onSave: (nextBlank?: boolean, archive?: boolean) => void
+  saving: boolean
+  compact: boolean
+  onExpand: () => void
+  fullscreen: boolean
+  onFullscreen: (value: boolean) => void
+  listPage?: boolean
+  autoFocus: boolean
   allLabels: string[]
-  onSaveNewNote: (payload: SaveNotePayload) => Promise<unknown>
   onCreateLabel: (label: string) => Promise<void>
   onAttachImage: (file: File) => Promise<string | null>
+  onAttachFile: (file: File) => Promise<string | null>
+  onBusyChange: (busy: boolean) => void
 }
+
+type Popover = 'color' | 'reminder' | 'more' | 'labels' | 'drafts'
 
 export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
   function NoteComposer(
     {
-      route,
-      allLabels,
-      onSaveNewNote,
-      onCreateLabel,
-      onAttachImage,
+      draft, drafts, onChange, onSwitch, onDiscard, onSave, saving,
+      compact, onExpand, fullscreen, onFullscreen, listPage, autoFocus,
+      allLabels, onCreateLabel, onAttachImage, onAttachFile, onBusyChange,
     },
     ref,
   ) {
-    const [expanded, setExpanded] = useState(false)
-    const [editorInstanceKey, setEditorInstanceKey] = useState(0)
-    const [title, setTitle] = useState('')
-    const [content, setContent] = useState('')
-    const [color, setColor] = useState('default')
-    const [pinned, setPinned] = useState(false)
-    const [isChecklist, setIsChecklist] = useState(false)
+    const { title, content, color, pinned, isChecklist, reminder, labels, images } = draft
+    const page = fullscreen || listPage
+    const hasDraft = hasCardContent(draft)
+    const draftCount = drafts.length + Number(hasDraft)
+    const [popover, setPopover] = useState<Popover | null>(null)
     const [formatBarOpen, setFormatBarOpen] = useState(false)
-    const [labels, setLabels] = useState<string[]>([])
-    const [reminder, setReminder] = useState<string | null>(null)
-    const [images, setImages] = useState<string[]>([])
-    const [openPopover, setOpenPopover] = useState<'color' | 'reminder' | 'more' | 'labels' | null>(null)
-
+    const [busy, setBusy] = useState(false)
+    const [focusOnMount, setFocusOnMount] = useState(autoFocus)
     const containerRef = useRef<HTMLDivElement>(null)
-    const fileInputRef = useRef<HTMLInputElement>(null)
+    const imageInput = useRef<HTMLInputElement>(null)
+    const fileInput = useRef<HTMLInputElement>(null)
     const editorRef = useRef<NoteEditorHandle>(null)
 
-    const resetDraft = () => {
-      setTitle('')
-      setContent('')
-      setColor('default')
-      setPinned(false)
-      setIsChecklist(false)
-      setFormatBarOpen(false)
-      setLabels([])
-      setReminder(null)
-      setImages([])
-      setOpenPopover(null)
-      setEditorInstanceKey((k) => k + 1)
-    }
-
-    const openComposer = (opts?: { checklist?: boolean; showFormat?: boolean }) => {
-      const defaultLabels = route.kind === 'label' ? [route.label] : []
-      setLabels(defaultLabels)
-      setIsChecklist(Boolean(opts?.checklist))
-      setFormatBarOpen(Boolean(opts?.showFormat))
-      setReminder(route.kind === 'reminders' ? getReminderPresets()[0].value : null)
-      setExpanded(true)
-      setEditorInstanceKey((k) => k + 1)
-    }
-
-    useImperativeHandle(ref, () => ({
-      openNote() {
-        openComposer()
-      },
-      openChecklist() {
-        openComposer({ checklist: true })
-      },
-      isExpanded() {
-        return expanded
-      },
-    }))
-
-    const commitAndClose = async (forceArchived = false) => {
-      const hasContent =
-        title.trim().length > 0 ||
-        content.trim().length > 0 ||
-        images.length > 0
-
-      if (hasContent) {
-        const saved = await onSaveNewNote({
-          title: title.trim(),
-          content,
-          color,
-          pinned: forceArchived ? false : pinned,
-          archived: forceArchived,
-          trashed: false,
-          isChecklist,
-          labels,
-          reminder,
-          images,
-        })
-        if (!saved) return
+    const focus = () => {
+      if (compact && !page) {
+        setFocusOnMount(true)
+        onExpand()
+      } else if (isChecklist) {
+        containerRef.current?.querySelector<HTMLInputElement>('.cn-checklist-add-row input')?.focus()
+      } else {
+        editorRef.current?.focus()
       }
-      setExpanded(false)
-      resetDraft()
     }
 
-    const commitRef = useRef(commitAndClose)
-    useEffect(() => {
-      commitRef.current = commitAndClose
-    })
+    useImperativeHandle(ref, () => ({ focus }))
 
     useEffect(() => {
-      if (!expanded) return
-      const handleOutside = (event: MouseEvent) => {
-        if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
-          void commitRef.current(false)
+      if (compact && !page) {
+        // Clearing a search can expand the card without leaving the search field.
+        setFocusOnMount(false)
+        setPopover(null)
+      }
+    }, [compact, page])
+
+    useEffect(() => {
+      if (!popover) return
+      const closeOutside = (event: Event) => {
+        if (event.target instanceof Element && !event.target.closest('.cn-composer-wrap .cn-popover-anchor:has(.cn-popover)')) {
+          setPopover(null)
         }
       }
-      const handleKeyDown = (event: KeyboardEvent) => {
-        if (event.key === 'Escape') {
-          if (openPopover) {
-            setOpenPopover(null)
-          } else {
-            void commitRef.current(false)
-          }
-        }
+      const closeOnEscape = (event: KeyboardEvent) => {
+        if (event.key !== 'Escape' || event.isComposing) return
+        event.preventDefault()
+        event.stopPropagation()
+        setPopover(null)
       }
-      document.addEventListener('mousedown', handleOutside)
-      window.addEventListener('keydown', handleKeyDown)
+      document.addEventListener('mousedown', closeOutside)
+      document.addEventListener('focusin', closeOutside)
+      document.addEventListener('keydown', closeOnEscape, true)
       return () => {
-        document.removeEventListener('mousedown', handleOutside)
-        window.removeEventListener('keydown', handleKeyDown)
+        document.removeEventListener('mousedown', closeOutside)
+        document.removeEventListener('focusin', closeOutside)
+        document.removeEventListener('keydown', closeOnEscape, true)
       }
-    }, [expanded, openPopover])
+    }, [popover])
 
-    const toggleChecklistMode = () => {
-      setContent((curr) =>
-        isChecklist ? checklistToMarkdown(curr) : markdownToChecklist(curr),
-      )
-      setIsChecklist((prev) => !prev)
-      setEditorInstanceKey((k) => k + 1)
-      setOpenPopover(null)
+    const toggleChecklist = () => {
+      onChange({
+        content: isChecklist ? checklistToMarkdown(content) : markdownToChecklist(content),
+        isChecklist: !isChecklist,
+      })
+      setFocusOnMount(true)
+      setPopover(null)
     }
 
-    const handleExpandedKeyDownCapture = (event: ReactKeyboardEvent<HTMLDivElement>) => {
-      if (hasPrimaryModifier(event.nativeEvent) && !event.altKey && !event.shiftKey && event.key === 'Enter') {
+    const handleKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+      if (event.nativeEvent.isComposing) return
+      const primary = hasPrimaryModifier(event.nativeEvent)
+      if (primary && event.shiftKey && !event.altKey && ['Digit8', 'Digit9'].includes(event.code)) {
         event.preventDefault()
         event.stopPropagation()
-        void commitAndClose(false)
-        return
+        toggleChecklist()
       }
-
-      if (
-        hasPrimaryModifier(event.nativeEvent) &&
-        event.shiftKey &&
-        !event.altKey &&
-        (event.code === 'Digit8' || event.code === 'Digit9')
-      ) {
-        event.preventDefault()
-        event.stopPropagation()
-        toggleChecklistMode()
-        return
-      }
-
-      if (
-        (event.altKey && event.code === 'F10') ||
-        (hasPrimaryModifier(event.nativeEvent) && event.altKey && event.code === 'KeyT')
-      ) {
+      if ((event.altKey && event.code === 'F10') || (primary && event.altKey && event.code === 'KeyT')) {
         event.preventDefault()
         event.stopPropagation()
         focusToolbarFirstButton(containerRef.current)
       }
     }
 
-    const handleImagePick = async (event: ChangeEvent<HTMLInputElement>) => {
-      const file = event.target.files?.[0]
-      event.target.value = ''
-      if (!file) return
-      const saved = await onAttachImage(file)
-      if (saved) {
-        if (!expanded) {
-          openComposer()
+    const attach = async (files: File[], asImage: boolean) => {
+      if (!files.length || busy || saving) return
+      setBusy(true)
+      onBusyChange(true)
+      try {
+        if (asImage) {
+          const uploaded: string[] = []
+          for (const file of files) {
+            const path = await onAttachImage(file)
+            if (path) uploaded.push(path)
+          }
+          if (uploaded.length && containerRef.current) onChange({ images: [...images, ...uploaded] })
+        } else {
+          const file = files[0]
+          const href = await onAttachFile(file)
+          if (!href || !containerRef.current) return
+          const name = file.name.replace(/[\r\n]/g, ' ')
+          if (isChecklist) {
+            const label = name.replace(/[\\[\]]/g, '\\$&')
+            onChange({ content: [content, `- [ ] [${label}](${href})`].filter(Boolean).join('\n') })
+          } else {
+            editorRef.current?.insertLink(name, href)
+          }
         }
-        setImages((prev) => [...prev, saved])
+      } finally {
+        setBusy(false)
+        onBusyChange(false)
+        requestAnimationFrame(() => {
+          if (containerRef.current && document.activeElement === document.body) focus()
+        })
       }
     }
 
-    const handlePasteCapture = (event: ReactClipboardEvent<HTMLDivElement>) => {
-      const items = event.clipboardData?.items
-      if (!items) return
-      const imageFiles: File[] = []
-      for (const item of Array.from(items)) {
-        if (item.kind === 'file' && item.type.startsWith('image/')) {
-          const file = item.getAsFile()
-          if (file) imageFiles.push(file)
-        }
+    const pasteImages = (event: ClipboardEvent) => {
+      const files = Array.from(event.clipboardData.files).filter((file) => file.type.startsWith('image/'))
+      if (files.length) {
+        event.preventDefault()
+        event.stopPropagation()
+        void attach(files, true)
       }
-      if (imageFiles.length === 0) return
-      event.preventDefault()
-      event.stopPropagation()
-      void (async () => {
-        const uploaded: string[] = []
-        for (const file of imageFiles) {
-          const saved = await onAttachImage(file)
-          if (saved) uploaded.push(saved)
-        }
-        if (uploaded.length > 0) {
-          setImages((prev) => [...prev, ...uploaded])
-        }
-      })()
+    }
+
+    if (compact && !page) {
+      return (
+        <div className="cn-composer-wrap" ref={containerRef}>
+          <button type="button" className="cn-composer-collapsed" onClick={focus}>
+            记录此刻的想法…
+          </button>
+        </div>
+      )
     }
 
     return (
-      <div className="cn-composer-wrap" ref={containerRef}>
+      <div
+        className={`cn-composer-wrap${page ? ' is-page' : ''}`}
+        data-stack={Math.min(drafts.length, 2)}
+        ref={containerRef}
+        onKeyDownCapture={handleKeyDown}
+        onPasteCapture={pasteImages}
+        aria-busy={saving || busy}
+      >
         <input
-          ref={fileInputRef}
+          ref={imageInput}
           type="file"
           accept="image/*"
+          multiple
           hidden
-          onChange={(event) => void handleImagePick(event)}
+          onChange={(event) => {
+            void attach(Array.from(event.target.files ?? []), true)
+            event.target.value = ''
+          }}
+        />
+        <input
+          ref={fileInput}
+          type="file"
+          hidden
+          onChange={(event) => {
+            void attach(Array.from(event.target.files ?? []), false)
+            event.target.value = ''
+          }}
         />
 
-        {!expanded ? (
-          <div
-            className="cn-composer-collapsed"
-            onClick={() => openComposer()}
-            role="button"
-            tabIndex={0}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter' || event.key === ' ') openComposer()
-            }}
-          >
-            <span className="cn-composer-placeholder">
-              <Plus size={26} strokeWidth={1.7} />
-              添加记事...
-            </span>
-            <div className="cn-composer-quick-actions" onClick={(e) => e.stopPropagation()}>
-              <Button
-                variant="ghost"
-                size="icon-lg"
-                title="新建清单 (L)"
-                onClick={() => openComposer({ checklist: true })}
-              >
-                <CheckSquare size={19} />
+        <div
+          className="cn-composer-expanded"
+          inert={saving || busy}
+          style={{ backgroundColor: getNoteSurface(color) }}
+        >
+          <div className="cn-note-toolbar cn-composer-tools">
+            <div className="cn-note-toolbar-actions">
+              <Button variant="ghost" size="icon" title="添加图片" aria-label="添加图片" onClick={() => imageInput.current?.click()}>
+                <ImageIcon />
               </Button>
-              <Button
-                variant="ghost"
-                size="icon-lg"
-                title="新建带格式记事"
-                onClick={() => openComposer({ checklist: false, showFormat: true })}
-              >
-                <Brush size={19} />
+              <Button variant="ghost" size="icon" title={isChecklist ? '隐藏复选框' : '显示复选框'}
+                aria-label="切换清单" aria-pressed={isChecklist} className={isChecklist ? 'is-active' : ''}
+                onClick={toggleChecklist}>
+                <CheckSquare />
               </Button>
-              <Button
-                variant="ghost"
-                size="icon-lg"
-                title="新建含图片的记事"
-                onClick={() => fileInputRef.current?.click()}
-              >
-                <ImageIcon size={19} />
+              <Button variant="ghost" size="icon" title="添加附件" aria-label="添加附件" onClick={() => fileInput.current?.click()}>
+                <Paperclip />
               </Button>
+              {pinned && (
+                <Button variant="ghost" size="icon" title="取消置顶" aria-label="取消置顶" className="is-pinned"
+                  onClick={() => onChange({ pinned: false })}>
+                  <Pin />
+                </Button>
+              )}
+            </div>
+            <div className="cn-note-toolbar-actions">
+              <div className="cn-popover-anchor cn-composer-more">
+                <Button variant="ghost" size="icon" title="更多" aria-label="更多" aria-expanded={Boolean(popover && ['more', 'color', 'reminder'].includes(popover))}
+                  onClick={() => setPopover(popover === 'more' ? null : 'more')}>
+                  <Ellipsis />
+                </Button>
+                {popover === 'more' && (
+                  <div className="cn-popover">
+                    {!isChecklist && (
+                      <>
+                        <div className="cn-composer-history">
+                          <Button variant="ghost" size="icon" title="撤销" aria-label="撤销" onClick={() => editorRef.current?.undo()}>
+                            <Undo2 />
+                          </Button>
+                          <Button variant="ghost" size="icon" title="重做" aria-label="重做" onClick={() => editorRef.current?.redo()}>
+                            <Redo2 />
+                          </Button>
+                        </div>
+                        <button className="cn-menu-item" type="button" onClick={() => {
+                          setFormatBarOpen(!formatBarOpen)
+                          setPopover(null)
+                          focus()
+                        }}>
+                          <Baseline size={16} />{formatBarOpen ? '隐藏格式栏' : '显示格式栏'}
+                        </button>
+                      </>
+                    )}
+                    <button className="cn-menu-item" type="button" onClick={() => {
+                      onChange({ pinned: !pinned, archived: false })
+                      setPopover(null)
+                    }}>
+                      <Pin size={16} />{pinned ? '取消置顶' : '置顶记事'}
+                    </button>
+                    <button className="cn-menu-item" type="button" onClick={() => setPopover('color')}>
+                      <Palette size={16} />背景选项
+                    </button>
+                    <button className="cn-menu-item" type="button" onClick={() => setPopover('reminder')}>
+                      <Bell size={16} />提醒我
+                    </button>
+                    {hasDraft && (
+                      <>
+                        <button className="cn-menu-item" type="button" onClick={() => {
+                          setPopover(null)
+                          onSave(false, !draft.archived)
+                        }}>
+                          {draft.archived ? <ArchiveRestore size={16} /> : <Archive size={16} />}
+                          {draft.archived ? '保存并取消归档' : '保存并归档'}
+                        </button>
+                        <button className="cn-menu-item cn-danger-text" type="button" onClick={() => {
+                          setPopover(null)
+                          onDiscard()
+                        }}>
+                          <X size={16} />放弃修改
+                        </button>
+                      </>
+                    )}
+                  </div>
+                )}
+                {popover === 'color' && (
+                  <ColorPalettePopover currentColor={color} onSelect={(next) => {
+                    onChange({ color: next })
+                    setPopover(null)
+                  }} />
+                )}
+                {popover === 'reminder' && (
+                  <ReminderPopover reminder={reminder} onChange={(value) => onChange({ reminder: value })}
+                    onClose={() => setPopover(null)} />
+                )}
+              </div>
+              {!listPage && (
+                <Button variant="ghost" size="icon" title={fullscreen ? '缩小' : '放大'}
+                  aria-label={fullscreen ? '缩小' : '放大'}
+                  onClick={() => {
+                    onFullscreen(!fullscreen)
+                    focus()
+                  }}>
+                  {fullscreen ? <Minimize /> : <Maximize />}
+                </Button>
+              )}
             </div>
           </div>
-        ) : (
-          <div
-            className="cn-composer-expanded"
-            style={{ backgroundColor: getNoteSurface(color) }}
-            onKeyDownCapture={handleExpandedKeyDownCapture}
-            onPasteCapture={handlePasteCapture}
-          >
-            {images.length > 0 ? (
+
+          {!isChecklist && formatBarOpen && (
+            <FormatBar onAction={(action) => editorRef.current?.exec(action)} />
+          )}
+
+          <div className="cn-composer-body" onClick={(event) => {
+            if (event.target === event.currentTarget) focus()
+          }}>
+            {(page || title) && (
+              <input
+                type="text"
+                className="cn-note-title-input"
+                aria-label="标题"
+                placeholder="标题"
+                value={title}
+                onChange={(event) => onChange({ title: event.target.value })}
+                onKeyDown={(event) => {
+                  if (!event.nativeEvent.isComposing && event.key === 'Enter' && !hasPrimaryModifier(event.nativeEvent)) {
+                    event.preventDefault()
+                    focus()
+                  }
+                }}
+              />
+            )}
+            {images.length > 0 && (
               <div className="cn-note-images">
                 {images.map((src, idx) => (
-                  <div key={`${src}-${idx}`} className="cn-note-image-wrap">
+                  <div key={src + idx} className="cn-note-image-wrap">
                     <img src={resolveImageSrc(src)} alt="" className="cn-note-image" />
                     <button
                       type="button"
                       className="cn-image-remove"
-                      onClick={() => setImages((prev) => prev.filter((_, i) => i !== idx))}
+                      onClick={() => onChange({ images: images.filter((_, i) => i !== idx) })}
                       title="移除图片"
+                      aria-label="移除图片"
                     >
                       <X size={13} />
                     </button>
                   </div>
                 ))}
               </div>
-            ) : null}
-
-            <div className="cn-composer-title-row">
-              <input
-                type="text"
-                className="cn-note-title-input"
-                placeholder="标题"
-                value={title}
-                onChange={(event) => setTitle(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === 'Enter' && !hasPrimaryModifier(event.nativeEvent)) {
-                    event.preventDefault()
-                    editorRef.current?.focus()
-                  }
-                }}
+            )}
+            {isChecklist ? (
+              <ChecklistEditor value={content} autoFocusNew={focusOnMount}
+                onChange={(value) => onChange({ content: value })} />
+            ) : (
+              <NoteMilkdown
+                ref={editorRef}
+                notePath={draft.path}
+                initialValue={content}
+                placeholder="记录此刻的想法…"
+                autoFocus={focusOnMount}
+                onChange={(value) => onChange({ content: value })}
               />
-              <Button
-                variant="ghost"
-                size="icon"
-                className={pinned ? 'is-pinned' : ''}
-                onClick={() => setPinned((prev) => !prev)}
-                title={pinned ? '取消置顶' : '置顶记事'}
-              >
-                <Pin size={18} />
-              </Button>
-            </div>
+            )}
+          </div>
 
-            <div className="cn-composer-body">
-              {isChecklist ? (
-                <ChecklistEditor value={content} autoFocusNew onChange={setContent} />
-              ) : (
-                <NoteMilkdown
-                  ref={editorRef}
-                  key={`composer-${editorInstanceKey}`}
-                  initialValue={content}
-                  autoFocus
-                  onChange={setContent}
+          <div className="cn-composer-footer">
+            <div className="cn-popover-anchor">
+              <Button variant="outline" size="sm" onClick={() => setPopover(popover === 'labels' ? null : 'labels')}
+                aria-expanded={popover === 'labels'}>
+                <Plus />添加标签
+              </Button>
+              {popover === 'labels' && (
+                <LabelPickerPopover
+                  allLabels={allLabels}
+                  selectedLabels={labels}
+                  onToggleLabel={(label) => onChange({
+                    labels: labels.includes(label) ? labels.filter((l) => l !== label) : [...labels, label],
+                  })}
+                  onCreateAndAddLabel={async (label) => {
+                    await onCreateLabel(label)
+                    if (containerRef.current && !labels.includes(label)) onChange({ labels: [...labels, label] })
+                  }}
                 />
               )}
             </div>
 
-            {labels.length > 0 || reminder ? (
-              <div className="cn-chip-row">
-                {reminder ? (
-                  <Badge
-                    variant={isReminderOverdue(reminder) ? 'destructive' : 'warning'}
-                    className="cn-chip cn-chip--reminder"
-                    title={reminder}
-                  >
-                    <Clock size={12} />
-                    <span>{formatReminderDisplay(reminder)}</span>
-                    <button
-                      type="button"
-                      className="cn-chip-remove"
-                      onClick={() => setReminder(null)}
-                      aria-label="移除提醒"
-                    >
-                      <X size={11} />
-                    </button>
-                  </Badge>
-                ) : null}
-                {labels.map((label) => (
-                  <Badge key={label} variant="secondary" className="cn-chip">
-                    <span>{label}</span>
-                    <button
-                      type="button"
-                      className="cn-chip-remove"
-                      onClick={() => setLabels((prev) => prev.filter((l) => l !== label))}
-                      aria-label={`移除标签 ${label}`}
-                    >
-                      <X size={11} />
-                    </button>
-                  </Badge>
-                ))}
-              </div>
-            ) : null}
-
-            {!isChecklist && formatBarOpen ? (
-              <FormatBar onAction={(action) => editorRef.current?.exec(action)} />
-            ) : null}
-
-            <div className="cn-note-toolbar">
-              <div className="cn-note-toolbar-actions">
-                {!isChecklist ? (
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className={formatBarOpen ? 'is-active' : ''}
-                    title="格式设置选项"
-                    onClick={() => setFormatBarOpen((prev) => !prev)}
-                  >
-                    <Baseline size={16} />
-                  </Button>
-                ) : null}
-
-                <div className="cn-popover-anchor">
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    title="背景选项"
-                    onClick={() => setOpenPopover((p) => (p === 'color' ? null : 'color'))}
-                  >
-                    <Palette size={16} />
-                  </Button>
-                  {openPopover === 'color' ? (
-                    <ColorPalettePopover
-                      currentColor={color}
-                      onSelect={(next) => {
-                        setColor(next)
-                        setOpenPopover(null)
-                      }}
-                    />
-                  ) : null}
-                </div>
-
-                <div className="cn-popover-anchor">
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    title="提醒我"
-                    onClick={() => setOpenPopover((p) => (p === 'reminder' ? null : 'reminder'))}
-                  >
-                    <Bell size={16} />
-                  </Button>
-                  {openPopover === 'reminder' ? (
-                    <ReminderPopover
-                      reminder={reminder}
-                      onChange={setReminder}
-                      onClose={() => setOpenPopover(null)}
-                    />
-                  ) : null}
-                </div>
-
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  title="添加图片"
-                  onClick={() => fileInputRef.current?.click()}
-                >
-                  <ImageIcon size={16} />
-                </Button>
-
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  title="归档"
-                  onClick={() => void commitAndClose(true)}
-                >
-                  <Archive size={16} />
-                </Button>
-
-                <div className="cn-popover-anchor">
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    title="更多"
-                    onClick={() => setOpenPopover((p) => (p === 'more' ? null : 'more'))}
-                  >
-                    <MoreVertical size={16} />
-                  </Button>
-                  {openPopover === 'more' ? (
-                    <NoteMoreMenu
-                      isChecklist={isChecklist}
-                      canDuplicate={false}
-                      canDelete={false}
-                      onOpenLabels={() => setOpenPopover('labels')}
-                      onToggleChecklist={toggleChecklistMode}
-                    />
-                  ) : null}
-                  {openPopover === 'labels' ? (
-                    <LabelPickerPopover
-                      allLabels={allLabels}
-                      selectedLabels={labels}
-                      onBack={() => setOpenPopover('more')}
-                      onToggleLabel={(label) =>
-                        setLabels((prev) =>
-                          prev.includes(label) ? prev.filter((l) => l !== label) : [...prev, label],
-                        )
-                      }
-                      onCreateAndAddLabel={async (label) => {
-                        await onCreateLabel(label)
-                        setLabels((prev) => (prev.includes(label) ? prev : [...prev, label]))
-                      }}
-                    />
-                  ) : null}
-                </div>
-
-                {!isChecklist ? (
-                  <>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      title="撤销"
-                      onClick={() => editorRef.current?.undo()}
-                    >
-                      <Undo2 size={16} />
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      title="重做"
-                      onClick={() => editorRef.current?.redo()}
-                    >
-                      <Redo2 size={16} />
-                    </Button>
-                  </>
-                ) : null}
-              </div>
-
-              <Button
-                size="sm"
-                onClick={() => void commitAndClose(false)}
-                title="完成修改 (⌘Enter)"
-              >
-                关闭
-              </Button>
+            <div className="cn-composer-chips">
+              {reminder && (
+                <Badge variant={isReminderOverdue(reminder) ? 'destructive' : 'warning'}
+                  className="cn-chip cn-chip--reminder" title={reminder}>
+                  <Clock size={12} />
+                  <span>{formatReminderDisplay(reminder)}</span>
+                  <button type="button" className="cn-chip-remove" onClick={() => onChange({ reminder: null })} aria-label="移除提醒">
+                    <X size={11} />
+                  </button>
+                </Badge>
+              )}
+              {labels.map((label) => (
+                <Badge key={label} variant="secondary" className="cn-chip">
+                  <span>{label}</span>
+                  <button type="button" className="cn-chip-remove" aria-label={`移除标签 ${label}`}
+                    onClick={() => onChange({ labels: labels.filter((l) => l !== label) })}>
+                    <X size={11} />
+                  </button>
+                </Badge>
+              ))}
             </div>
+            {draftCount > 0 && (
+              <div className="cn-popover-anchor cn-composer-drafts">
+                <Button variant="ghost" size="sm" onClick={() => setPopover(popover === 'drafts' ? null : 'drafts')}
+                  aria-expanded={popover === 'drafts'}>
+                  <Layers />{listPage ? '卡片草稿 · 需保存' : draftCount + ' 张草稿'}
+                </Button>
+                {popover === 'drafts' && (
+                  <div className="cn-popover">
+                    {hasDraft && (
+                      <div className="cn-popover-title">当前 · {title.trim() || content.trim() || '图片'}</div>
+                    )}
+                    {drafts.map((item, index) => (
+                      <button key={index} className="cn-menu-item" type="button" onClick={() => {
+                        setPopover(null)
+                        onSwitch(index)
+                      }}>
+                        <span>{item.title.trim() || item.content.trim() || '图片'}</span>
+                      </button>
+                    ))}
+                    {hasDraft && (
+                      <button type="button" className="cn-menu-item cn-danger-text" onClick={() => {
+                        setPopover(null)
+                        onDiscard()
+                      }}>
+                        放弃修改
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+            <Button size="sm" disabled={!hasDraft || busy || saving} title="保存 (⌘Enter)" onClick={() => onSave()}>
+              {busy ? '添加中…' : saving ? '保存中…' : '保存'}
+            </Button>
           </div>
-        )}
+        </div>
       </div>
     )
   },

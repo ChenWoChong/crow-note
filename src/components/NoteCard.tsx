@@ -8,20 +8,20 @@ import {
   Clock,
   ExternalLink,
   Image as ImageIcon,
-  MoreVertical,
+  MoreHorizontal,
   Palette,
+  Pencil,
   Pin,
   RotateCcw,
   Trash2,
   X,
 } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from 'react'
+import { memo, useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from 'react'
 import {
   checklistToMarkdown,
   extractLinks,
   formatReminderDisplay,
   getNoteSurface,
-  isReminderOverdue,
   markdownToChecklist,
   parseChecklist,
   resolveImageSrc,
@@ -34,6 +34,7 @@ import {
   NoteMoreMenu,
   ReminderPopover,
 } from './NotePopovers'
+import { NoteMilkdown } from './NoteMilkdown'
 import { Badge } from './ui/badge'
 import { Button } from './ui/button'
 import { Checkbox } from './ui/checkbox'
@@ -41,11 +42,15 @@ import { Checkbox } from './ui/checkbox'
 interface NoteCardProps {
   note: Note
   selected: boolean
+  expanded: boolean
+  editing: boolean
+  onEdit: (note: Note) => void
   focused?: boolean
   searchQuery?: string
   allLabels: string[]
   onSelectToggle: (id: string) => void
-  onOpen: (id: string) => void
+  overdue: boolean
+  onOpen: (path: string) => void
   onNavigateLabel: (label: string) => void
   onPatch: (note: Note, patch: Partial<SaveNotePayload>) => Promise<unknown>
   onToggleTask: (note: Note, index: number) => Promise<void>
@@ -96,9 +101,13 @@ function renderInlineTextWithLinks(text: string, query: string) {
   })
 }
 
-export function NoteCard({
+export const NoteCard = memo(function NoteCard({
+  overdue,
   note,
   selected,
+  expanded,
+  editing,
+  onEdit,
   focused = false,
   searchQuery = '',
   allLabels,
@@ -121,6 +130,15 @@ export function NoteCard({
 
   const cardRef = useRef<HTMLElement>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
+  const previousExpanded = useRef(expanded)
+
+  useEffect(() => {
+    if (previousExpanded.current !== expanded) {
+      // A card at the right edge can move to the next row to fit both columns.
+      cardRef.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+      previousExpanded.current = expanded
+    }
+  }, [expanded])
 
   useEffect(() => {
     if (!popover) return
@@ -130,15 +148,16 @@ export function NoteCard({
       }
     }
     const onEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
+      if (event.key === 'Escape' && !event.isComposing) {
+        event.stopPropagation()
         setPopover(null)
       }
     }
     document.addEventListener('mousedown', onOutside)
-    window.addEventListener('keydown', onEscape)
+    document.addEventListener('keydown', onEscape)
     return () => {
       document.removeEventListener('mousedown', onOutside)
-      window.removeEventListener('keydown', onEscape)
+      document.removeEventListener('keydown', onEscape)
     }
   }, [popover])
 
@@ -164,6 +183,8 @@ export function NoteCard({
   const plainBody = useMemo(() => stripMarkdownSyntax(note.content), [note.content])
   const links = useMemo(() => extractLinks(`${note.title}\n${note.content}`), [note.content, note.title])
 
+  const canModify = !note.trashed && !editing
+
   const handleImagePick = async (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0]
     event.target.value = ''
@@ -178,9 +199,19 @@ export function NoteCard({
     <article
       ref={cardRef}
       data-note-id={note.id}
+      data-expanded={expanded}
       className={`cn-card ${selected ? 'is-selected' : ''} ${focused ? 'is-keyboard-focused' : ''} ${popover ? 'has-popover' : ''}`}
       style={{ backgroundColor: getNoteSurface(note.color) }}
-      onClick={() => onOpen(note.id)}
+      onClick={(event) => {
+        if ((event.target as Element).closest('a, button, input, [role="checkbox"]')) return
+        if (popover) {
+          setPopover(null)
+          return
+        }
+        const selection = window.getSelection()
+        if (selection && !selection.isCollapsed && selection.containsNode(event.currentTarget, true)) return
+        onOpen(note.path)
+      }}
     >
       <input
         ref={fileInputRef}
@@ -190,7 +221,7 @@ export function NoteCard({
         onChange={(event) => void handleImagePick(event)}
       />
 
-      {!note.trashed ? (
+      {!note.trashed && (!editing || selected) ? (
         <button
           type="button"
           className={`cn-card-select ${selected ? 'is-selected' : ''}`}
@@ -205,7 +236,7 @@ export function NoteCard({
         </button>
       ) : null}
 
-      {!note.trashed ? (
+      {canModify ? (
         <Button
           variant="ghost"
           size="icon"
@@ -221,6 +252,83 @@ export function NoteCard({
         </Button>
       ) : null}
 
+      {!note.trashed ? (
+        <div className="cn-card-side-actions" onClick={(event) => event.stopPropagation()}>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            title={editing ? '继续编辑' : '编辑笔记'}
+            aria-label={editing ? '继续编辑' : '编辑笔记'}
+            onClick={() => {
+              setPopover(null)
+              onEdit(note)
+            }}
+          >
+            <Pencil size={15} />
+          </Button>
+          {canModify ? (
+            <div className="cn-popover-anchor">
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                title="更多"
+                aria-label="更多"
+                aria-expanded={popover === 'more' || popover === 'labels'}
+                onClick={() => setPopover((p) => (p === 'more' ? null : 'more'))}
+              >
+                <MoreHorizontal size={15} />
+              </Button>
+              {popover === 'more' ? (
+                <NoteMoreMenu
+                  isChecklist={note.isChecklist}
+                  onDelete={() => {
+                    void onMoveToTrash(note)
+                    setPopover(null)
+                  }}
+                  onOpenLabels={() => setPopover('labels')}
+                  onDuplicate={() => {
+                    void onDuplicate(note)
+                    setPopover(null)
+                  }}
+                  onCopyText={() => {
+                    onCopyText(note)
+                    setPopover(null)
+                  }}
+                  onToggleChecklist={() => {
+                    void onPatch(note, {
+                      isChecklist: !note.isChecklist,
+                      content: note.isChecklist
+                        ? checklistToMarkdown(note.content)
+                        : markdownToChecklist(note.content),
+                    })
+                    setPopover(null)
+                  }}
+                />
+              ) : null}
+              {popover === 'labels' ? (
+                <LabelPickerPopover
+                  allLabels={allLabels}
+                  selectedLabels={note.labels}
+                  onBack={() => setPopover('more')}
+                  onToggleLabel={(label) => {
+                    const nextLabels = note.labels.includes(label)
+                      ? note.labels.filter((l) => l !== label)
+                      : [...note.labels, label]
+                    void onPatch(note, { labels: nextLabels })
+                  }}
+                  onCreateAndAddLabel={async (label) => {
+                    await onCreateLabel(label)
+                    void onPatch(note, {
+                      labels: note.labels.includes(label) ? note.labels : [...note.labels, label],
+                    })
+                  }}
+                />
+              ) : null}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
       {note.images.length > 0 ? (
         <div className="cn-card-images">
           {note.images.map((src, idx) => (
@@ -230,23 +338,22 @@ export function NoteCard({
       ) : null}
 
       <div className="cn-card-inner">
+        {editing && !note.trashed ? (
+          <Badge variant="secondary" className="cn-card-editing">编辑中</Badge>
+        ) : null}
         {note.title ? (
           <h3 className="cn-card-title">{highlightText(note.title, searchQuery)}</h3>
         ) : null}
 
         {note.isChecklist ? (
           <div className="cn-card-checklist">
-            {unchecked.slice(0, 10).map(({ item, idx }) => (
-              <div
-                key={item.id}
-                className="cn-card-check-item"
-                onClick={(event) => event.stopPropagation()}
-              >
+            {unchecked.slice(0, expanded ? undefined : 10).map(({ item, idx }) => (
+              <div key={item.id} className="cn-card-check-item">
                 <Checkbox
                   aria-label={item.text || '清单项'}
                   className="cn-checkbox"
                   checked={false}
-                  disabled={note.trashed}
+                  disabled={!canModify}
                   onCheckedChange={() => void onToggleTask(note, idx)}
                 />
                 <span className="cn-card-check-text">
@@ -254,12 +361,12 @@ export function NoteCard({
                 </span>
               </div>
             ))}
-            {unchecked.length > 10 ? (
+            {!expanded && unchecked.length > 10 ? (
               <div className="cn-card-more-hint">还有 {unchecked.length - 10} 项…</div>
             ) : null}
 
             {checked.length > 0 ? (
-              <div className="cn-card-completed" onClick={(event) => event.stopPropagation()}>
+              <div className="cn-card-completed">
                 <button
                   type="button"
                   className="cn-card-completed-toggle"
@@ -269,13 +376,13 @@ export function NoteCard({
                   <span>{checked.length} 个已完成的清单项</span>
                 </button>
                 {completedExpanded
-                  ? checked.slice(0, 6).map(({ item, idx }) => (
+                  ? checked.slice(0, expanded ? undefined : 6).map(({ item, idx }) => (
                       <div key={item.id} className="cn-card-check-item is-checked">
                         <Checkbox
                           aria-label={item.text || '清单项'}
                           className="cn-checkbox"
                           checked
-                          disabled={note.trashed}
+                          disabled={!canModify}
                           onCheckedChange={() => void onToggleTask(note, idx)}
                         />
                         <span className="cn-card-check-text">
@@ -284,12 +391,20 @@ export function NoteCard({
                       </div>
                     ))
                   : null}
-                {completedExpanded && checked.length > 6 ? (
+                {!expanded && completedExpanded && checked.length > 6 ? (
                   <div className="cn-card-more-hint">还有 {checked.length - 6} 项…</div>
                 ) : null}
               </div>
             ) : null}
           </div>
+        ) : expanded && note.content ? (
+          <NoteMilkdown
+            key={note.content}
+            initialValue={note.content}
+            notePath={note.path}
+            readOnly
+            onChange={() => {}}
+          />
         ) : plainBody ? (
           <div className="cn-card-body">{renderInlineTextWithLinks(plainBody, searchQuery)}</div>
         ) : null}
@@ -298,19 +413,19 @@ export function NoteCard({
           <div className="cn-chip-row cn-chip-row--card">
             {note.reminder ? (
               <Badge
-                variant={isReminderOverdue(note.reminder) ? 'destructive' : 'warning'}
+                variant={overdue ? 'destructive' : 'warning'}
                 className="cn-chip cn-chip--reminder cn-chip--clickable"
                 title={note.reminder}
                 onClick={(event) => {
                   event.stopPropagation()
-                  if (!note.trashed) {
+                  if (canModify) {
                     setPopover((p) => (p === 'reminder' ? null : 'reminder'))
                   }
                 }}
               >
                 <Clock size={11} />
                 <span>{formatReminderDisplay(note.reminder)}</span>
-                {!note.trashed ? (
+                {canModify ? (
                   <button
                     type="button"
                     className="cn-chip-remove"
@@ -338,7 +453,7 @@ export function NoteCard({
                 title={`查看标签“${label}”`}
               >
                 <span>{label}</span>
-                {!note.trashed ? (
+                {canModify ? (
                   <button
                     type="button"
                     className="cn-chip-remove"
@@ -400,7 +515,7 @@ export function NoteCard({
               <RotateCcw size={15} />
             </Button>
           </div>
-        ) : (
+        ) : canModify ? (
           <div className="cn-card-toolbar-actions">
             <div className="cn-popover-anchor">
               <Button
@@ -457,66 +572,19 @@ export function NoteCard({
             >
               {note.archived ? <ArchiveRestore size={15} /> : <Archive size={15} />}
             </Button>
-
-            <div className="cn-popover-anchor">
-              <Button
-                variant="ghost"
-                size="icon"
-                title="更多"
-                onClick={() => setPopover((p) => (p === 'more' ? null : 'more'))}
-              >
-                <MoreVertical size={15} />
-              </Button>
-              {popover === 'more' ? (
-                <NoteMoreMenu
-                  isChecklist={note.isChecklist}
-                  onDelete={() => {
-                    void onMoveToTrash(note)
-                    setPopover(null)
-                  }}
-                  onOpenLabels={() => setPopover('labels')}
-                  onDuplicate={() => {
-                    void onDuplicate(note)
-                    setPopover(null)
-                  }}
-                  onCopyText={() => {
-                    onCopyText(note)
-                    setPopover(null)
-                  }}
-                  onToggleChecklist={() => {
-                    void onPatch(note, {
-                      isChecklist: !note.isChecklist,
-                      content: note.isChecklist
-                        ? checklistToMarkdown(note.content)
-                        : markdownToChecklist(note.content),
-                    })
-                    setPopover(null)
-                  }}
-                />
-              ) : null}
-              {popover === 'labels' ? (
-                <LabelPickerPopover
-                  allLabels={allLabels}
-                  selectedLabels={note.labels}
-                  onBack={() => setPopover('more')}
-                  onToggleLabel={(label) => {
-                    const nextLabels = note.labels.includes(label)
-                      ? note.labels.filter((l) => l !== label)
-                      : [...note.labels, label]
-                    void onPatch(note, { labels: nextLabels })
-                  }}
-                  onCreateAndAddLabel={async (label) => {
-                    await onCreateLabel(label)
-                    void onPatch(note, {
-                      labels: note.labels.includes(label) ? note.labels : [...note.labels, label],
-                    })
-                  }}
-                />
-              ) : null}
-            </div>
           </div>
-        )}
+        ) : null}
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label={expanded ? '收起笔记' : '展开笔记'}
+          aria-expanded={expanded}
+          title={expanded ? '收起笔记' : '展开笔记'}
+          onClick={() => onOpen(note.path)}
+        >
+          <ChevronDown size={15} />
+        </Button>
       </div>
     </article>
   )
-}
+})

@@ -16,13 +16,14 @@
 | 路径 | 职责 | 边界限制 |
 | :--- | :--- | :--- |
 | `src/main.tsx` | React 挂载入口与全局样式引入 | 仅做根节点挂载，不承载业务逻辑 |
-| `src/App.tsx` | 应用主壳、三栏选中路径与内嵌编辑、瀑布流分列计算、全局快捷键调度、弹窗编排 | 不直接调用 Tauri IPC 或操作存储 |
+| `src/App.tsx` | 应用主壳、列表选中路径与内嵌编辑、卡片展开与草稿切换、全局快捷键调度、弹窗编排 | 不直接调用 Tauri IPC 或操作存储 |
 | `src/components/` | 纯表现与局部交互组件（Header/Sidebar/Card/Composer/Modal/Popovers/Editors） | 通过 Props 接收数据与回调，严禁直接 import `lib/tauri.ts` 或调用 `invoke` |
 | `src/components/ui/` | Maia 基础组件，使用 `src/lib/utils.ts` 的 `cn` 合并样式 | 不依赖笔记、路由或存储，组件只接收属性与回调 |
-| `src/hooks/useNoteVault.ts` | 前端唯一状态容器与业务编排（加载、筛选、排序、CRUD、批量、Undo、路由、主题） | 唯一允许调用 `src/lib/tauri.ts` 的业务层 |
+| `src/hooks/useNoteVault.ts` | 笔记库状态与业务编排（加载、筛选、排序、CRUD、批量、Undo、路由、主题） | 唯一允许调用 `src/lib/tauri.ts` 的业务层 |
+| `src/hooks/useCardDrafts.ts` | 按库读写本机草稿，管理切换、去重和恢复 | 不写正式文件，提交复用 useNoteVault |
 | `src/lib/brand.ts` | 前端品牌名称和工程标识 | 统一定义存储键前缀 |
 | `src/lib/tauri.ts` | 运行环境适配层（Tauri `invoke` / 浏览器 `localStorage` 模拟实现） | 只做协议转发与浏览器回退，不包含 React 状态 |
-| `src/lib/notes.ts` | 无状态领域纯函数（调色板映射、Hash 路由解析、清单序列化、链接提取、高度估算、图片 URL 转换） | 除 `convertFileSrc`/`isTauri` 外保持纯函数 |
+| `src/lib/notes.ts` | 无状态领域纯函数（调色板映射、Hash 路由解析、清单序列化、链接提取、空卡判定、图片 URL 转换） | 除 `convertFileSrc`/`isTauri` 外保持纯函数 |
 | `src/lib/shortcuts.ts` | 快捷键清单常量与键盘事件判定工具 | 无状态纯函数与常量 |
 | `src/types/note.ts` | 前端核心数据契约类型定义 | 必须与 `src-tauri/src/models.rs` 的 camelCase 序列化严格对齐 |
 | `src/styles/app.css` | 全部视觉 Token、Tailwind 主题映射与业务组件样式 | 颜色和主题的唯一来源，禁用全局 Preflight 重置 |
@@ -81,7 +82,9 @@
 - **浏览器 WebView 持久化 (`localStorage`)**：
   - `crow-note:last-vault`：上次打开的笔记库路径
   - `crow-note:theme`：`"light" | "dark"`
-  - `crow-note:view`：`"split" | "grid" | "list"`。无偏好时使用三栏。三栏用文件路径定位当前笔记，右侧复用 NoteModal 与原保存链路。选中路径不写入文件。
+  - `crow-note:view`：`grid` 卡片（首次默认）和 `split` 列表。旧单列 `list` 回落卡片。卡片放大只改变编辑布局，保留历史滚动位置与视图偏好。
+  - `crow-note:drafts-v1:<vaultPath>`：由 useNoteVault 下的 useCardDrafts 按库保存当前卡片和后进先出的草稿栈。文本、标签、提醒、图片引用等沿用 SaveNotePayload。首次输入不会创建 Markdown 文件。草稿不参与正式笔记的搜索和排序，存储失败须提示。历史编辑按路径去重，提交前核对原件存在、未删除且与工作区最近加载的版本一致，放弃修改只移除草稿。
+  - 列表普通文档沿用 450ms 自动保存。存在卡片草稿时共享草稿并提示显式保存，避免覆盖已保存版本。附件通过已有资源写入接口保存，通用文件在正文中引用为相对 Markdown 链接，不随草稿丢弃自动删除，浏览器预览使用 Data URL。
   - `crow-note:browser-workspace-v1`：仅非 Tauri 浏览器预览模式存储序列化后的 `NoteWorkspace`
   - `crow-note:notified-reminders`：已触发过到期通知的提醒键（`<noteId>::<reminder>`）集合，随活跃提醒自动裁剪
 

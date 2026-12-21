@@ -113,7 +113,7 @@ export function ChecklistEditor({
     itemIdx: number,
     uncheckedPos: number,
   ) => {
-    if (readOnly) return
+    if (readOnly || event.nativeEvent.isComposing) return
 
     if (hasPrimaryModifier(event.nativeEvent) && !event.altKey) {
       const code = event.code
@@ -269,7 +269,11 @@ export function ChecklistEditor({
             className="cn-checklist-input"
             value={newDraft}
             placeholder="清单项"
-            onChange={(event) => handleNewInputChange(event.target.value)}
+            onCompositionEnd={event => handleNewInputChange(event.currentTarget.value)}
+            onChange={event => {
+              if ((event.nativeEvent as InputEvent).isComposing) setNewDraft(event.target.value)
+              else handleNewInputChange(event.target.value)
+            }}
             onPaste={(event) => handlePasteLines(event)}
             onKeyDown={(event) => {
               if (hasPrimaryModifier(event.nativeEvent) && !event.altKey) {

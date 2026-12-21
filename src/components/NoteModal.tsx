@@ -29,6 +29,7 @@ import {
   formatEditedTime,
   formatReminderDisplay,
   getNoteSurface,
+  hasCardContent,
   isReminderOverdue,
   markdownToChecklist,
   resolveImageSrc,
@@ -47,11 +48,18 @@ import {
 import { Badge } from './ui/badge'
 import { Button } from './ui/button'
 
+function newDocumentFields(note: Note): SaveNotePayload {
+  const { id, title, content, color, pinned, archived, trashed, isChecklist, labels, reminder, images } = note
+  return { id, title, content, color, pinned, archived, trashed, isChecklist, labels, reminder, images }
+}
+
 interface NoteModalProps {
   embedded?: boolean
   note: Note
   allLabels: string[]
   onClose: () => void
+  onCreate?: (payload: SaveNotePayload) => Promise<Note | null>
+  onCreated?: (saved: Note) => void
   onPatch: (note: Note, patch: Partial<SaveNotePayload>) => Promise<unknown>
   onToggleArchive: (note: Note) => Promise<void>
   onMoveToTrash: (note: Note) => Promise<void>
@@ -65,10 +73,12 @@ interface NoteModalProps {
 
 export function NoteModal({
   embedded = false,
-  note,
+  note: source,
   allLabels,
   onClose,
-  onPatch,
+  onCreate,
+  onCreated,
+  onPatch: patchNote,
   onToggleArchive,
   onMoveToTrash,
   onRestore,
@@ -78,6 +88,10 @@ export function NoteModal({
   onCreateLabel,
   onAttachImage,
 }: NoteModalProps) {
+  const [startsBlank] = useState(!source.path)
+  const [pendingNote, setPendingNote] = useState(source)
+  const note = source.path ? source : pendingNote
+  const creating = useRef(false)
   const [expanded, setExpanded] = useState(false)
   const [title, setTitle] = useState(note.title)
   const [content, setContent] = useState(note.content)
@@ -97,10 +111,11 @@ export function NoteModal({
   const saveTimerRef = useRef<number | null>(null)
 
   useEffect(() => {
-    latestNoteRef.current = note
-    lastSavedTitleRef.current = note.title
-    lastSavedContentRef.current = note.content
-  }, [note])
+    if (!source.path) return
+    latestNoteRef.current = source
+    lastSavedTitleRef.current = source.title
+    lastSavedContentRef.current = source.content
+  }, [source])
 
   useEffect(() => {
     latestTitleRef.current = title
@@ -109,6 +124,38 @@ export function NoteModal({
   useEffect(() => {
     latestContentRef.current = content
   }, [content])
+
+  const onPatch = async (target: Note, patch: Partial<SaveNotePayload>) => {
+    if (target.path) return patchNote(target, patch)
+    const current = latestNoteRef.current
+    if (current.path) return patchNote(current, patch)
+    const next = {
+      ...current,
+      title: latestTitleRef.current,
+      content: latestContentRef.current,
+      ...patch,
+    }
+    latestNoteRef.current = next
+    setPendingNote(next)
+    if (!onCreate || creating.current || !hasCardContent(next)) return
+
+    // A blur or a second edit can arrive before the first write returns a path.
+    creating.current = true
+    const saved = await onCreate(newDocumentFields(next))
+    creating.current = false
+    if (!saved) {
+      lastSavedTitleRef.current = ''
+      lastSavedContentRef.current = ''
+      return
+    }
+    const queued = latestNoteRef.current
+    const changes = queued === next ? null : newDocumentFields(queued)
+    const created = changes ? { ...saved, ...changes } : saved
+    latestNoteRef.current = created
+    setPendingNote(created)
+    if (modalRef.current) onCreated?.(created)
+    if (changes) await patchNote(saved, changes)
+  }
 
   const flushDraft = async () => {
     if (saveTimerRef.current !== null) {
@@ -193,6 +240,13 @@ export function NoteModal({
   }
 
   const handleModalKeyDownCapture = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (event.nativeEvent.isComposing) return
+    if (hasPrimaryModifier(event.nativeEvent) && !event.altKey && !event.shiftKey && event.code === 'KeyS') {
+      event.preventDefault()
+      event.stopPropagation()
+      void flushDraft()
+      return
+    }
     if (hasPrimaryModifier(event.nativeEvent) && !event.altKey && !event.shiftKey && event.key === 'Enter') {
       event.preventDefault()
       event.stopPropagation()
@@ -328,7 +382,7 @@ export function NoteModal({
 
           {embedded || note.labels.length > 0 || note.reminder ? (
             <div className="cn-chip-row">
-              {embedded && <time>{formatEditedTime(note.updatedAt)}</time>}
+              {embedded && note.path && <time>{formatEditedTime(note.updatedAt)}</time>}
               {note.reminder ? (
                 <Badge
                   variant={isReminderOverdue(note.reminder) ? 'destructive' : 'warning'}
@@ -400,6 +454,7 @@ export function NoteModal({
               <ChecklistEditor
                 value={content}
                 readOnly={note.trashed}
+                autoFocusNew={startsBlank}
                 onChange={(next) => {
                   setContent(next)
                   scheduleDraftSave()
@@ -411,7 +466,7 @@ export function NoteModal({
                 key={`${note.id}-${editorResetKey}`}
                 initialValue={content}
                 notePath={note.path}
-                autoFocus={!embedded && !note.trashed}
+                autoFocus={(!embedded || startsBlank) && !note.trashed}
                 readOnly={note.trashed}
                 onChange={(next) => {
                   setContent(next)
@@ -423,7 +478,7 @@ export function NoteModal({
 
           <div className="cn-modal-meta">
             <span title={note.path}>
-              {note.trashed ? '无法在回收站中修改记事' : note.fileName}
+              {note.trashed ? '无法在回收站中修改记事' : note.fileName || '新建笔记'}
             </span>
             {embedded ? <span>{content.replace(/\s/g, '').length} 字 · Markdown</span> : <span>{formatEditedTime(note.updatedAt)}</span>}
           </div>
@@ -521,6 +576,7 @@ export function NoteModal({
                 variant="ghost"
                 size="icon"
                 title={note.archived ? '取消归档' : '归档'}
+                disabled={!note.path}
                 onClick={() => {
                   void onToggleArchive(draft)
                   onClose()
@@ -541,6 +597,8 @@ export function NoteModal({
                 {popover === 'more' ? (
                   <NoteMoreMenu
                     isChecklist={note.isChecklist}
+                    canDelete={Boolean(note.path)}
+                    canDuplicate={Boolean(note.path)}
                     onDelete={() => {
                       void onMoveToTrash(draft)
                       onClose()
@@ -603,7 +661,7 @@ export function NoteModal({
 
           {embedded ? (
             <Button variant="ghost" size="icon" onClick={() => setExpanded(!expanded)}
-              title={expanded ? '返回三栏' : '单独阅读'}>
+              title={expanded ? '返回列表' : '单独阅读'}>
               {expanded ? <Minimize2 /> : <Maximize2 />}
             </Button>
           ) : (

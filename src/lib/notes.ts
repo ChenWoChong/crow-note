@@ -1,6 +1,6 @@
 import { convertFileSrc, isTauri } from '@tauri-apps/api/core'
 import { APP_NAME } from './brand'
-import type { ChecklistItem, NoteColorId, Note, AppRoute } from '../types/note'
+import type { ChecklistItem, NoteColorId, Note, AppRoute, SaveNotePayload } from '../types/note'
 
 export interface NoteColorSwatch {
   id: NoteColorId
@@ -78,6 +78,11 @@ export function routeTitle(route: AppRoute): string {
     case 'label':
       return route.label
   }
+}
+
+export function hasCardContent(card: SaveNotePayload) {
+  const text = card.isChecklist ? card.content.replace(/^\s*[-*] \[[ xX]\]/gm, '') : card.content
+  return Boolean(card.path || card.title.trim() || text.trim() || card.images.length)
 }
 
 export function parseChecklist(markdown: string): ChecklistItem[] {
@@ -174,22 +179,6 @@ export function stripMarkdownSyntax(markdown: string): string {
     .replace(/`{1,3}([^`]+)`{1,3}/g, '$1')
     .replace(/(\*\*|__|\*|_|~~)/g, '')
     .trim()
-}
-
-export function estimateNoteHeight(note: Note): number {
-  let height = 74
-  if (note.images.length > 0) height += 170
-  if (note.title) height += Math.ceil(note.title.length / 18) * 24 + 8
-  if (note.isChecklist) {
-    const lines = note.content ? note.content.split('\n').length : 1
-    height += Math.min(lines, 12) * 24 + 20
-  } else {
-    const len = note.content.length
-    height += Math.min(340, Math.max(24, Math.ceil(len / 22) * 20))
-  }
-  if (note.labels.length > 0 || note.reminder) height += 34
-  height += extractLinks(`${note.title}\n${note.content}`).length * 44
-  return height
 }
 
 export function formatEditedTime(timestamp: number): string {

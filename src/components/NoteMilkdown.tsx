@@ -22,7 +22,7 @@ import {
 } from '@milkdown/kit/preset/commonmark'
 import { toggleStrikethroughCommand } from '@milkdown/kit/preset/gfm'
 import { toggleMark } from '@milkdown/kit/prose/commands'
-import { Plugin } from '@milkdown/kit/prose/state'
+import { Plugin, Selection } from '@milkdown/kit/prose/state'
 import { resolveMarkdownImage } from '../lib/notes'
 import { $prose, $command, $markSchema, $remark, callCommand } from '@milkdown/kit/utils'
 import {
@@ -52,6 +52,7 @@ export type NoteFormatAction =
 
 export interface NoteEditorHandle {
   exec: (action: NoteFormatAction) => void
+  insertLink: (text: string, href: string) => void
   undo: () => void
   redo: () => void
   focus: () => void
@@ -150,6 +151,12 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
     const crepeRef = useRef<Crepe | null>(null)
     const onChangeRef = useRef(onChange)
     const initialValueRef = useRef(initialValue)
+    const notePathRef = useRef(notePath)
+
+    // A new document acquires its path on first save. Keep its cursor and undo history.
+    useEffect(() => {
+      notePathRef.current = notePath
+    }, [notePath])
 
     useEffect(() => {
       onChangeRef.current = onChange
@@ -244,7 +251,7 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
         },
         featureConfigs: {
           [Crepe.Feature.ImageBlock]: {
-            proxyDomURL: (url) => resolveMarkdownImage(url, notePath),
+            proxyDomURL: (url) => resolveMarkdownImage(url, notePathRef.current),
           },
           [Crepe.Feature.Placeholder]: {
             text: placeholder,
@@ -333,9 +340,12 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
           void crepe.destroy()
           return
         }
-        if (autoFocus && !readOnly) {
-          const editable = root.querySelector<HTMLElement>('.ProseMirror')
-          editable?.focus()
+        if (autoFocus && !readOnly && !(document.activeElement instanceof HTMLInputElement)) {
+          crepe.editor.action(ctx => {
+            const view = ctx.get(editorViewCtx)
+            view.dispatch(view.state.tr.setSelection(Selection.atEnd(view.state.doc)).scrollIntoView())
+            view.focus()
+          })
         }
       })
 
@@ -344,10 +354,18 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
         crepeRef.current = null
         void crepe.destroy()
       }
-    }, [autoFocus, notePath, placeholder, readOnly])
+    }, [autoFocus, placeholder, readOnly])
 
     useImperativeHandle(ref, () => ({
       exec: runAction,
+      insertLink(text, href) {
+        crepeRef.current?.editor.action((ctx) => {
+          const view = ctx.get(editorViewCtx)
+          const { schema, tr } = view.state
+          const link = schema.marks.link.create({ href })
+          view.dispatch(tr.replaceSelectionWith(schema.text(text, [link]), false).scrollIntoView())
+        })
+      },
       undo() {
         const crepe = crepeRef.current
         if (!crepe) return
