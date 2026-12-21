@@ -1,11 +1,13 @@
 import { Archive, Bell, Pencil, FileText, Plus, Search, FolderOpen, Trash2 } from 'lucide-react'
-import { useState } from 'react'
+import type { useSidebar } from '../hooks/useSidebar'
 import { APP_NAME } from '../lib/brand'
 import { Button } from './ui/button'
+import { windowDragRegion } from './windowDragRegion'
 import type { AppRoute } from '../types/note'
 
 interface AppSidebarProps {
-  collapsed: boolean
+  sidebar: ReturnType<typeof useSidebar>
+  onToggleWindowFullscreen: () => void
   route: AppRoute
   labels: string[]
   vaultPath: string | null
@@ -18,7 +20,8 @@ interface AppSidebarProps {
 }
 
 export function AppSidebar({
-  collapsed,
+  sidebar,
+  onToggleWindowFullscreen,
   route,
   labels,
   vaultPath,
@@ -29,10 +32,11 @@ export function AppSidebar({
   onNavigate,
   onOpenEditLabels,
 }: AppSidebarProps) {
-  const [hoverExpanded, setHoverExpanded] = useState(false)
+  const { collapsed, preview } = sidebar
 
   const vaultName = isDefaultVault ? '默认库' : vaultPath?.split(/[\\/]/).filter(Boolean).at(-1) ?? '笔记库'
-  const isExpanded = !collapsed || hoverExpanded
+  const isExpanded = !collapsed || preview
+  const toggleLabel = collapsed ? (preview ? '固定侧栏' : '展开侧栏') : '收起侧栏'
 
   const isRouteActive = (target: AppRoute) => {
     if (target.kind !== route.kind) return false
@@ -43,23 +47,20 @@ export function AppSidebar({
   }
 
   return (
-    <div
-      className="cn-sidebar-slot"
-      onMouseEnter={() => {
-        if (collapsed) setHoverExpanded(true)
-      }}
-      onMouseLeave={() => setHoverExpanded(false)}
-    >
+    <div className={`cn-sidebar-panel${preview ? ' is-hover-overlay' : ''}`}
+      onMouseLeave={event => sidebar.leavePreview(event.relatedTarget)}>
       <aside
-        className={`cn-sidebar ${!isExpanded ? 'is-collapsed' : ''} ${collapsed && hoverExpanded ? 'is-hover-overlay' : ''}`}
+        id="cn-navigation"
+        className={`cn-sidebar${isExpanded ? '' : ' is-collapsed'}`}
+        onMouseEnter={sidebar.showPreview}
         aria-label="主导航"
       >
         <nav className="cn-sidebar-nav">
-          <div className="cn-brand" data-tauri-drag-region>
+          <div className="cn-brand" {...windowDragRegion(onToggleWindowFullscreen)}>
             <span className="cn-logo-mark" aria-hidden="true" />
             {isExpanded && <span className="cn-brand-title">{APP_NAME}</span>}
           </div>
-          <Button className="cn-create" title="新建笔记 (⌘N)" onClick={onNew}>
+          <Button className="cn-create" aria-label="新建笔记" title="新建笔记 (⌘N)" onClick={onNew}>
             <Plus />{isExpanded && <>新建笔记<kbd>⌘ N</kbd></>}
           </Button>
           <button type="button" className={`cn-nav-item ${route.kind === 'search' ? 'is-active' : ''}`}
@@ -92,7 +93,7 @@ export function AppSidebar({
             <span className="cn-nav-label">提醒</span>
           </button>
 
-          {isExpanded && <span className="cn-label-heading">标签</span>}
+          <span className="cn-label-heading">标签</span>
           {labels.map((label, index) => (
             <button
               key={label}
@@ -149,6 +150,18 @@ export function AppSidebar({
           <FolderOpen />{isExpanded && <span>{vaultName}</span>}
         </Button>
       </aside>
+      <button type="button" className="cn-sidebar-edge"
+        aria-label={toggleLabel} aria-expanded={!collapsed} aria-controls="cn-navigation"
+        title={toggleLabel + ' · 左右拖动调整宽度'}
+        {...sidebar.pointerHandlers}
+        onClick={event => sidebar.toggle(event.detail === 0)}
+        onKeyDown={event => {
+          if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
+          event.preventDefault()
+          sidebar.adjust(event.key === 'ArrowLeft' ? -12 : 12)
+        }}>
+        <span aria-hidden="true" />
+      </button>
     </div>
   )
 }

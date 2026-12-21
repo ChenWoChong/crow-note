@@ -24,6 +24,7 @@ import {
   type ClipboardEvent as ReactClipboardEvent,
   type KeyboardEvent as ReactKeyboardEvent,
 } from 'react'
+import { useDialogFocus } from '../hooks/useDialogFocus'
 import {
   checklistToMarkdown,
   formatEditedTime,
@@ -88,7 +89,7 @@ export function NoteModal({
   onCreateLabel,
   onAttachImage,
 }: NoteModalProps) {
-  const [startsBlank] = useState(!source.path)
+  const [focusEditor, setFocusEditor] = useState(!source.path)
   const [pendingNote, setPendingNote] = useState(source)
   const note = source.path ? source : pendingNote
   const creating = useRef(false)
@@ -98,7 +99,6 @@ export function NoteModal({
   const draft = { ...note, title, content }
   const [formatBarOpen, setFormatBarOpen] = useState(false)
   const [popover, setPopover] = useState<'color' | 'reminder' | 'more' | 'labels' | null>(null)
-  const [editorResetKey, setEditorResetKey] = useState(0)
 
   const modalRef = useRef<HTMLDivElement>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
@@ -109,6 +109,8 @@ export function NoteModal({
   const lastSavedTitleRef = useRef(note.title)
   const lastSavedContentRef = useRef(note.content)
   const saveTimerRef = useRef<number | null>(null)
+
+  useDialogFocus(modalRef, !embedded || expanded)
 
   useEffect(() => {
     if (!source.path) return
@@ -157,11 +159,15 @@ export function NoteModal({
     if (changes) await patchNote(saved, changes)
   }
 
-  const flushDraft = async () => {
+  const clearScheduledSave = () => {
     if (saveTimerRef.current !== null) {
       window.clearTimeout(saveTimerRef.current)
       saveTimerRef.current = null
     }
+  }
+
+  const flushDraft = async () => {
+    clearScheduledSave()
     const target = latestNoteRef.current
     if (target.trashed) return
     const nextTitle = latestTitleRef.current
@@ -169,18 +175,30 @@ export function NoteModal({
     if (nextTitle !== lastSavedTitleRef.current || nextContent !== lastSavedContentRef.current) {
       lastSavedTitleRef.current = nextTitle
       lastSavedContentRef.current = nextContent
-      await onPatch(target, {
+      const saved = await onPatch(target, {
         title: nextTitle,
         content: nextContent,
       })
+      if (saved === null) {
+        lastSavedTitleRef.current = target.title
+        lastSavedContentRef.current = target.content
+      }
     }
+  }
+
+  // These actions already write the current text. A second write on unmount
+  // would restore the old archive/trash flags.
+  const moveDocument = (move: (current: Note) => Promise<void>) => {
+    clearScheduledSave()
+    lastSavedTitleRef.current = title
+    lastSavedContentRef.current = content
+    void move(draft)
+    onClose()
   }
 
   const scheduleDraftSave = () => {
     if (note.trashed) return
-    if (saveTimerRef.current !== null) {
-      window.clearTimeout(saveTimerRef.current)
-    }
+    clearScheduledSave()
     saveTimerRef.current = window.setTimeout(() => {
       void flushDraft()
     }, 450)
@@ -202,15 +220,37 @@ export function NoteModal({
   })
 
   useEffect(() => {
+    const flush = () => void flushDraftRef.current()
+    const onVisibilityChange = () => {
+      if (document.hidden) flush()
+    }
+    window.addEventListener('pagehide', flush)
+    document.addEventListener('visibilitychange', onVisibilityChange)
     return () => {
-      void flushDraftRef.current()
+      window.removeEventListener('pagehide', flush)
+      document.removeEventListener('visibilitychange', onVisibilityChange)
+      flush()
     }
   }, [])
 
   useEffect(() => {
+    if (!popover) return
+    const closeOutside = (event: PointerEvent) => {
+      if (!(event.target instanceof Element) || !event.target.closest('.cn-note-toolbar--modal .cn-popover-anchor')) {
+        setPopover(null)
+      }
+    }
+    document.addEventListener('pointerdown', closeOutside)
+    return () => document.removeEventListener('pointerdown', closeOutside)
+  }, [popover])
+
+  useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
+      if (event.key === 'Escape' && !event.isComposing && !event.defaultPrevented) {
+        const topModal = document.querySelectorAll('[aria-modal="true"]')
+        if (topModal.length && topModal[topModal.length - 1] !== modalRef.current) return
         if (embedded && !expanded && !popover && !modalRef.current?.contains(event.target as Node)) return
+        event.preventDefault()
         if (popover) {
           setPopover(null)
         } else {
@@ -230,7 +270,7 @@ export function NoteModal({
       ? checklistToMarkdown(content)
       : markdownToChecklist(content)
     setContent(nextContent)
-    setEditorResetKey((k) => k + 1)
+    setFocusEditor(true)
     void onPatch(draft, {
       title,
       isChecklist: !note.isChecklist,
@@ -241,6 +281,12 @@ export function NoteModal({
 
   const handleModalKeyDownCapture = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     if (event.nativeEvent.isComposing) return
+    if (event.key === 'Escape' && !popover) {
+      event.preventDefault()
+      event.stopPropagation()
+      void handleClose()
+      return
+    }
     if (hasPrimaryModifier(event.nativeEvent) && !event.altKey && !event.shiftKey && event.code === 'KeyS') {
       event.preventDefault()
       event.stopPropagation()
@@ -362,6 +408,12 @@ export function NoteModal({
               placeholder={note.trashed ? '' : '标题'}
               value={title}
               readOnly={note.trashed}
+              onKeyDown={(event) => {
+                if (note.trashed || event.key !== 'Enter' || event.nativeEvent.isComposing) return
+                event.preventDefault()
+                if (note.isChecklist) modalRef.current?.querySelector<HTMLInputElement>('.cn-checklist-input')?.focus()
+                else editorRef.current?.focus()
+              }}
               onChange={(event) => {
                 setTitle(event.target.value)
                 scheduleDraftSave()
@@ -454,7 +506,7 @@ export function NoteModal({
               <ChecklistEditor
                 value={content}
                 readOnly={note.trashed}
-                autoFocusNew={startsBlank}
+                autoFocusNew={focusEditor}
                 onChange={(next) => {
                   setContent(next)
                   scheduleDraftSave()
@@ -463,10 +515,9 @@ export function NoteModal({
             ) : (
               <NoteMilkdown
                 ref={editorRef}
-                key={`${note.id}-${editorResetKey}`}
                 initialValue={content}
                 notePath={note.path}
-                autoFocus={(!embedded || startsBlank) && !note.trashed}
+                autoFocus={(!embedded || focusEditor) && !note.trashed}
                 readOnly={note.trashed}
                 onChange={(next) => {
                   setContent(next)
@@ -577,10 +628,7 @@ export function NoteModal({
                 size="icon"
                 title={note.archived ? '取消归档' : '归档'}
                 disabled={!note.path}
-                onClick={() => {
-                  void onToggleArchive(draft)
-                  onClose()
-                }}
+                onClick={() => moveDocument(onToggleArchive)}
               >
                 {note.archived ? <ArchiveRestore size={16} /> : <Archive size={16} />}
               </Button>
@@ -599,10 +647,7 @@ export function NoteModal({
                     isChecklist={note.isChecklist}
                     canDelete={Boolean(note.path)}
                     canDuplicate={Boolean(note.path)}
-                    onDelete={() => {
-                      void onMoveToTrash(draft)
-                      onClose()
-                    }}
+                    onDelete={() => moveDocument(onMoveToTrash)}
                     onOpenLabels={() => setPopover('labels')}
                     onDuplicate={() => {
                       void onDuplicate(draft)
@@ -661,6 +706,7 @@ export function NoteModal({
 
           {embedded ? (
             <Button variant="ghost" size="icon" onClick={() => setExpanded(!expanded)}
+              data-initial-focus
               title={expanded ? '返回列表' : '单独阅读'}>
               {expanded ? <Minimize2 /> : <Maximize2 />}
             </Button>

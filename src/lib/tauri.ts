@@ -1,11 +1,23 @@
 import { invoke, isTauri } from '@tauri-apps/api/core'
 import { appDataDir, documentDir } from '@tauri-apps/api/path'
+import { getCurrentWindow } from '@tauri-apps/api/window'
 import { open } from '@tauri-apps/plugin-dialog'
 import { APP_NAME, APP_SLUG } from './brand'
 import type { Note, NoteWorkspace, SaveNotePayload } from '../types/note'
 
 const BROWSER_STORAGE_KEY = `${APP_SLUG}:browser-workspace-v1`
 const BROWSER_BASE = '/local'
+
+export async function toggleFullscreen() {
+  if (isTauri()) {
+    const current = getCurrentWindow()
+    await current.setFullscreen(!(await current.isFullscreen()))
+  } else if (document.fullscreenElement) {
+    await document.exitFullscreen()
+  } else {
+    await document.documentElement.requestFullscreen()
+  }
+}
 
 function createEmptyBrowserWorkspace(): NoteWorkspace {
   return {

@@ -3,10 +3,12 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { ConfirmDialog, ShortcutsModal } from './components/ConfirmDialog'
 import { EditLabelsModal } from './components/EditLabelsModal'
 import { NoteIndex } from './components/NoteIndex'
+import { DraftRail } from './components/DraftRail'
 import { NoteCard } from './components/NoteCard'
 import { NoteComposer, type NoteComposerHandle } from './components/NoteComposer'
 import { AppHeader } from './components/AppHeader'
 import { NoteModal } from './components/NoteModal'
+import { useSidebar } from './hooks/useSidebar'
 import { AppSidebar } from './components/AppSidebar'
 import { CardGrid } from './components/CardGrid'
 import { blankCard } from './hooks/useCardDrafts'
@@ -17,7 +19,7 @@ import { hasPrimaryModifier, isEditableTarget } from './lib/shortcuts'
 import type { Note } from './types/note'
 
 export function App() {
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
+  const sidebar = useSidebar()
   const [editLabelsOpen, setEditLabelsOpen] = useState(false)
   const [shortcutsOpen, setShortcutsOpen] = useState(false)
   const [confirmEmptyTrash, setConfirmEmptyTrash] = useState(false)
@@ -31,6 +33,7 @@ export function App() {
 
   const {
     vaultPath,
+    toggleWindowFullscreen,
     isDefaultVault,
     visibleNotes,
     labels,
@@ -88,7 +91,7 @@ export function App() {
   const [discard, setDiscard] = useState(false)
   const [saving, setSaving] = useState(false)
   const [uploading, setUploading] = useState(false)
-  const [session, setSession] = useState(0)
+  const [session, setSession] = useState({ id: 0, focusRail: false })
   const [newDocument, setNewDocument] = useState<Note | null>(null)
   const split = viewMode === 'split'
   const busy = saving || uploading
@@ -130,8 +133,10 @@ export function App() {
 
   const enterSearchMode = useCallback(() => {
     setFullscreen(false)
-    document.getElementById('cn-global-search-input')?.focus()
-  }, [])
+    clearSelection()
+    setFocusedNoteId(null)
+    requestAnimationFrame(() => document.getElementById('cn-global-search-input')?.focus())
+  }, [clearSelection])
 
   const changeView = (view: WorkspaceView) => {
     if (busy || view === viewMode) return
@@ -163,21 +168,39 @@ export function App() {
     [archivedSearchNotes, otherNotes, pinnedNotes],
   )
 
+  const selection = useMemo(() => {
+    const ids = new Set(selectedIds)
+    return notes.filter(note => ids.has(note.id))
+  }, [notes, selectedIds])
+  const allPinned = selection.every(note => note.pinned)
+  const allArchived = selection.every(note => note.archived)
+  const commonLabels = selection[0]?.labels.filter(label => selection.every(note => note.labels.includes(label))) ?? []
+  const bulkPin = () => void bulkUpdate(() => ({ pinned: !allPinned, archived: false }),
+    allPinned ? '已取消置顶' : '已置顶选中记事', true)
+  const bulkArchive = () => void bulkUpdate(() => ({ archived: !allArchived, pinned: false }),
+    allArchived ? '已取消归档' : '记事已归档', true)
+  const bulkLabel = (label: string) => bulkUpdate(n => ({
+    labels: commonLabels.includes(label)
+      ? n.labels.filter(l => l !== label)
+      : [...new Set([...n.labels, label])],
+  }), '已更新标签', true)
+
   const readingNote = split
     ? newDocument ?? orderedVisibleNotes.find(note => note.path === readingPath) ?? orderedVisibleNotes[0]
     : undefined
+  if (readingNote?.path && !readingPath) setReadingPath(readingNote.path)
   const draftIndex = split
     ? drafts.cards.findIndex(card => card.path && card.path === readingNote?.path && !readingNote.trashed)
     : 0
-  const draft = drafts.cards[draftIndex] ?? drafts.current
+  const { draftPosition, ...draft } = drafts.cards[draftIndex] ?? drafts.current
   const hasDraft = hasCardContent(draft)
   const showComposer = Boolean(vaultPath) && (split ? draftIndex >= 0 :
-    canCreate || (route.kind === 'archive' && draft.path))
+    canCreate || (route.kind === 'archive' && drafts.cards.length > 0))
   const editorNote = showComposer ? undefined : readingNote
 
-  const startSession = useCallback(() => {
-    if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
-    setSession(value => value + 1)
+  const startSession = useCallback((focusRail = false) => {
+    if (!focusRail && document.activeElement instanceof HTMLElement) document.activeElement.blur()
+    setSession(value => ({ id: value.id + 1, focusRail }))
     setCompact(false)
     setFullscreen(false)
     setFocusedNoteId(null)
@@ -264,6 +287,7 @@ export function App() {
     if (!showComposer || discard || editLabelsOpen || shortcutsOpen || pendingDeleteForever || confirmEmptyTrash) return
     const handleSave = (event: KeyboardEvent) => {
       if (event.isComposing || !hasPrimaryModifier(event) || event.shiftKey || event.altKey) return
+      if (event.target instanceof Element && event.target.closest('.cn-popover, [aria-modal="true"], .cn-header-search') && event.code !== 'KeyN') return
       if (event.code === 'KeyS' || event.key === 'Enter' || (!split && event.code === 'KeyN')) {
         event.preventDefault()
         event.stopPropagation()
@@ -291,13 +315,17 @@ export function App() {
 
   useEffect(() => {
     if (!focusedNoteId) return
-    const el = mainRef.current?.querySelector<HTMLElement>(`[data-note-id="${focusedNoteId}"]`)
-    el?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+    const el = mainRef.current?.querySelector<HTMLElement>(`[data-note-id="${CSS.escape(focusedNoteId)}"]`)
+    if (!el || el.contains(document.activeElement)) return
+    const target = el.querySelector<HTMLElement>('.cn-entry-content') ?? el
+    target.focus({ preventScroll: true })
+    target.scrollIntoView({ block: 'nearest' })
   }, [focusedNoteId])
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.isComposing || event.defaultPrevented || discard || editLabelsOpen || confirmEmptyTrash || pendingDeleteForever) {
+      if (event.isComposing || event.defaultPrevented || discard || editLabelsOpen || confirmEmptyTrash || pendingDeleteForever ||
+        document.querySelector('.cn-modal[aria-modal="true"]')) {
         return
       }
 
@@ -338,6 +366,8 @@ export function App() {
         return
       }
 
+      if (fullscreen || document.querySelector('.cn-popover')) return
+
       // ⌘ + a: select all visible notes when not typing inside an editor/input
       if (
         hasPrimaryModifier(event) &&
@@ -348,7 +378,7 @@ export function App() {
       ) {
         if (route.kind !== 'trash' && orderedVisibleNotes.length > 0) {
           event.preventDefault()
-          const allIds = orderedVisibleNotes.map((n) => n.id)
+          const allIds = orderedVisibleNotes.filter(n => !drafts.editing.has(n.path)).map(n => n.id)
           const missing = allIds.filter((id) => !selectedIds.includes(id))
           if (missing.length === 0) {
             clearSelection()
@@ -412,7 +442,7 @@ export function App() {
 
         // Shift + j / k: reorder focused note within its section
         if (event.shiftKey) {
-          if (!focusedNoteId || sort !== 'default') return
+          if (route.kind === 'trash' || !focusedNoteId || sort !== 'default') return
           const targetSection = pinnedNotes.some((n) => n.id === focusedNoteId)
             ? pinnedNotes
             : otherNotes.some((n) => n.id === focusedNoteId)
@@ -451,7 +481,7 @@ export function App() {
       const focused = orderedVisibleNotes.find(n => n.id === focusedNoteId)
       if (focused && drafts.editing.has(focused.path) && !selectedIds.length) return
       if (code === 'KeyX' && !event.shiftKey && focusedNoteId) {
-        if (route.kind !== 'trash') {
+        if (route.kind !== 'trash' && focused && !drafts.editing.has(focused.path)) {
           event.preventDefault()
           toggleSelectNote(focusedNoteId)
         }
@@ -462,14 +492,7 @@ export function App() {
         if (route.kind === 'trash') return
         event.preventDefault()
         if (selectedIds.length > 0) {
-          const anyUnpinned = orderedVisibleNotes.some(
-            (n) => selectedIds.includes(n.id) && !n.trashed && !n.pinned,
-          )
-          void bulkUpdate(
-            () => ({ pinned: anyUnpinned, archived: false }),
-            anyUnpinned ? '已置顶选中记事' : '已取消置顶',
-            true,
-          )
+          bulkPin()
         } else if (focusedNoteId) {
           const target = orderedVisibleNotes.find((n) => n.id === focusedNoteId)
           if (target && !target.trashed) {
@@ -483,7 +506,7 @@ export function App() {
         if (route.kind === 'trash') return
         event.preventDefault()
         if (selectedIds.length > 0) {
-          void bulkUpdate(() => ({ archived: true, pinned: false }), '记事已归档', true)
+          bulkArchive()
         } else if (focusedNoteId) {
           const target = orderedVisibleNotes.find((n) => n.id === focusedNoteId)
           if (target && !target.trashed) void toggleArchive(target)
@@ -528,6 +551,7 @@ export function App() {
             note={note}
             selected={selectedIds.includes(note.id)}
             focused={focusedNoteId === note.id}
+            onFocusNote={setFocusedNoteId}
             searchQuery={searchQuery}
             allLabels={labels}
             onSelectToggle={toggleSelectNote}
@@ -588,7 +612,7 @@ export function App() {
 
   const composer = showComposer && (
     <NoteComposer
-      key={vaultPath + ':' + session + ':' + (draft.path ?? '')}
+      key={vaultPath + ':' + session.id + ':' + (draft.path ?? '')}
       ref={composerRef}
       draft={draft}
       drafts={split ? [] : drafts.cards.slice(1)}
@@ -605,7 +629,7 @@ export function App() {
       fullscreen={fullscreen}
       onFullscreen={setFullscreen}
       listPage={split}
-      autoFocus={!split}
+      autoFocus={!split && !session.focusRail}
       allLabels={labels}
       onCreateLabel={addLabel}
       onAttachImage={attachImageFromFile}
@@ -615,10 +639,18 @@ export function App() {
   )
 
   return (
-    <div className="cn-app" data-sidebar-collapsed={sidebarCollapsed} data-split={split}>
+    <div className="cn-app" style={sidebar.style} data-sidebar-collapsed={sidebar.collapsed} data-resizing={sidebar.resizing} data-split={split}
+      onPointerDownCapture={event => {
+        if (!(event.target as Element).closest('[data-note-id]')) setFocusedNoteId(null)
+      }}
+      onFocusCapture={event => {
+        if (!event.target.closest('[data-note-id]')) setFocusedNoteId(null)
+      }}>
       <link rel="icon" type="image/png" sizes="16x16" href={`/favicon-${theme}-16.png`} />
       <link rel="icon" type="image/png" sizes="32x32" href={`/favicon-${theme}-32.png`} />
       <AppHeader
+        onLeaveHeader={sidebar.leavePreview}
+        onToggleWindowFullscreen={toggleWindowFullscreen}
         route={route}
         searchQuery={searchQuery}
         onSearchChange={setSearchQuery}
@@ -644,26 +676,19 @@ export function App() {
         }}
         onOpenVault={() => { if (!busy && !drafts.warning) void openVault() }}
         onOpenShortcuts={() => setShortcutsOpen(true)}
-        onToggleSidebar={() => setSidebarCollapsed((prev) => !prev)}
         selectedCount={selectedIds.length}
+        allPinned={allPinned}
+        allArchived={allArchived}
+        commonLabels={commonLabels}
         onClearSelection={clearSelection}
-        onBulkPin={() =>
-          void bulkUpdate(() => ({ pinned: true, archived: false }), '已置顶选中记事', true)
-        }
+        onBulkPin={bulkPin}
         onBulkColor={(color) => void bulkUpdate(() => ({ color }), '已更新背景颜色', true)}
-        onBulkToggleLabel={(label) =>
-          void bulkUpdate(
-            (n) => ({
-              labels: n.labels.includes(label) ? n.labels : [...n.labels, label],
-            }),
-            `已添加标签“${label}”`,
-            true,
-          )
-        }
-        onBulkCreateLabel={addLabel}
-        onBulkArchive={() =>
-          void bulkUpdate(() => ({ archived: true, pinned: false }), '记事已归档', true)
-        }
+        onBulkToggleLabel={bulkLabel}
+        onBulkCreateLabel={async label => {
+          await addLabel(label)
+          await bulkLabel(label)
+        }}
+        onBulkArchive={bulkArchive}
         onBulkTrash={() =>
           void bulkUpdate(() => ({ trashed: true, pinned: false }), '记事已移至回收站', true)
         }
@@ -671,22 +696,25 @@ export function App() {
       />
 
       <div className="cn-shell-body">
-        <AppSidebar
-          collapsed={sidebarCollapsed}
-          route={route}
-          labels={labels}
-          vaultPath={vaultPath}
-          isDefaultVault={isDefaultVault}
-          onNew={() => void createNote()}
-          onSearch={enterSearchMode}
-          onOpenVault={() => { if (!busy && !drafts.warning) void openVault() }}
-          onNavigate={next => { if (!busy) setRoute(next) }}
-          onOpenEditLabels={() => setEditLabelsOpen(true)}
-        />
+        <div className="cn-sidebar-slot">
+          <AppSidebar
+            onToggleWindowFullscreen={toggleWindowFullscreen}
+            sidebar={sidebar}
+            route={route}
+            labels={labels}
+            vaultPath={vaultPath}
+            isDefaultVault={isDefaultVault}
+            onNew={() => void createNote()}
+            onSearch={enterSearchMode}
+            onOpenVault={() => { if (!busy && !drafts.warning) void openVault() }}
+            onNavigate={next => { if (!busy) setRoute(next) }}
+            onOpenEditLabels={() => setEditLabelsOpen(true)}
+          />
+        </div>
 
         <div className="cn-workspace" data-page={fullscreen}
           onWheel={event => {
-            if (split || hasDraft || fullscreen || uploading || (event.target as Element).closest('.cn-popover')) return
+            if (split || hasDraft || fullscreen || busy || event.ctrlKey || (event.target as Element).closest('.cn-popover')) return
             if (event.deltaY > 0) setCompact(true)
             if (event.deltaY < 0 && !mainRef.current?.scrollTop && !hasSearchCriteria) setCompact(false)
           }}>
@@ -700,9 +728,21 @@ export function App() {
             </div>
           ) : null}
 
-          {!split && composer}
+          {!split && composer && (
+            <div className="cn-composer-frame">
+              {composer}
+              {!fullscreen && drafts.cards.length > 1 && (hasDraft || !compact) && (
+                <DraftRail cards={drafts.cards} key={vaultPath} onSwitch={(card, keyboard) => {
+                  if (busy || card.draftPosition === draftPosition) return
+                  drafts.activate(card)
+                  startSession(keyboard)
+                }} />
+              )}
+            </div>
+          )}
           <main className="cn-main" ref={mainRef} inert={fullscreen}
             onScroll={event => {
+              event.currentTarget.toggleAttribute('data-scrolled', event.currentTarget.scrollTop > 0)
               if (split || hasDraft || fullscreen || uploading) return
               const { scrollTop, scrollHeight, clientHeight } = event.currentTarget
               // Shrinking the editor can eliminate overflow and reset scrollTop by itself.
@@ -732,6 +772,8 @@ export function App() {
                 notes={orderedVisibleNotes}
                 currentPath={readingNote.path}
                 focusedId={focusedNoteId}
+                onFocusNote={setFocusedNoteId}
+                editing={drafts.editing}
                 selectedIds={selectedIds}
                 onOpen={openDocument}
                 onToggle={toggleSelectNote}

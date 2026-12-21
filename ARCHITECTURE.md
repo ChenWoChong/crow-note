@@ -82,8 +82,10 @@
 - **浏览器 WebView 持久化 (`localStorage`)**：
   - `crow-note:last-vault`：上次打开的笔记库路径
   - `crow-note:theme`：`"light" | "dark"`
+  - `crow-note:sidebar` 由 useSidebar 保存本机侧栏宽度和折叠偏好。临时预览和拖动中间值不写入存储，窗口变窄时保留首选宽度。
   - `crow-note:view`：`grid` 卡片（首次默认）和 `split` 列表。旧单列 `list` 回落卡片。卡片放大只改变编辑布局，保留历史滚动位置与视图偏好。
   - `crow-note:drafts-v1:<vaultPath>`：由 useNoteVault 下的 useCardDrafts 按库保存当前卡片和后进先出的草稿栈。文本、标签、提醒、图片引用等沿用 SaveNotePayload。首次输入不会创建 Markdown 文件。草稿不参与正式笔记的搜索和排序，存储失败须提示。历史编辑按路径去重，提交前核对原件存在、未删除且与工作区最近加载的版本一致，放弃修改只移除草稿。
+  - 草稿的 `draftPosition` 仅用于保持右侧圆点的相对顺序。旧草稿按原栈顺序补齐。切换和恢复仍按最近使用顺序，提交前移除该字段，不进入正式笔记。
   - 列表普通文档沿用 450ms 自动保存。存在卡片草稿时共享草稿并提示显式保存，避免覆盖已保存版本。附件通过已有资源写入接口保存，通用文件在正文中引用为相对 Markdown 链接，不随草稿丢弃自动删除，浏览器预览使用 Data URL。
   - `crow-note:browser-workspace-v1`：仅非 Tauri 浏览器预览模式存储序列化后的 `NoteWorkspace`
   - `crow-note:notified-reminders`：已触发过到期通知的提醒键（`<noteId>::<reminder>`）集合，随活跃提醒自动裁剪

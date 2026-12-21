@@ -75,7 +75,7 @@ export function ChecklistEditor({
 
   const removeItem = (targetIdx: number, focusUncheckedPos?: number) => {
     if (typeof focusUncheckedPos === 'number') {
-      if (focusUncheckedPos >= 0) {
+      if (focusUncheckedPos >= 0 && uncheckedItems.length > 1) {
         pendingFocusIdxRef.current = focusUncheckedPos
       } else {
         window.requestAnimationFrame(() => newInputRef.current?.focus())
@@ -108,27 +108,31 @@ export function ChecklistEditor({
     allTargets[nextIdx]?.focus()
   }
 
+  const handleNavigation = (event: KeyboardEvent<HTMLInputElement>, pos: number) => {
+    if (event.nativeEvent.isComposing || event.altKey) return
+    if (hasPrimaryModifier(event.nativeEvent)) {
+      if (event.code !== 'KeyO' && event.code !== 'KeyP') return
+      event.preventDefault()
+      event.stopPropagation()
+      const delta = event.code === 'KeyO' ? 1 : -1
+      if (event.shiftKey && !readOnly && pos < uncheckedItems.length) moveUncheckedItem(pos, delta)
+      else focusChecklistAtOffset(pos, delta)
+    } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      const delta = event.key === 'ArrowDown' ? 1 : -1
+      const count = uncheckedItems.length + Number(!readOnly) + (completedOpen ? checkedItems.length : 0)
+      if (pos + delta < 0 || pos + delta >= count) return
+      event.preventDefault()
+      focusChecklistAtOffset(pos, delta)
+    }
+  }
+
   const handleRowKeyDown = (
     event: KeyboardEvent<HTMLInputElement>,
     itemIdx: number,
     uncheckedPos: number,
   ) => {
+    handleNavigation(event, uncheckedPos)
     if (readOnly || event.nativeEvent.isComposing) return
-
-    if (hasPrimaryModifier(event.nativeEvent) && !event.altKey) {
-      const code = event.code
-      if (code === 'KeyO' || code === 'KeyP') {
-        event.preventDefault()
-        event.stopPropagation()
-        const delta: -1 | 1 = code === 'KeyO' ? 1 : -1
-        if (event.shiftKey) {
-          moveUncheckedItem(uncheckedPos, delta)
-        } else {
-          focusChecklistAtOffset(uncheckedPos, delta)
-        }
-        return
-      }
-    }
 
     if (event.key === 'Enter' && !hasPrimaryModifier(event.nativeEvent)) {
       event.preventDefault()
@@ -143,16 +147,6 @@ export function ChecklistEditor({
     } else if (event.key === 'Backspace' && items[itemIdx].text === '') {
       event.preventDefault()
       removeItem(itemIdx, Math.max(0, uncheckedPos - 1))
-    } else if (event.key === 'ArrowUp' && uncheckedPos > 0) {
-      event.preventDefault()
-      rowInputRefs.current[uncheckedPos - 1]?.focus()
-    } else if (event.key === 'ArrowDown') {
-      event.preventDefault()
-      if (uncheckedPos + 1 < uncheckedItems.length) {
-        rowInputRefs.current[uncheckedPos + 1]?.focus()
-      } else {
-        newInputRef.current?.focus()
-      }
     }
   }
 
@@ -176,17 +170,13 @@ export function ChecklistEditor({
     const text = event.clipboardData.getData('text/plain')
     if (!text.includes('\n')) return
     event.preventDefault()
-    const lines = text
-      .split(/\r?\n/)
-      .map((line) => line.replace(/^\s*[-*]\s+\[[ xX]\]\s*/, '').trim())
-      .filter(Boolean)
-    if (lines.length === 0) return
-
-    const created: ChecklistItem[] = lines.map((line, i) => ({
-      id: `item-${Date.now()}-${i}`,
-      text: line,
-      checked: false,
-    }))
+    const created = parseChecklist(text.replaceAll('\r', '')).filter(item => item.text.trim())
+    if (!created.length) return
+    const added = created.filter(item => !item.checked).length
+    if (added) {
+      const pos = insertAt === undefined ? uncheckedItems.length - 1 : uncheckedItems.findIndex(row => row.idx === insertAt)
+      pendingFocusIdxRef.current = pos + added
+    }
     if (typeof insertAt === 'number') {
       const next = [...items]
       next.splice(insertAt + 1, 0, ...created)
@@ -275,20 +265,7 @@ export function ChecklistEditor({
               else handleNewInputChange(event.target.value)
             }}
             onPaste={(event) => handlePasteLines(event)}
-            onKeyDown={(event) => {
-              if (hasPrimaryModifier(event.nativeEvent) && !event.altKey) {
-                if (event.code === 'KeyO' || event.code === 'KeyP') {
-                  event.preventDefault()
-                  event.stopPropagation()
-                  focusChecklistAtOffset(uncheckedItems.length, event.code === 'KeyO' ? 1 : -1)
-                  return
-                }
-              }
-              if (event.key === 'ArrowUp' && uncheckedItems.length > 0) {
-                event.preventDefault()
-                rowInputRefs.current[uncheckedItems.length - 1]?.focus()
-              }
-            }}
+            onKeyDown={(event) => handleNavigation(event, uncheckedItems.length)}
           />
         </div>
       ) : null}
@@ -298,6 +275,7 @@ export function ChecklistEditor({
           <button
             type="button"
             className="cn-checklist-completed-toggle"
+            aria-expanded={completedOpen}
             onClick={() => setCompletedOpen((prev) => !prev)}
           >
             {completedOpen ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
@@ -323,18 +301,7 @@ export function ChecklistEditor({
                     value={item.text}
                     readOnly={readOnly}
                     onChange={(event) => updateItem(idx, { text: event.target.value })}
-                    onKeyDown={(event) => {
-                      if (hasPrimaryModifier(event.nativeEvent) && !event.altKey) {
-                        if (event.code === 'KeyO' || event.code === 'KeyP') {
-                          event.preventDefault()
-                          event.stopPropagation()
-                          focusChecklistAtOffset(
-                            uncheckedItems.length + 1 + checkedPos,
-                            event.code === 'KeyO' ? 1 : -1,
-                          )
-                        }
-                      }
-                    }}
+                    onKeyDown={(event) => handleNavigation(event, uncheckedItems.length + Number(!readOnly) + checkedPos)}
                   />
                   {!readOnly ? (
                     <button

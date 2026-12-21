@@ -149,6 +149,13 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
 
     const handleKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
       if (event.nativeEvent.isComposing) return
+      if (event.key === 'Escape' && !popover) {
+        event.preventDefault()
+        event.stopPropagation()
+        if (fullscreen) onFullscreen(false)
+        else if (event.target instanceof HTMLElement) event.target.blur()
+        return
+      }
       const primary = hasPrimaryModifier(event.nativeEvent)
       if (primary && event.shiftKey && !event.altKey && ['Digit8', 'Digit9'].includes(event.code)) {
         event.preventDefault()

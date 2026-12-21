@@ -22,6 +22,7 @@ import {
   saveNote,
   saveLabels as saveLabelsApi,
   saveNoteImage,
+  toggleFullscreen,
 } from '../lib/tauri'
 import type {
   Note,
@@ -135,6 +136,10 @@ export function useNoteVault() {
     }
     setToast(null)
   }, [])
+
+  function toggleWindowFullscreen() {
+    void toggleFullscreen().catch(() => showToast('无法切换窗口全屏'))
+  }
 
   const setRoute = useCallback((nextRoute: AppRoute) => {
     if (nextRoute.kind !== 'search') {
@@ -409,11 +414,12 @@ export function useNoteVault() {
     async (note: Note) => {
       const nextArchived = !note.archived
       const prevState = { archived: note.archived, pinned: note.pinned, trashed: note.trashed }
-      await patchNote(note, {
+      const saved = await patchNote(note, {
         archived: nextArchived,
         pinned: nextArchived ? false : note.pinned,
         trashed: false,
       })
+      if (!saved) return
       showToast(nextArchived ? '记事已归档' : '已取消归档记事', () => {
         const latest = notesRef.current.find((item) => item.id === note.id) ?? note
         void patchNote(latest, prevState)
@@ -425,7 +431,8 @@ export function useNoteVault() {
   const moveToTrash = useCallback(
     async (note: Note) => {
       const prevPinned = note.pinned
-      await patchNote(note, { trashed: true, pinned: false })
+      const saved = await patchNote(note, { trashed: true, pinned: false })
+      if (!saved) return
       showToast('记事已移至回收站', () => {
         const latest = notesRef.current.find((item) => item.id === note.id) ?? note
         void patchNote(latest, { trashed: false, pinned: prevPinned })
@@ -436,8 +443,8 @@ export function useNoteVault() {
 
   const restoreFromTrash = useCallback(
     async (note: Note) => {
-      await patchNote(note, { trashed: false })
-      showToast('已还原记事')
+      const saved = await patchNote(note, { trashed: false })
+      if (saved) showToast('已还原记事')
     },
     [patchNote, showToast],
   )
@@ -594,8 +601,13 @@ export function useNoteVault() {
         if ('reminder' in patch) revertPatch.reminder = n.reminder
         return { id: n.id, fallback: n, patch, revertPatch }
       })
-      await Promise.all(snapshots.map(({ fallback, patch }) => patchNote(fallback, patch)))
-      setSelectedIds([])
+      const results = await Promise.all(snapshots.map(({ fallback, patch }) => patchNote(fallback, patch)))
+      const failed = snapshots.filter((_, index) => !results[index])
+      setSelectedIds(failed.map(item => item.id))
+      if (failed.length) {
+        showToast(`有 ${failed.length} 条笔记未更新，已保留选中`)
+        return
+      }
       if (message) {
         showToast(
           message,
@@ -671,6 +683,7 @@ export function useNoteVault() {
   }, [notes, route.kind])
 
   return {
+    toggleWindowFullscreen,
     drafts, sort, setSort, toastAction, attachFile,
     vaultPath,
     isDefaultVault: vaultPath !== null && vaultPath.replace(/[\\/]+$/, '') === defaultVaultPath,

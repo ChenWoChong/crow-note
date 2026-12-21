@@ -1,5 +1,6 @@
 import {
   Archive,
+  ArchiveRestore,
   ArrowDownWideNarrow,
   Check,
   Columns3,
@@ -9,8 +10,8 @@ import {
   LayoutGrid,
   Moon,
   Palette,
-  PanelLeft,
   Pin,
+  PinOff,
   RefreshCw,
   Search,
   Settings,
@@ -27,6 +28,7 @@ import { ColorPalettePopover, LabelPickerPopover } from './NotePopovers'
 import { SearchExploreView } from './SearchExploreView'
 import { Button } from './ui/button'
 import { Input } from './ui/input'
+import { windowDragRegion } from './windowDragRegion'
 
 const views = [
   ['grid', LayoutGrid, '卡片视图'],
@@ -66,8 +68,12 @@ interface AppHeaderProps {
   onRefresh: () => void
   onOpenVault: () => void
   onOpenShortcuts: () => void
-  onToggleSidebar: () => void
+  onLeaveHeader: (target: EventTarget | null) => void
+  onToggleWindowFullscreen: () => void
   selectedCount: number
+  allPinned: boolean
+  allArchived: boolean
+  commonLabels: string[]
   onClearSelection: () => void
   onBulkPin: () => void
   onBulkColor: (color: string) => void
@@ -101,8 +107,12 @@ export function AppHeader({
   onRefresh,
   onOpenVault,
   onOpenShortcuts,
-  onToggleSidebar,
+  onLeaveHeader,
+  onToggleWindowFullscreen,
   selectedCount,
+  allPinned,
+  allArchived,
+  commonLabels,
   onClearSelection,
   onBulkPin,
   onBulkColor,
@@ -151,12 +161,13 @@ export function AppHeader({
   }, [selectedCount, onClearSelection, onEnterSearch])
 
   const filterCount = [typeFilter, colorFilter, labelFilter].filter(Boolean).length
+  const dragRegion = windowDragRegion(onToggleWindowFullscreen)
   const searchLabel = route.kind === 'home' || route.kind === 'search' ? '搜索全部笔记' : '搜索' + routeTitle(route)
 
   if (selectedCount > 0) {
     return (
-      <header className="cn-header cn-header--selection" data-tauri-drag-region>
-        <div className="cn-header-left">
+      <header className="cn-header cn-header--selection" {...dragRegion} onMouseLeave={event => onLeaveHeader(event.relatedTarget)}>
+        <div className="cn-header-left" {...dragRegion}>
           <Button
             variant="ghost"
             size="icon-lg"
@@ -173,9 +184,9 @@ export function AppHeader({
             variant="ghost"
             size="icon-lg"
             onClick={onBulkPin}
-            title="置顶"
+            title={allPinned ? '取消置顶' : '置顶'}
           >
-            <Pin size={19} />
+            {allPinned ? <PinOff size={19} /> : <Pin size={19} />}
           </Button>
           <div className="cn-popover-anchor" ref={menu === 'color' ? menuAnchor : null}>
             <Button
@@ -208,12 +219,15 @@ export function AppHeader({
             {menu === 'label' ? (
               <LabelPickerPopover
                 allLabels={allLabels}
-                selectedLabels={[]}
+                selectedLabels={commonLabels}
                 onToggleLabel={(label) => {
                   onBulkToggleLabel(label)
                   setMenu(null)
                 }}
-                onCreateAndAddLabel={onBulkCreateLabel}
+                onCreateAndAddLabel={async label => {
+                  await onBulkCreateLabel(label)
+                  setMenu(null)
+                }}
               />
             ) : null}
           </div>
@@ -221,9 +235,9 @@ export function AppHeader({
             variant="ghost"
             size="icon-lg"
             onClick={onBulkArchive}
-            title="归档"
+            title={allArchived ? '取消归档' : '归档'}
           >
-            <Archive size={19} />
+            {allArchived ? <ArchiveRestore size={19} /> : <Archive size={19} />}
           </Button>
           <Button
             variant="ghost"
@@ -239,17 +253,15 @@ export function AppHeader({
   }
 
   return (
-    <header className="cn-header" data-tauri-drag-region>
-      <div className="cn-header-left">
-        <Button
-          variant="ghost"
-          size="icon-lg"
-          onClick={onToggleSidebar}
-          title="主菜单"
-          aria-label="主菜单"
-        >
-          <PanelLeft size={18} />
-        </Button>
+    <header className="cn-header" {...dragRegion} onMouseLeave={event => onLeaveHeader(event.relatedTarget)}>
+      <div className="cn-header-left" {...dragRegion} />
+      <div className="cn-view-switch" role="group" aria-label="视图">
+        {views.map(([value, Icon, label]) => (
+          <Button key={value} variant="ghost" size="icon" title={label} aria-label={label}
+            aria-pressed={viewMode === value} onClick={() => onViewChange(value)}>
+            <Icon />
+          </Button>
+        ))}
       </div>
       <div className="cn-header-search">
         <div className="cn-search-box">
@@ -324,14 +336,6 @@ export function AppHeader({
         </div>
       </div>
 
-      <div className="cn-view-switch" role="group" aria-label="视图">
-        {views.map(([value, Icon, label]) => (
-          <Button key={value} variant="ghost" size="icon" title={label} aria-label={label}
-            aria-pressed={viewMode === value} onClick={() => onViewChange(value)}>
-            <Icon />
-          </Button>
-        ))}
-      </div>
       <div className="cn-header-right">
         <Button
           variant="ghost"

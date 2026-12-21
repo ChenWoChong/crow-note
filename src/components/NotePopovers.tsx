@@ -69,7 +69,27 @@ export function LabelPickerPopover({
   const filtered = allLabels.filter((label) =>
     label.toLowerCase().includes(trimmed.toLowerCase()),
   )
-  const exactExists = allLabels.some((l) => l.toLowerCase() === trimmed.toLowerCase())
+  const exactMatch = allLabels.find((label) => label.toLowerCase() === trimmed.toLowerCase())
+  const [creating, setCreating] = useState(false)
+  const [error, setError] = useState('')
+
+  const chooseLabel = async () => {
+    if (!trimmed || creating) return
+    if (exactMatch) {
+      onToggleLabel(exactMatch)
+      setQuery('')
+      return
+    }
+    setCreating(true)
+    try {
+      await onCreateAndAddLabel(trimmed)
+      setQuery('')
+    } catch {
+      setError('未能创建标签，请重试')
+    } finally {
+      setCreating(false)
+    }
+  }
 
   return (
     <div
@@ -99,7 +119,17 @@ export function LabelPickerPopover({
           placeholder="输入标签名称"
           value={query}
           autoFocus
-          onChange={(event) => setQuery(event.target.value)}
+          readOnly={creating}
+          onChange={(event) => {
+            setQuery(event.target.value)
+            setError('')
+          }}
+          onKeyDown={(event) => {
+            if (event.nativeEvent.isComposing || event.key !== 'Enter' || event.repeat) return
+            event.preventDefault()
+            event.stopPropagation()
+            void chooseLabel()
+          }}
         />
         <Search size={14} className="cn-label-search-icon" />
       </div>
@@ -120,14 +150,13 @@ export function LabelPickerPopover({
         })}
       </div>
 
-      {trimmed && !exactExists ? (
+      {error && <div className="cn-danger-text" role="alert">{error}</div>}
+      {trimmed && !exactMatch ? (
         <button
           type="button"
           className="cn-label-create-btn"
-          onClick={() => {
-            void onCreateAndAddLabel(trimmed)
-            setQuery('')
-          }}
+          onClick={chooseLabel}
+          disabled={creating}
         >
           <Plus size={14} />
           <span>
@@ -196,10 +225,17 @@ export function ReminderPopover({
           aria-label="自定义提醒日期与时间"
           value={customValue}
           onChange={(event) => setCustomValue(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' && !event.nativeEvent.isComposing && customValue) {
+              event.preventDefault()
+              applyReminder(customValue.replace('T', ' '))
+            }
+          }}
         />
         <button
           type="button"
           className="cn-text-btn"
+          disabled={!customValue}
           onClick={() => {
             const clean = customValue.trim()
             if (clean) {

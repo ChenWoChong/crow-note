@@ -3,7 +3,7 @@ import { APP_SLUG } from '../lib/brand'
 import { getReminderPresets, hasCardContent } from '../lib/notes'
 import type { AppRoute, Note, SaveNotePayload } from '../types/note'
 
-type Draft = SaveNotePayload & { updatedAt?: number }
+type Draft = SaveNotePayload & { updatedAt?: number, draftPosition?: number }
 
 export function blankCard(route: AppRoute): Draft {
   return {
@@ -21,6 +21,7 @@ function readCards(key: string | null) {
     if (!Array.isArray(cards) || cards.some(card =>
       !card || typeof card.content !== 'string' || typeof card.title !== 'string' ||
       !Array.isArray(card.images) || !Array.isArray(card.labels))) throw new Error()
+    cards.forEach((card, index) => { card.draftPosition ??= cards.length - index })
     return { cards, unreadable: false, error: '' }
   } catch {
     return { unreadable: true, cards: [] as Draft[], error: '草稿无法读取，已保留原数据。请先备份输入内容。' }
@@ -30,6 +31,7 @@ function readCards(key: string | null) {
 // Keep consecutive editor events and storage in sync, even before React renders.
 function cardStore(key: string | null) {
   let state = readCards(key)
+  let lastPosition = Math.max(0, ...state.cards.map(card => card.draftPosition ?? 0))
   const subscribers = new Set<() => void>()
   return {
     snapshot: () => state,
@@ -39,7 +41,9 @@ function cardStore(key: string | null) {
     },
     update(change: (cards: Draft[]) => Draft[]) {
       if (!key) return
-      const cards = change(state.cards)
+      // A switch changes the restore stack, but leaves each dot in its original place.
+      const cards = change(state.cards).map(card => card.draftPosition == null
+        ? { ...card, draftPosition: ++lastPosition } : card)
       let error = ''
       try {
         if (state.unreadable) {

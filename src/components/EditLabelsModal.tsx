@@ -1,5 +1,6 @@
 import { Check, Pencil, Plus, Tag, Trash2, X } from 'lucide-react'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
+import { useDialogFocus } from '../hooks/useDialogFocus'
 import { ConfirmDialog } from './ConfirmDialog'
 import { Button } from './ui/button'
 
@@ -22,25 +23,62 @@ export function EditLabelsModal({
   const [editingLabel, setEditingLabel] = useState<string | null>(null)
   const [editingValue, setEditingValue] = useState('')
   const [pendingDelete, setPendingDelete] = useState<string | null>(null)
+  const [confirmMerge, setConfirmMerge] = useState(false)
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const dialog = useRef<HTMLDivElement>(null)
+  const newInput = useRef<HTMLInputElement>(null)
+  useDialogFocus(dialog, true, () => {
+    if (busy) return
+    if (editingLabel) {
+      setEditingLabel(null)
+      setError('')
+      newInput.current?.focus()
+    } else onClose()
+  })
 
-  const submitCreate = () => {
-    const clean = newLabel.trim()
-    if (!clean) return
-    void onCreateLabel(clean)
-    setNewLabel('')
-  }
-
-  const submitRename = (oldName: string) => {
-    const clean = editingValue.trim()
-    setEditingLabel(null)
-    if (clean && clean !== oldName) {
-      void onRenameLabel(oldName, clean)
+  const save = async (action: () => Promise<void>, close = false) => {
+    if (busy) return
+    setBusy(true)
+    setError('')
+    try {
+      await action()
+      if (close) onClose()
+      else newInput.current?.focus()
+    } catch {
+      setError('未能保存标签，请重试')
+    } finally {
+      setBusy(false)
     }
   }
 
+  const submit = (oldName: string | null, close = false) => {
+    const clean = (oldName ? editingValue : newLabel).trim()
+    if (!clean) {
+      setError('标签名称不能为空')
+      return
+    }
+    if (!confirmMerge && oldName !== clean && labels.includes(clean)) {
+      if (oldName) setConfirmMerge(true)
+      else setError('该标签已存在')
+      return
+    }
+    setConfirmMerge(false)
+    void save(async () => {
+      if (oldName) {
+        if (clean !== oldName) await onRenameLabel(oldName, clean)
+        setEditingLabel(null)
+      } else {
+        await onCreateLabel(clean)
+        setNewLabel('')
+      }
+    }, close)
+  }
+
   return (
-    <div className="cn-modal-backdrop" onClick={onClose} role="presentation">
+    <div className="cn-modal-backdrop" onClick={() => !busy && onClose()} role="presentation">
       <div
+        ref={dialog}
         className="cn-edit-labels-modal"
         onClick={(event) => event.stopPropagation()}
         role="dialog"
@@ -53,7 +91,12 @@ export function EditLabelsModal({
           <Button
             variant="ghost"
             size="icon"
-            onClick={() => setNewLabel('')}
+            disabled={busy}
+            onClick={() => {
+              setNewLabel('')
+              setError('')
+              newInput.current?.focus()
+            }}
             title={newLabel ? '清除' : '新建'}
           >
             {newLabel ? <X size={16} /> : <Plus size={16} />}
@@ -63,16 +106,24 @@ export function EditLabelsModal({
             className="cn-edit-labels-input"
             placeholder="创建新标签"
             value={newLabel}
-            autoFocus
-            onChange={(event) => setNewLabel(event.target.value)}
+            ref={newInput}
+            data-initial-focus
+            readOnly={busy}
+            onChange={(event) => {
+              setNewLabel(event.target.value)
+              setError('')
+            }}
             onKeyDown={(event) => {
-              if (event.key === 'Enter') submitCreate()
+              if (event.nativeEvent.isComposing || event.key !== 'Enter') return
+              event.preventDefault()
+              if (newLabel.trim()) submit(null)
             }}
           />
           <Button
             variant="ghost"
             size="icon"
-            onClick={submitCreate}
+            disabled={!newLabel.trim() || busy}
+            onClick={() => submit(null)}
             title="创建标签"
           >
             <Check size={16} />
@@ -88,6 +139,7 @@ export function EditLabelsModal({
                   variant="ghost"
                   size="icon"
                   className="cn-label-delete-swap"
+                  disabled={busy}
                   onClick={() => setPendingDelete(label)}
                   title="删除标签"
                 >
@@ -101,16 +153,22 @@ export function EditLabelsModal({
                     className="cn-edit-labels-input"
                     value={editingValue}
                     autoFocus
-                    onChange={(event) => setEditingValue(event.target.value)}
+                    readOnly={busy}
+                    onChange={(event) => {
+                      setEditingValue(event.target.value)
+                      setError('')
+                    }}
                     onKeyDown={(event) => {
-                      if (event.key === 'Enter') submitRename(label)
-                      if (event.key === 'Escape') setEditingLabel(null)
+                      if (event.nativeEvent.isComposing || event.key !== 'Enter') return
+                      event.preventDefault()
+                      submit(label)
                     }}
                   />
                 ) : (
                   <span
                     className="cn-edit-labels-name"
                     onClick={() => {
+                      if (busy) return
                       setEditingLabel(label)
                       setEditingValue(label)
                     }}
@@ -122,9 +180,10 @@ export function EditLabelsModal({
                 <Button
                   variant="ghost"
                   size="icon"
+                  disabled={busy}
                   onClick={() => {
                     if (isEditing) {
-                      submitRename(label)
+                      submit(label)
                     } else {
                       setEditingLabel(label)
                       setEditingValue(label)
@@ -140,11 +199,27 @@ export function EditLabelsModal({
         </div>
 
         <div className="cn-edit-labels-footer">
-          <Button size="sm" onClick={onClose}>
+          {error && <span className="cn-danger-text" role="alert">{error}</span>}
+          <Button size="sm" disabled={busy} onClick={() => {
+            if (editingLabel) submit(editingLabel, !newLabel.trim())
+            else if (newLabel.trim()) submit(null, true)
+            else onClose()
+          }}>
             完成
           </Button>
         </div>
       </div>
+
+      {confirmMerge && editingLabel && (
+        <ConfirmDialog
+          title="合并同名标签？"
+          message={`所有使用“${editingLabel}”的笔记将改用已有标签“${editingValue.trim()}”。`}
+          confirmLabel="合并"
+          destructive
+          onCancel={() => setConfirmMerge(false)}
+          onConfirm={() => submit(editingLabel)}
+        />
+      )}
 
       {pendingDelete ? (
         <ConfirmDialog
@@ -154,7 +229,10 @@ export function EditLabelsModal({
           destructive
           onCancel={() => setPendingDelete(null)}
           onConfirm={() => {
-            void onDeleteLabel(pendingDelete)
+            void save(async () => {
+              await onDeleteLabel(pendingDelete)
+              if (editingLabel === pendingDelete) setEditingLabel(null)
+            })
             setPendingDelete(null)
           }}
         />

@@ -16,7 +16,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react'
-import { memo, useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from 'react'
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from 'react'
 import {
   checklistToMarkdown,
   extractLinks,
@@ -45,6 +45,7 @@ interface NoteCardProps {
   expanded: boolean
   editing: boolean
   onEdit: (note: Note) => void
+  onFocusNote: (id: string) => void
   focused?: boolean
   searchQuery?: string
   allLabels: string[]
@@ -108,6 +109,7 @@ export const NoteCard = memo(function NoteCard({
   expanded,
   editing,
   onEdit,
+  onFocusNote,
   focused = false,
   searchQuery = '',
   allLabels,
@@ -129,8 +131,14 @@ export const NoteCard = memo(function NoteCard({
   const [completedExpanded, setCompletedExpanded] = useState(true)
 
   const cardRef = useRef<HTMLElement>(null)
+  const menuTrigger = useRef<HTMLElement>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const previousExpanded = useRef(expanded)
+
+  const togglePopover = (trigger: HTMLElement, kind: 'color' | 'more' | 'reminder') => {
+    menuTrigger.current = trigger
+    setPopover(current => current === kind || (kind === 'more' && current === 'labels') ? null : kind)
+  }
 
   useEffect(() => {
     if (previousExpanded.current !== expanded) {
@@ -140,10 +148,45 @@ export const NoteCard = memo(function NoteCard({
     }
   }, [expanded])
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!popover) return
-    const onOutside = (event: MouseEvent) => {
-      if (cardRef.current && !cardRef.current.contains(event.target as Node)) {
+    const menu = cardRef.current?.querySelector<HTMLElement>('.cn-popover')
+    const region = menu?.closest('.cn-main')
+    const trigger = menuTrigger.current
+    if (!menu || !region || !trigger) return
+
+    // The history pane may be shorter than the menu. Keep every action reachable
+    // without extending the scroll area or covering the active draft.
+    const place = () => {
+      const bounds = region.getBoundingClientRect()
+      const anchor = trigger.getBoundingClientRect()
+      if (!menu.offsetParent || anchor.bottom < bounds.top || anchor.top > bounds.bottom) {
+        setPopover(null)
+        return
+      }
+      const top = bounds.top + 10
+      const bottom = bounds.bottom - 10
+      menu.style.maxHeight = `${Math.max(0, bottom - top)}px`
+      const height = menu.offsetHeight
+      const width = menu.offsetWidth
+      const below = anchor.bottom + 4
+      const above = anchor.top - 4 - height
+      const y = below + height <= bottom ? below : Math.max(top, above)
+      let x = anchor.right - width
+      if (y < anchor.bottom && y + height > anchor.top) {
+        x = anchor.left - width - 6 >= bounds.left ? anchor.left - width - 6 : anchor.right + 6
+      }
+      const origin = menu.offsetParent.getBoundingClientRect()
+      menu.style.left = `${Math.max(bounds.left + 8, Math.min(bounds.right - width - 8, x)) - origin.left}px`
+      menu.style.top = `${y - origin.top}px`
+    }
+    place()
+    const observer = new ResizeObserver(place)
+    observer.observe(menu)
+    observer.observe(region)
+    region.addEventListener('scroll', place)
+    const onOutside = (event: Event) => {
+      if (!cardRef.current?.contains(event.target as Node)) {
         setPopover(null)
       }
     }
@@ -151,12 +194,17 @@ export const NoteCard = memo(function NoteCard({
       if (event.key === 'Escape' && !event.isComposing) {
         event.stopPropagation()
         setPopover(null)
+        trigger.focus({ preventScroll: true })
       }
     }
     document.addEventListener('mousedown', onOutside)
+    document.addEventListener('focusin', onOutside)
     document.addEventListener('keydown', onEscape)
     return () => {
+      observer.disconnect()
+      region.removeEventListener('scroll', place)
       document.removeEventListener('mousedown', onOutside)
+      document.removeEventListener('focusin', onOutside)
       document.removeEventListener('keydown', onEscape)
     }
   }, [popover])
@@ -198,6 +246,8 @@ export const NoteCard = memo(function NoteCard({
   return (
     <article
       ref={cardRef}
+      tabIndex={-1}
+      onFocus={() => onFocusNote(note.id)}
       data-note-id={note.id}
       data-expanded={expanded}
       className={`cn-card ${selected ? 'is-selected' : ''} ${focused ? 'is-keyboard-focused' : ''} ${popover ? 'has-popover' : ''}`}
@@ -226,7 +276,8 @@ export const NoteCard = memo(function NoteCard({
           type="button"
           className={`cn-card-select ${selected ? 'is-selected' : ''}`}
           title={selected ? '取消选择' : '选择记事'}
-          aria-label="选择记事"
+          aria-label={selected ? '取消选择' : '选择记事'}
+          aria-pressed={selected}
           onClick={(event) => {
             event.stopPropagation()
             onSelectToggle(note.id)
@@ -274,7 +325,7 @@ export const NoteCard = memo(function NoteCard({
                 title="更多"
                 aria-label="更多"
                 aria-expanded={popover === 'more' || popover === 'labels'}
-                onClick={() => setPopover((p) => (p === 'more' ? null : 'more'))}
+                onClick={(event) => togglePopover(event.currentTarget, 'more')}
               >
                 <MoreHorizontal size={15} />
               </Button>
@@ -370,6 +421,7 @@ export const NoteCard = memo(function NoteCard({
                 <button
                   type="button"
                   className="cn-card-completed-toggle"
+                  aria-expanded={completedExpanded}
                   onClick={() => setCompletedExpanded((prev) => !prev)}
                 >
                   {completedExpanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
@@ -414,17 +466,18 @@ export const NoteCard = memo(function NoteCard({
             {note.reminder ? (
               <Badge
                 variant={overdue ? 'destructive' : 'warning'}
-                className="cn-chip cn-chip--reminder cn-chip--clickable"
+                className="cn-chip cn-chip--reminder"
                 title={note.reminder}
-                onClick={(event) => {
-                  event.stopPropagation()
-                  if (canModify) {
-                    setPopover((p) => (p === 'reminder' ? null : 'reminder'))
-                  }
-                }}
               >
                 <Clock size={11} />
-                <span>{formatReminderDisplay(note.reminder)}</span>
+                <button
+                  type="button"
+                  disabled={!canModify}
+                  className="cn-card-chip-action"
+                  onClick={(event) => togglePopover(event.currentTarget, 'reminder')}
+                >
+                  {formatReminderDisplay(note.reminder)}
+                </button>
                 {canModify ? (
                   <button
                     type="button"
@@ -445,14 +498,12 @@ export const NoteCard = memo(function NoteCard({
               <Badge
                 key={label}
                 variant="secondary"
-                className="cn-chip cn-chip--clickable"
-                onClick={(event) => {
-                  event.stopPropagation()
-                  onNavigateLabel(label)
-                }}
+                className="cn-chip"
                 title={`查看标签“${label}”`}
               >
-                <span>{label}</span>
+                <button type="button" className="cn-card-chip-action" onClick={() => onNavigateLabel(label)}>
+                  {label}
+                </button>
                 {canModify ? (
                   <button
                     type="button"
@@ -522,7 +573,8 @@ export const NoteCard = memo(function NoteCard({
                 variant="ghost"
                 size="icon"
                 title="提醒我"
-                onClick={() => setPopover((p) => (p === 'reminder' ? null : 'reminder'))}
+                aria-expanded={popover === 'reminder'}
+                onClick={(event) => togglePopover(event.currentTarget, 'reminder')}
               >
                 <Bell size={15} />
               </Button>
@@ -540,7 +592,8 @@ export const NoteCard = memo(function NoteCard({
                 variant="ghost"
                 size="icon"
                 title="背景选项"
-                onClick={() => setPopover((p) => (p === 'color' ? null : 'color'))}
+                aria-expanded={popover === 'color'}
+                onClick={(event) => togglePopover(event.currentTarget, 'color')}
               >
                 <Palette size={15} />
               </Button>

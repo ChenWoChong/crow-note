@@ -1,5 +1,6 @@
 import { X } from 'lucide-react'
-import { useEffect } from 'react'
+import { useRef } from 'react'
+import { useDialogFocus } from '../hooks/useDialogFocus'
 import { SHORTCUT_GROUPS } from '../lib/shortcuts'
 import { Button } from './ui/button'
 
@@ -22,30 +23,27 @@ export function ConfirmDialog({
   onConfirm,
   onCancel,
 }: ConfirmDialogProps) {
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.stopPropagation()
-        onCancel()
-      }
-    }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [onCancel])
+  const dialog = useRef<HTMLDivElement>(null)
+  useDialogFocus(dialog, true, onCancel)
 
   return (
-    <div className="cn-modal-backdrop cn-modal-backdrop--confirm" onClick={onCancel} role="presentation">
+    <div className="cn-modal-backdrop cn-modal-backdrop--confirm" onClick={event => {
+      event.stopPropagation()
+      onCancel()
+    }} role="presentation">
       <div
+        ref={dialog}
         className="cn-confirm-dialog"
         onClick={(event) => event.stopPropagation()}
         role="alertdialog"
         aria-modal="true"
         aria-labelledby="cn-confirm-title"
+        aria-describedby="cn-confirm-message"
       >
         <div id="cn-confirm-title" className="cn-confirm-title">
           {title}
         </div>
-        <div className="cn-confirm-message">{message}</div>
+        <div className="cn-confirm-message" id="cn-confirm-message">{message}</div>
         <div className="cn-confirm-actions">
           <Button variant="ghost" size="sm" onClick={onCancel}>
             {cancelLabel}
@@ -54,7 +52,7 @@ export function ConfirmDialog({
             variant={destructive ? 'destructive' : 'default'}
             size="sm"
             onClick={onConfirm}
-            autoFocus
+            data-initial-focus={destructive ? undefined : true}
           >
             {confirmLabel}
           </Button>
@@ -69,20 +67,13 @@ interface ShortcutsModalProps {
 }
 
 export function ShortcutsModal({ onClose }: ShortcutsModalProps) {
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.stopPropagation()
-        onClose()
-      }
-    }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [onClose])
+  const dialog = useRef<HTMLDivElement>(null)
+  useDialogFocus(dialog, true, onClose)
 
   return (
     <div className="cn-modal-backdrop" onClick={onClose} role="presentation">
       <div
+        ref={dialog}
         className="cn-shortcuts-modal"
         onClick={(event) => event.stopPropagation()}
         role="dialog"
