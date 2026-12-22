@@ -1,3 +1,4 @@
+import { PaneEdge } from './PaneEdge'
 import { Archive, Bell, Pencil, FileText, Plus, Search, FolderOpen, Trash2 } from 'lucide-react'
 import type { useSidebar } from '../hooks/useSidebar'
 import { APP_NAME } from '../lib/brand'
@@ -36,7 +37,6 @@ export function AppSidebar({
 
   const vaultName = isDefaultVault ? '默认库' : vaultPath?.split(/[\\/]/).filter(Boolean).at(-1) ?? '笔记库'
   const isExpanded = !collapsed || preview
-  const toggleLabel = collapsed ? (preview ? '固定侧栏' : '展开侧栏') : '收起侧栏'
 
   const isRouteActive = (target: AppRoute) => {
     if (target.kind !== route.kind) return false
@@ -150,18 +150,7 @@ export function AppSidebar({
           <FolderOpen />{isExpanded && <span>{vaultName}</span>}
         </Button>
       </aside>
-      <button type="button" className="cn-sidebar-edge"
-        aria-label={toggleLabel} aria-expanded={!collapsed} aria-controls="cn-navigation"
-        title={toggleLabel + ' · 左右拖动调整宽度'}
-        {...sidebar.pointerHandlers}
-        onClick={event => sidebar.toggle(event.detail === 0)}
-        onKeyDown={event => {
-          if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
-          event.preventDefault()
-          sidebar.adjust(event.key === 'ArrowLeft' ? -12 : 12)
-        }}>
-        <span aria-hidden="true" />
-      </button>
+      <PaneEdge pane={sidebar} />
     </div>
   )
 }

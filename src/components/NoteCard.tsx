@@ -1,3 +1,4 @@
+import { Attachment } from './ImagePreview'
 import {
   Archive,
   ArchiveRestore,
@@ -24,7 +25,6 @@ import {
   getNoteSurface,
   markdownToChecklist,
   parseChecklist,
-  resolveImageSrc,
   stripMarkdownSyntax,
 } from '../lib/notes'
 import type { Note, SaveNotePayload } from '../types/note'
@@ -383,7 +383,7 @@ export const NoteCard = memo(function NoteCard({
       {note.images.length > 0 ? (
         <div className="cn-card-images">
           {note.images.map((src, idx) => (
-            <img key={`${src}-${idx}`} src={resolveImageSrc(src)} alt="" className="cn-card-image" />
+            <Attachment key={idx} src={src} card />
           ))}
         </div>
       ) : null}

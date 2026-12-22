@@ -1,46 +1,46 @@
-import { useEffect, useRef, useState, type CSSProperties, type PointerEvent } from 'react'
+import { useEffect, useRef, useState, type PointerEvent } from 'react'
 import { APP_SLUG } from '../lib/brand'
 
-const key = APP_SLUG + ':sidebar'
-const minimum = 180
-const maximum = 360
-const initial = { width: 196, collapsed: false }
+const panes = {
+  sidebar: { min: 180, max: 360, closed: 72, initial: 196 },
+  index: { min: 180, max: 420, closed: 26, initial: 0 },
+}
 
-function readSidebar() {
+function readPreference(key: string, pane: typeof panes[keyof typeof panes]) {
   try {
     const saved = JSON.parse(localStorage.getItem(key) ?? 'null')
-    if (Number.isInteger(saved?.width) && saved.width >= minimum && saved.width <= maximum) {
+    if (Number.isInteger(saved?.width) && (saved.width === pane.initial ||
+      (saved.width >= pane.min && saved.width <= pane.max))) {
       return { width: saved.width as number, collapsed: saved.collapsed === true }
     }
   } catch {
     // The layout also works when browser storage is unavailable.
   }
-  return initial
+  return { width: pane.initial, collapsed: false }
 }
 
-function widthLimit() {
-  // Leave room for the document index and the editor at the minimum window size.
-  return Math.max(minimum, Math.min(maximum, window.innerWidth - 588))
-}
-
-export function useSidebar() {
-  const [preference, setPreference] = useState(readSidebar)
+export function useSidebar(name: keyof typeof panes, left = 0) {
+  const pane = panes[name]
+  const key = APP_SLUG + ':' + name
+  const [preference, setPreference] = useState(() => readPreference(key, pane))
   const [preview, setPreview] = useState(false)
-  const [limit, setLimit] = useState(widthLimit)
+  const [viewport, setViewport] = useState(window.innerWidth)
   const [dragWidth, setDragWidth] = useState<number | null>(null)
   const drag = useRef<{ id: number, offset: number, start: number } | null>(null)
   const didDrag = useRef(false)
   const resizing = dragWidth !== null
-  const collapsed = preference.collapsed && !resizing
-  const width = Math.min(dragWidth ?? preference.width, limit)
+  const limit = Math.min(pane.max, viewport - left - (name === 'sidebar' ? 588 : 378))
+  const preferred = preference.width || (viewport <= 960 ? 210 : Math.min(306, viewport * .23))
+  const collapsed = dragWidth === null ? preference.collapsed : dragWidth === pane.closed
+  const width = bounded(resizing && !collapsed ? dragWidth : preferred)
 
   useEffect(() => {
-    const onResize = () => setLimit(widthLimit())
+    const onResize = () => setViewport(window.innerWidth)
     window.addEventListener('resize', onResize)
     return () => window.removeEventListener('resize', onResize)
   }, [])
 
-  function commit(next: typeof initial) {
+  function commit(next: typeof preference) {
     setPreview(false)
     setPreference(next)
     try {
@@ -51,7 +51,12 @@ export function useSidebar() {
   }
 
   function bounded(value: number) {
-    return Math.round(Math.max(minimum, Math.min(limit, value)))
+    return Math.round(Math.max(pane.min, Math.min(limit, value)))
+  }
+
+  function measure(x: number, offset: number) {
+    const size = x - offset - left
+    return size < pane.min - 72 ? pane.closed : bounded(size)
   }
 
   const pointerHandlers = {
@@ -67,12 +72,16 @@ export function useSidebar() {
       const start = drag.current
       if (!start || start.id !== event.pointerId || (!didDrag.current && Math.abs(event.clientX - start.start) < 4)) return
       didDrag.current = true
-      setDragWidth(bounded(event.clientX - start.offset))
+      setPreview(false)
+      setDragWidth(measure(event.clientX, start.offset))
     },
     onPointerUp(event: PointerEvent<HTMLButtonElement>) {
       const start = drag.current
       if (!start || start.id !== event.pointerId) return
-      if (didDrag.current) commit({ width: bounded(event.clientX - start.offset), collapsed: false })
+      if (didDrag.current) {
+        const size = measure(event.clientX, start.offset)
+        commit(size === pane.closed ? { ...preference, collapsed: true } : { width: size, collapsed: false })
+      }
       drag.current = null
       setDragWidth(null)
     },
@@ -83,17 +92,17 @@ export function useSidebar() {
   }
 
   return {
-    collapsed, resizing, pointerHandlers,
+    name, width, collapsed, resizing, pointerHandlers, didDrag,
+    occupied: collapsed ? pane.closed : width,
     preview: collapsed && preview,
-    showPreview: () => { if (collapsed) setPreview(true) },
+    showPreview: () => { if (collapsed && !resizing) setPreview(true) },
     leavePreview(target: EventTarget | null) {
       // Keep the view buttons stationary when crossing from the rail to the header.
-      if (!(target instanceof Element && target.closest('.cn-sidebar-panel, .cn-header'))) setPreview(false)
+      if (name === 'sidebar' && target instanceof Element && target.closest('.cn-sidebar-panel, .cn-header')) return
+      setPreview(false)
     },
-    style: { '--cn-sidebar-open': width + 'px' } as CSSProperties,
-    toggle: (keyboard: boolean) => {
-      if (keyboard || !didDrag.current) commit({ ...preference, collapsed: !collapsed })
-    },
+    toggle: () => commit({ ...preference, collapsed: !collapsed }),
+    reset: () => commit({ width: pane.initial, collapsed: false }),
     adjust: (step: number) => commit({ width: bounded(width + step), collapsed: false }),
   }
 }

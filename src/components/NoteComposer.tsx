@@ -1,3 +1,6 @@
+import { Attachment } from './ImagePreview'
+import type { useCardDrafts } from '../hooks/useCardDrafts'
+import { DocumentRail } from './DocumentRail'
 import {
   Archive,
   ArchiveRestore,
@@ -22,6 +25,7 @@ import {
   forwardRef,
   useEffect,
   useImperativeHandle,
+  useLayoutEffect,
   useRef,
   useState,
   type ClipboardEvent,
@@ -34,7 +38,6 @@ import {
   hasCardContent,
   isReminderOverdue,
   markdownToChecklist,
-  resolveImageSrc,
 } from '../lib/notes'
 import { focusToolbarFirstButton, hasPrimaryModifier } from '../lib/shortcuts'
 import type { SaveNotePayload } from '../types/note'
@@ -50,6 +53,8 @@ export interface NoteComposerHandle {
 }
 
 interface NoteComposerProps {
+  draftPosition?: number
+  places: ReturnType<typeof useCardDrafts>['places']
   draft: SaveNotePayload
   drafts: SaveNotePayload[]
   onChange: (patch: Partial<SaveNotePayload>) => void
@@ -75,7 +80,7 @@ type Popover = 'color' | 'reminder' | 'more' | 'labels' | 'drafts'
 export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
   function NoteComposer(
     {
-      draft, drafts, onChange, onSwitch, onDiscard, onSave, saving,
+      draftPosition, places, draft, drafts, onChange, onSwitch, onDiscard, onSave, saving,
       compact, onExpand, fullscreen, onFullscreen, listPage, autoFocus,
       allLabels, onCreateLabel, onAttachImage, onAttachFile, onBusyChange,
     },
@@ -89,10 +94,36 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
     const [formatBarOpen, setFormatBarOpen] = useState(false)
     const [busy, setBusy] = useState(false)
     const [focusOnMount, setFocusOnMount] = useState(autoFocus)
+    const scroll = useRef<HTMLDivElement>(null)
     const containerRef = useRef<HTMLDivElement>(null)
     const imageInput = useRef<HTMLInputElement>(null)
     const fileInput = useRef<HTMLInputElement>(null)
     const editorRef = useRef<NoteEditorHandle>(null)
+
+    const [resume] = useState(() => draftPosition == null ? undefined : places.read(draftPosition))
+    const row = useRef(resume?.row)
+    useLayoutEffect(() => {
+      const body = scroll.current
+      if (!body || draftPosition == null) return
+      const remember = () => {
+        const input = row.current == null ? null : body.querySelectorAll<HTMLInputElement>('.cn-checklist-input')[row.current]
+        const completed = body.querySelector('.cn-checklist-completed-toggle')
+        places.save(draftPosition, {
+          scroll: body.scrollTop,
+          selection: input ? { anchor: input.selectionStart ?? 0, head: input.selectionEnd ?? 0 }
+            : editorRef.current?.selection(),
+          row: input ? row.current : undefined,
+          completedOpen: completed?.getAttribute('aria-expanded') !== 'false',
+        })
+      }
+      window.addEventListener('pagehide', remember)
+      window.addEventListener('blur', remember)
+      return () => {
+        remember()
+        window.removeEventListener('pagehide', remember)
+        window.removeEventListener('blur', remember)
+      }
+    }, [draftPosition, places, compact])
 
     const focus = () => {
       if (compact && !page) {
@@ -150,6 +181,7 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
     const handleKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
       if (event.nativeEvent.isComposing) return
       if (event.key === 'Escape' && !popover) {
+        if (event.target instanceof Element && event.target.closest('.cn-outline')) return
         event.preventDefault()
         event.stopPropagation()
         if (fullscreen) onFullscreen(false)
@@ -362,58 +394,66 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
             <FormatBar onAction={(action) => editorRef.current?.exec(action)} />
           )}
 
-          <div className="cn-composer-body" onClick={(event) => {
-            if (event.target === event.currentTarget) focus()
-          }}>
-            {(page || title) && (
-              <input
-                type="text"
-                className="cn-note-title-input"
-                aria-label="标题"
-                placeholder="标题"
-                value={title}
-                onChange={(event) => onChange({ title: event.target.value })}
-                onKeyDown={(event) => {
-                  if (!event.nativeEvent.isComposing && event.key === 'Enter' && !hasPrimaryModifier(event.nativeEvent)) {
-                    event.preventDefault()
-                    focus()
-                  }
-                }}
-              />
-            )}
-            {images.length > 0 && (
-              <div className="cn-note-images">
-                {images.map((src, idx) => (
-                  <div key={src + idx} className="cn-note-image-wrap">
-                    <img src={resolveImageSrc(src)} alt="" className="cn-note-image" />
-                    <button
-                      type="button"
-                      className="cn-image-remove"
-                      onClick={() => onChange({ images: images.filter((_, i) => i !== idx) })}
-                      title="移除图片"
-                      aria-label="移除图片"
-                    >
-                      <X size={13} />
-                    </button>
-                  </div>
-                ))}
-              </div>
-            )}
-            {isChecklist ? (
-              <ChecklistEditor value={content} autoFocusNew={focusOnMount}
-                onChange={(value) => onChange({ content: value })} />
-            ) : (
-              <NoteMilkdown
-                ref={editorRef}
-                notePath={draft.path}
-                initialValue={content}
-                placeholder="记录此刻的想法…"
-                autoFocus={focusOnMount}
-                onChange={(value) => onChange({ content: value })}
-              />
-            )}
+          <div className="cn-document">
+            {page && !isChecklist && <DocumentRail scroll={scroll} />}
+            <div ref={scroll} className="cn-composer-body"
+              onFocusCapture={event => {
+                if (event.target.matches('.cn-checklist-input')) {
+                  row.current = Array.from(event.currentTarget.querySelectorAll('.cn-checklist-input')).indexOf(event.target)
+                }
+              }} onClick={(event) => {
+              if (event.target === event.currentTarget) focus()
+            }}>
+              {(page || title) && (
+                <input
+                  type="text"
+                  className="cn-note-title-input"
+                  aria-label="标题"
+                  placeholder="标题"
+                  value={title}
+                  onChange={(event) => onChange({ title: event.target.value })}
+                  onKeyDown={(event) => {
+                    if (!event.nativeEvent.isComposing && event.key === 'Enter' && !hasPrimaryModifier(event.nativeEvent)) {
+                      event.preventDefault()
+                      focus()
+                    }
+                  }}
+                />
+              )}
+              {images.length > 0 && (
+                <div className="cn-note-images">
+                  {images.map((src, idx) => (
+                    <div key={src + idx} className="cn-note-image-wrap">
+                      <Attachment src={src} />
+                      <button
+                        type="button"
+                        className="cn-image-remove"
+                        onClick={() => onChange({ images: images.filter((_, i) => i !== idx) })}
+                        title="移除图片"
+                        aria-label="移除图片"
+                      >
+                        <X size={13} />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+              {isChecklist ? (
+                <ChecklistEditor value={content} autoFocusNew={focusOnMount} resume={resume}
+                  onChange={(value) => onChange({ content: value })} />
+              ) : (
+                <NoteMilkdown
+                  ref={editorRef}
+                  notePath={draft.path}
+                  initialValue={content}
+                  placeholder="记录此刻的想法…"
+                  autoFocus={focusOnMount}
+                  resume={resume}
+                  onChange={(value) => onChange({ content: value })}
+                />
+              )}
+            </div>
           </div>
-
           <div className="cn-composer-footer">
             <div className="cn-popover-anchor">
               <Button variant="outline" size="sm" onClick={() => setPopover(popover === 'labels' ? null : 'labels')}

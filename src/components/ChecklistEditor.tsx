@@ -1,3 +1,4 @@
+import type { DraftPlace } from '../hooks/useCardDrafts'
 import { ChevronDown, ChevronRight, GripVertical, Plus, X } from 'lucide-react'
 import {
   useEffect,
@@ -16,6 +17,7 @@ import { Checkbox } from './ui/checkbox'
 interface ChecklistEditorProps {
   value: string
   autoFocusNew?: boolean
+  resume?: DraftPlace
   readOnly?: boolean
   onChange: (nextMarkdown: string) => void
 }
@@ -23,10 +25,11 @@ interface ChecklistEditorProps {
 export function ChecklistEditor({
   value,
   autoFocusNew = false,
+  resume,
   readOnly = false,
   onChange,
 }: ChecklistEditorProps) {
-  const [completedOpen, setCompletedOpen] = useState(true)
+  const [completedOpen, setCompletedOpen] = useState(resume?.completedOpen ?? true)
   const [newDraft, setNewDraft] = useState('')
   const [dragIndex, setDragIndex] = useState<number | null>(null)
 
@@ -46,10 +49,12 @@ export function ChecklistEditor({
   )
 
   useEffect(() => {
-    if (autoFocusNew && !readOnly) {
-      newInputRef.current?.focus()
-    }
-  }, [autoFocusNew, readOnly])
+    const body = newInputRef.current?.closest('.cn-composer-body')
+    const input = resume?.row == null ? null : body?.querySelectorAll<HTMLInputElement>('.cn-checklist-input')[resume.row]
+    if (autoFocusNew && !readOnly) (input ?? newInputRef.current)?.focus()
+    if (input && resume?.selection) input.setSelectionRange(resume.selection.anchor, resume.selection.head)
+    if (body && resume) body.scrollTop = resume.scroll
+  }, [autoFocusNew, readOnly, resume])
 
   useEffect(() => {
     const idx = pendingFocusIdxRef.current

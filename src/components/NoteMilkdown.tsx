@@ -1,8 +1,11 @@
+import { PreviewImage } from './previewImageContext'
+import type { DraftPlace } from '../hooks/useCardDrafts'
 import { imageBlockSchema } from '@milkdown/kit/component/image-block'
 import { Crepe } from '@milkdown/crepe'
 import '@milkdown/crepe/theme/common/style.css'
 import '@milkdown/crepe/theme/frame.css'
 import {
+  EditorStatus,
   editorViewCtx,
   serializerCtx,
   remarkStringifyOptionsCtx,
@@ -22,11 +25,12 @@ import {
 } from '@milkdown/kit/preset/commonmark'
 import { toggleStrikethroughCommand } from '@milkdown/kit/preset/gfm'
 import { toggleMark } from '@milkdown/kit/prose/commands'
-import { Plugin, Selection } from '@milkdown/kit/prose/state'
+import { Plugin, Selection, TextSelection } from '@milkdown/kit/prose/state'
 import { resolveMarkdownImage } from '../lib/notes'
 import { $prose, $command, $markSchema, $remark, callCommand } from '@milkdown/kit/utils'
 import {
   forwardRef,
+  useContext,
   useEffect,
   useImperativeHandle,
   useRef,
@@ -51,6 +55,7 @@ export type NoteFormatAction =
   | 'clearFormat'
 
 export interface NoteEditorHandle {
+  selection: () => DraftPlace['selection']
   exec: (action: NoteFormatAction) => void
   insertLink: (text: string, href: string) => void
   undo: () => void
@@ -60,6 +65,7 @@ export interface NoteEditorHandle {
 
 interface NoteMilkdownProps {
   notePath?: string
+  resume?: DraftPlace
   initialValue: string
   placeholder?: string
   autoFocus?: boolean
@@ -140,6 +146,7 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
     {
       notePath,
       initialValue,
+      resume,
       placeholder = '添加记事...',
       autoFocus = false,
       readOnly = false,
@@ -147,9 +154,11 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
     },
     ref,
   ) {
+    const preview = useContext(PreviewImage)
     const containerRef = useRef<HTMLDivElement>(null)
     const crepeRef = useRef<Crepe | null>(null)
     const onChangeRef = useRef(onChange)
+    const initialPlace = useRef(resume)
     const initialValueRef = useRef(initialValue)
     const notePathRef = useRef(notePath)
 
@@ -250,6 +259,21 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
           [Crepe.Feature.Latex]: false,
         },
         featureConfigs: {
+          [Crepe.Feature.Toolbar]: {
+            boldLabel: '粗体', italicLabel: '斜体', strikethroughLabel: '删除线',
+            codeLabel: '行内代码', linkLabel: '链接',
+            buildToolbar(builder) {
+              builder.getGroup('formatting').addItem('heading', {
+                label: '二级标题',
+                icon: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 5v14M4 12h9M13 5v14M16 13a3 3 0 1 1 5 2l-5 5h6"/></svg>',
+                active: ctx => ctx.get(editorViewCtx).state.selection.$from.parent.attrs.level === 2,
+                onRun: ctx => {
+                  const parent = ctx.get(editorViewCtx).state.selection.$from.parent
+                  runAction(parent.attrs.level === 2 ? 'paragraph' : 'h2')
+                },
+              })
+            },
+          },
           [Crepe.Feature.ImageBlock]: {
             proxyDomURL: (url) => resolveMarkdownImage(url, notePathRef.current),
           },
@@ -340,13 +364,23 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
           void crepe.destroy()
           return
         }
-        if (autoFocus && !readOnly && !(document.activeElement instanceof HTMLInputElement)) {
-          crepe.editor.action(ctx => {
-            const view = ctx.get(editorViewCtx)
-            view.dispatch(view.state.tr.setSelection(Selection.atEnd(view.state.doc)).scrollIntoView())
-            view.focus()
-          })
-        }
+        const place = initialPlace.current
+        const focus = autoFocus && !readOnly && !(document.activeElement instanceof HTMLInputElement)
+        if (!focus && !place) return
+        crepe.editor.action(ctx => {
+          const view = ctx.get(editorViewCtx)
+          const doc = view.state.doc
+          const saved = place?.selection
+          const valid = (pos: number) => Number.isInteger(pos) && pos >= 0 && pos <= doc.content.size
+          const selection = saved && valid(saved.anchor) && valid(saved.head)
+            ? TextSelection.between(doc.resolve(saved.anchor), doc.resolve(saved.head))
+            : Selection.atEnd(doc)
+          const tr = view.state.tr.setSelection(selection)
+          view.dispatch(place ? tr : tr.scrollIntoView())
+          if (focus) view.focus()
+          const body = root.closest('.cn-composer-body')
+          if (place && body) body.scrollTop = place.scroll
+        })
       })
 
       return () => {
@@ -357,6 +391,14 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
     }, [autoFocus, placeholder, readOnly])
 
     useImperativeHandle(ref, () => ({
+      selection() {
+        const editor = crepeRef.current?.editor
+        if (!editor || editor.status !== EditorStatus.Created) return
+        return editor.action(ctx => {
+          const { anchor, head } = ctx.get(editorViewCtx).state.selection
+          return { anchor, head }
+        })
+      },
       exec: runAction,
       insertLink(text, href) {
         crepeRef.current?.editor.action((ctx) => {
@@ -436,6 +478,12 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
       <div
         ref={containerRef}
         className="cn-milkdown-host"
+        onDoubleClick={event => {
+          if (event.target instanceof HTMLImageElement && !event.target.closest('a')) {
+            event.stopPropagation()
+            preview(event.target.src)
+          }
+        }}
         onKeyDownCapture={handleKeyDownCapture}
       />
     )

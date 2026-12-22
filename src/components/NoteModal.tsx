@@ -1,3 +1,5 @@
+import { Attachment } from './ImagePreview'
+import { DocumentRail } from './DocumentRail'
 import {
   Archive,
   ArchiveRestore,
@@ -33,7 +35,6 @@ import {
   hasCardContent,
   isReminderOverdue,
   markdownToChecklist,
-  resolveImageSrc,
 } from '../lib/notes'
 import { focusToolbarFirstButton, hasPrimaryModifier } from '../lib/shortcuts'
 import type { Note, SaveNotePayload } from '../types/note'
@@ -100,6 +101,7 @@ export function NoteModal({
   const [formatBarOpen, setFormatBarOpen] = useState(false)
   const [popover, setPopover] = useState<'color' | 'reminder' | 'more' | 'labels' | null>(null)
 
+  const scroll = useRef<HTMLDivElement>(null)
   const modalRef = useRef<HTMLDivElement>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const editorRef = useRef<NoteEditorHandle>(null)
@@ -282,6 +284,7 @@ export function NoteModal({
   const handleModalKeyDownCapture = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     if (event.nativeEvent.isComposing) return
     if (event.key === 'Escape' && !popover) {
+      if (event.target instanceof Element && event.target.closest('.cn-outline')) return
       event.preventDefault()
       event.stopPropagation()
       void handleClose()
@@ -400,141 +403,143 @@ export function NoteModal({
           onChange={(event) => void handleImagePick(event)}
         />
 
-        <div className="cn-modal-scroll">
-          <div className="cn-modal-title-row">
-            <input
-              type="text"
-              className="cn-note-title-input cn-note-title-input--modal"
-              placeholder={note.trashed ? '' : '标题'}
-              value={title}
-              readOnly={note.trashed}
-              onKeyDown={(event) => {
-                if (note.trashed || event.key !== 'Enter' || event.nativeEvent.isComposing) return
-                event.preventDefault()
-                if (note.isChecklist) modalRef.current?.querySelector<HTMLInputElement>('.cn-checklist-input')?.focus()
-                else editorRef.current?.focus()
-              }}
-              onChange={(event) => {
-                setTitle(event.target.value)
-                scheduleDraftSave()
-              }}
-            />
-            {!note.trashed ? (
-              <Button
-                variant="ghost"
-                size="icon"
-                className={note.pinned ? 'is-pinned' : ''}
-                onClick={() => void onPatch(draft, { pinned: !note.pinned, archived: false })}
-                title={note.pinned ? '取消置顶' : '置顶记事'}
-              >
-                <Pin size={19} />
-              </Button>
-            ) : null}
-          </div>
-
-          {embedded || note.labels.length > 0 || note.reminder ? (
-            <div className="cn-chip-row">
-              {embedded && note.path && <time>{formatEditedTime(note.updatedAt)}</time>}
-              {note.reminder ? (
-                <Badge
-                  variant={isReminderOverdue(note.reminder) ? 'destructive' : 'warning'}
-                  className="cn-chip cn-chip--reminder"
-                  title={note.reminder}
+        <div className="cn-document">
+          {!note.isChecklist && <DocumentRail scroll={scroll} />}
+          <div ref={scroll} className="cn-modal-scroll">
+            <div className="cn-modal-title-row">
+              <input
+                type="text"
+                className="cn-note-title-input cn-note-title-input--modal"
+                placeholder={note.trashed ? '' : '标题'}
+                value={title}
+                readOnly={note.trashed}
+                onKeyDown={(event) => {
+                  if (note.trashed || event.key !== 'Enter' || event.nativeEvent.isComposing) return
+                  event.preventDefault()
+                  if (note.isChecklist) modalRef.current?.querySelector<HTMLInputElement>('.cn-checklist-input')?.focus()
+                  else editorRef.current?.focus()
+                }}
+                onChange={(event) => {
+                  setTitle(event.target.value)
+                  scheduleDraftSave()
+                }}
+              />
+              {!note.trashed ? (
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className={note.pinned ? 'is-pinned' : ''}
+                  onClick={() => void onPatch(draft, { pinned: !note.pinned, archived: false })}
+                  title={note.pinned ? '取消置顶' : '置顶记事'}
                 >
-                  <Clock size={12} />
-                  <span>{formatReminderDisplay(note.reminder)}</span>
-                  {!note.trashed ? (
-                    <button
-                      type="button"
-                      className="cn-chip-remove"
-                      onClick={() => void onPatch(draft, { reminder: null })}
-                      aria-label="移除提醒"
-                    >
-                      <X size={11} />
-                    </button>
-                  ) : null}
-                </Badge>
+                  <Pin size={19} />
+                </Button>
               ) : null}
-              {note.labels.map((label) => (
-                <Badge key={label} variant="secondary" className="cn-chip">
-                  <span>{label}</span>
-                  {!note.trashed ? (
-                    <button
-                      type="button"
-                      className="cn-chip-remove"
-                      onClick={() =>
-                        void onPatch(draft, {
-                          labels: note.labels.filter((l) => l !== label),
-                        })
-                      }
-                      aria-label={`移除标签 ${label}`}
-                    >
-                      <X size={11} />
-                    </button>
-                  ) : null}
-                </Badge>
-              ))}
             </div>
-          ) : null}
 
-          {note.images.length > 0 ? (
-            <div className="cn-note-images">
-              {note.images.map((src, idx) => (
-                <div key={`${src}-${idx}`} className="cn-note-image-wrap">
-                  <img src={resolveImageSrc(src)} alt="" className="cn-note-image" />
-                  {!note.trashed ? (
-                    <button
-                      type="button"
-                      className="cn-image-remove"
-                      onClick={() =>
-                        void onPatch(draft, {
-                          images: note.images.filter((_, i) => i !== idx),
-                        })
-                      }
-                      title="移除图片"
-                    >
-                      <X size={13} />
-                    </button>
-                  ) : null}
-                </div>
-              ))}
+            {embedded || note.labels.length > 0 || note.reminder ? (
+              <div className="cn-chip-row">
+                {embedded && note.path && <time>{formatEditedTime(note.updatedAt)}</time>}
+                {note.reminder ? (
+                  <Badge
+                    variant={isReminderOverdue(note.reminder) ? 'destructive' : 'warning'}
+                    className="cn-chip cn-chip--reminder"
+                    title={note.reminder}
+                  >
+                    <Clock size={12} />
+                    <span>{formatReminderDisplay(note.reminder)}</span>
+                    {!note.trashed ? (
+                      <button
+                        type="button"
+                        className="cn-chip-remove"
+                        onClick={() => void onPatch(draft, { reminder: null })}
+                        aria-label="移除提醒"
+                      >
+                        <X size={11} />
+                      </button>
+                    ) : null}
+                  </Badge>
+                ) : null}
+                {note.labels.map((label) => (
+                  <Badge key={label} variant="secondary" className="cn-chip">
+                    <span>{label}</span>
+                    {!note.trashed ? (
+                      <button
+                        type="button"
+                        className="cn-chip-remove"
+                        onClick={() =>
+                          void onPatch(draft, {
+                            labels: note.labels.filter((l) => l !== label),
+                          })
+                        }
+                        aria-label={`移除标签 ${label}`}
+                      >
+                        <X size={11} />
+                      </button>
+                    ) : null}
+                  </Badge>
+                ))}
+              </div>
+            ) : null}
+
+            {note.images.length > 0 ? (
+              <div className="cn-note-images">
+                {note.images.map((src, idx) => (
+                  <div key={`${src}-${idx}`} className="cn-note-image-wrap">
+                    <Attachment src={src} />
+                    {!note.trashed ? (
+                      <button
+                        type="button"
+                        className="cn-image-remove"
+                        onClick={() =>
+                          void onPatch(draft, {
+                            images: note.images.filter((_, i) => i !== idx),
+                          })
+                        }
+                        title="移除图片"
+                      >
+                        <X size={13} />
+                      </button>
+                    ) : null}
+                  </div>
+                ))}
+              </div>
+            ) : null}
+
+            <div className="cn-modal-body">
+              {note.isChecklist ? (
+                <ChecklistEditor
+                  value={content}
+                  readOnly={note.trashed}
+                  autoFocusNew={focusEditor}
+                  onChange={(next) => {
+                    setContent(next)
+                    scheduleDraftSave()
+                  }}
+                />
+              ) : (
+                <NoteMilkdown
+                  ref={editorRef}
+                  initialValue={content}
+                  notePath={note.path}
+                  autoFocus={(!embedded || focusEditor) && !note.trashed}
+                  readOnly={note.trashed}
+                  onChange={(next) => {
+                    setContent(next)
+                    scheduleDraftSave()
+                  }}
+                />
+              )}
             </div>
-          ) : null}
 
-          <div className="cn-modal-body">
-            {note.isChecklist ? (
-              <ChecklistEditor
-                value={content}
-                readOnly={note.trashed}
-                autoFocusNew={focusEditor}
-                onChange={(next) => {
-                  setContent(next)
-                  scheduleDraftSave()
-                }}
-              />
-            ) : (
-              <NoteMilkdown
-                ref={editorRef}
-                initialValue={content}
-                notePath={note.path}
-                autoFocus={(!embedded || focusEditor) && !note.trashed}
-                readOnly={note.trashed}
-                onChange={(next) => {
-                  setContent(next)
-                  scheduleDraftSave()
-                }}
-              />
-            )}
-          </div>
-
-          <div className="cn-modal-meta">
-            <span title={note.path}>
-              {note.trashed ? '无法在回收站中修改记事' : note.fileName || '新建笔记'}
-            </span>
-            {embedded ? <span>{content.replace(/\s/g, '').length} 字 · Markdown</span> : <span>{formatEditedTime(note.updatedAt)}</span>}
+            <div className="cn-modal-meta">
+              <span title={note.path}>
+                {note.trashed ? '无法在回收站中修改记事' : note.fileName || '新建笔记'}
+              </span>
+              {embedded ? <span>{content.replace(/\s/g, '').length} 字 · Markdown</span> : <span>{formatEditedTime(note.updatedAt)}</span>}
+            </div>
           </div>
         </div>
-
         {!note.trashed && !note.isChecklist && formatBarOpen ? (
           <FormatBar onAction={(action) => editorRef.current?.exec(action)} />
         ) : null}

@@ -1,9 +1,11 @@
+import type { useSidebar } from '../hooks/useSidebar'
 import { Check, Circle, Pin } from 'lucide-react'
 import { stripMarkdownSyntax } from '../lib/notes'
 import type { Note } from '../types/note'
 import { Button } from './ui/button'
 
 interface NoteIndexProps {
+  pane: ReturnType<typeof useSidebar>
   notes: Note[]
   currentPath: string
   focusedId: string | null
@@ -15,10 +17,16 @@ interface NoteIndexProps {
 }
 
 export function NoteIndex({
-  notes, currentPath, focusedId, selectedIds, editing, onFocusNote, onOpen, onToggle,
+  pane, notes, currentPath, focusedId, selectedIds, editing, onFocusNote, onOpen, onToggle,
 }: NoteIndexProps) {
   return (
-    <section className="cn-index" aria-label="笔记目录">
+    <section className="cn-index" id="cn-index" aria-label="笔记目录"
+      onMouseEnter={pane.showPreview} onFocus={pane.showPreview}
+      onBlur={event => {
+        if (!event.currentTarget.contains(event.relatedTarget) && !event.currentTarget.matches(':hover')) {
+          pane.leavePreview(event.relatedTarget)
+        }
+      }}>
       {notes.map((note, index) => {
         const selected = selectedIds.includes(note.id)
         const title = note.title.trim()

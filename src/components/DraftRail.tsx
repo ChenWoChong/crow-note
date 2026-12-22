@@ -15,8 +15,8 @@ export function DraftRail({ cards, onSwitch }: DraftRailProps) {
   const active = ordered.indexOf(cards[0])
 
   useLayoutEffect(() => {
-    const dot = rail.current?.querySelector('button[aria-current="true"]')
-    dot?.scrollIntoView({ block: 'nearest' })
+    const tick = rail.current?.querySelector('button[aria-current="true"]')
+    tick?.scrollIntoView({ block: 'nearest' })
   }, [active])
 
   function select(index: number, keyboard = false) {
@@ -52,7 +52,7 @@ export function DraftRail({ cards, onSwitch }: DraftRailProps) {
   }
 
   return (
-    <nav className="cn-draft-rail" ref={rail} aria-label="切换草稿"
+    <nav className="cn-draft-rail cn-ticks" ref={rail} aria-label="切换草稿"
       onWheel={handleWheel} onKeyDown={handleKey}>
       {ordered.map((card, index) => {
         const summary = card.title.trim() || card.content.trim() || (card.images.length ? '图片' : '空白笔记')

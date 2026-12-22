@@ -1,5 +1,7 @@
+import { useInteractionFeedback } from './hooks/useInteractionFeedback'
+import { PaneEdge } from './components/PaneEdge'
 import { Archive, Bell, Search, Tag, Trash2, X } from 'lucide-react'
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { ConfirmDialog, ShortcutsModal } from './components/ConfirmDialog'
 import { EditLabelsModal } from './components/EditLabelsModal'
 import { NoteIndex } from './components/NoteIndex'
@@ -19,7 +21,9 @@ import { hasPrimaryModifier, isEditableTarget } from './lib/shortcuts'
 import type { Note } from './types/note'
 
 export function App() {
-  const sidebar = useSidebar()
+  const feedback = useInteractionFeedback()
+  const sidebar = useSidebar('sidebar')
+  const indexPane = useSidebar('index', sidebar.occupied)
   const [editLabelsOpen, setEditLabelsOpen] = useState(false)
   const [shortcutsOpen, setShortcutsOpen] = useState(false)
   const [confirmEmptyTrash, setConfirmEmptyTrash] = useState(false)
@@ -286,6 +290,7 @@ export function App() {
   useEffect(() => {
     if (!showComposer || discard || editLabelsOpen || shortcutsOpen || pendingDeleteForever || confirmEmptyTrash) return
     const handleSave = (event: KeyboardEvent) => {
+      if (document.querySelector('dialog[open]')) return
       if (event.isComposing || !hasPrimaryModifier(event) || event.shiftKey || event.altKey) return
       if (event.target instanceof Element && event.target.closest('.cn-popover, [aria-modal="true"], .cn-header-search') && event.code !== 'KeyN') return
       if (event.code === 'KeyS' || event.key === 'Enter' || (!split && event.code === 'KeyN')) {
@@ -615,6 +620,8 @@ export function App() {
       key={vaultPath + ':' + session.id + ':' + (draft.path ?? '')}
       ref={composerRef}
       draft={draft}
+      draftPosition={draftPosition}
+      places={drafts.places}
       drafts={split ? [] : drafts.cards.slice(1)}
       onChange={patch => drafts.patch(draftIndex, patch)}
       onSwitch={index => {
@@ -639,7 +646,11 @@ export function App() {
   )
 
   return (
-    <div className="cn-app" style={sidebar.style} data-sidebar-collapsed={sidebar.collapsed} data-resizing={sidebar.resizing} data-split={split}
+    <div className="cn-app" {...feedback} style={{
+      '--cn-sidebar-open': sidebar.width + 'px',
+      '--cn-index-width': indexPane.width + 'px',
+      '--cn-index-slot': indexPane.occupied + 'px',
+    } as CSSProperties} data-sidebar-collapsed={sidebar.collapsed} data-resizing={sidebar.resizing || indexPane.resizing} data-split={split}
       onPointerDownCapture={event => {
         if (!(event.target as Element).closest('[data-note-id]')) setFocusedNoteId(null)
       }}
@@ -713,6 +724,8 @@ export function App() {
         </div>
 
         <div className="cn-workspace" data-page={fullscreen}
+          data-index-collapsed={indexPane.collapsed} data-index-preview={indexPane.preview}
+          onMouseLeave={event => indexPane.leavePreview(event.relatedTarget)}
           onWheel={event => {
             if (split || hasDraft || fullscreen || busy || event.ctrlKey || (event.target as Element).closest('.cn-popover')) return
             if (event.deltaY > 0) setCompact(true)
@@ -769,6 +782,7 @@ export function App() {
               </div>
             ) : readingNote ? (
               <NoteIndex
+                pane={indexPane}
                 notes={orderedVisibleNotes}
                 currentPath={readingNote.path}
                 focusedId={focusedNoteId}
@@ -795,6 +809,7 @@ export function App() {
               </div>
             )}
           </main>
+          {readingNote && !loading && <PaneEdge pane={indexPane} />}
         </div>
 
         {split && composer}

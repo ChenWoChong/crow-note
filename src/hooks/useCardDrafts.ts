@@ -5,6 +5,47 @@ import type { AppRoute, Note, SaveNotePayload } from '../types/note'
 
 type Draft = SaveNotePayload & { updatedAt?: number, draftPosition?: number }
 
+export interface DraftPlace {
+  scroll: number
+  selection?: { anchor: number, head: number }
+  row?: number
+  completedOpen?: boolean
+}
+
+function draftPlaces(vaultPath: string | null) {
+  const storage = APP_SLUG + ':draft-positions-v1:' + vaultPath
+  const places = new Map<number, DraftPlace>()
+  try {
+    for (const [id, place] of Object.entries<DraftPlace>(JSON.parse(localStorage.getItem(storage) ?? '{}'))) {
+      if (Number.isFinite(place?.scroll)) places.set(Number(id), place)
+    }
+  } catch {
+    // Invalid position metadata must never prevent loading note content.
+  }
+  function persist() {
+    if (!vaultPath) return
+    try {
+      if (places.size) localStorage.setItem(storage, JSON.stringify(Object.fromEntries(places)))
+      else localStorage.removeItem(storage)
+    } catch {
+      // Keep positions in memory if local storage is full.
+    }
+  }
+  return {
+    read: (id: number) => places.get(id),
+    save(id: number, place: DraftPlace) {
+      places.set(id, place)
+      persist()
+    },
+    prune(cards: Draft[]) {
+      const live = new Set(cards.map(card => card.draftPosition))
+      const size = places.size
+      for (const id of places.keys()) if (!live.has(id)) places.delete(id)
+      if (places.size !== size) persist()
+    },
+  }
+}
+
 export function blankCard(route: AppRoute): Draft {
   return {
     title: '', content: '', color: 'default', pinned: false, archived: false,
@@ -29,21 +70,30 @@ function readCards(key: string | null) {
 }
 
 // Keep consecutive editor events and storage in sync, even before React renders.
-function cardStore(key: string | null) {
+function cardStore(vaultPath: string | null) {
+  const key = vaultPath && `${APP_SLUG}:drafts-v1:${vaultPath}`
   let state = readCards(key)
+  const places = draftPlaces(vaultPath)
   let lastPosition = Math.max(0, ...state.cards.map(card => card.draftPosition ?? 0))
   const subscribers = new Set<() => void>()
   return {
     snapshot: () => state,
+    places: {
+      read: places.read,
+      save(id: number, place: DraftPlace) {
+        if (state.cards.some(card => card.draftPosition === id)) places.save(id, place)
+      },
+    },
     subscribe(listener: () => void) {
       subscribers.add(listener)
       return () => subscribers.delete(listener)
     },
     update(change: (cards: Draft[]) => Draft[]) {
       if (!key) return
-      // A switch changes the restore stack, but leaves each dot in its original place.
+      // A switch changes the restore stack, but leaves each tick in its original place.
       const cards = change(state.cards).map(card => card.draftPosition == null
         ? { ...card, draftPosition: ++lastPosition } : card)
+      if (cards.length < state.cards.length) places.prune(cards)
       let error = ''
       try {
         if (state.unreadable) {
@@ -64,8 +114,7 @@ function cardStore(key: string | null) {
 
 // A blank active slot can sit above a non-empty stack after Cmd+N.
 export function useCardDrafts(vaultPath: string | null, route: AppRoute) {
-  const key = vaultPath && `${APP_SLUG}:drafts-v1:${vaultPath}`
-  const store = useMemo(() => cardStore(key), [key])
+  const store = useMemo(() => cardStore(vaultPath), [vaultPath])
   const { cards, error } = useSyncExternalStore(store.subscribe, store.snapshot)
   const { update } = store
   const current = cards[0] ?? blankCard(route)
@@ -104,5 +153,5 @@ export function useCardDrafts(vaultPath: string | null, route: AppRoute) {
     })))
   }
 
-  return { cards, current, editing, patch, activate, edit, finish, changeLabel, warning: error }
+  return { cards, current, places: store.places, editing, patch, activate, edit, finish, changeLabel, warning: error }
 }
