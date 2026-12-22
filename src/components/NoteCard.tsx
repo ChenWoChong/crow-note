@@ -1,16 +1,11 @@
 import { Attachment } from './ImagePreview'
 import {
-  Archive,
-  ArchiveRestore,
-  Bell,
   Check,
   ChevronDown,
   ChevronRight,
   Clock,
   ExternalLink,
-  Image as ImageIcon,
   MoreHorizontal,
-  Palette,
   Pencil,
   Pin,
   RotateCcw,
@@ -28,12 +23,7 @@ import {
   stripMarkdownSyntax,
 } from '../lib/notes'
 import type { Note, SaveNotePayload } from '../types/note'
-import {
-  ColorPalettePopover,
-  LabelPickerPopover,
-  NoteMoreMenu,
-  ReminderPopover,
-} from './NotePopovers'
+import { NoteMoreMenu, type NotePanel } from './NotePopovers'
 import { NoteMilkdown } from './NoteMilkdown'
 import { Badge } from './ui/badge'
 import { Button } from './ui/button'
@@ -127,7 +117,7 @@ export const NoteCard = memo(function NoteCard({
   onCreateLabel,
   onAttachImage,
 }: NoteCardProps) {
-  const [popover, setPopover] = useState<'color' | 'reminder' | 'more' | 'labels' | null>(null)
+  const [popover, setPopover] = useState<NotePanel | null>(null)
   const [completedExpanded, setCompletedExpanded] = useState(true)
 
   const cardRef = useRef<HTMLElement>(null)
@@ -135,9 +125,10 @@ export const NoteCard = memo(function NoteCard({
   const fileInputRef = useRef<HTMLInputElement>(null)
   const previousExpanded = useRef(expanded)
 
-  const togglePopover = (trigger: HTMLElement, kind: 'color' | 'more' | 'reminder') => {
+  const togglePopover = (trigger: HTMLElement, panel: NotePanel) => {
+    const open = popover && menuTrigger.current === trigger
     menuTrigger.current = trigger
-    setPopover(current => current === kind || (kind === 'more' && current === 'labels') ? null : kind)
+    setPopover(open ? null : panel)
   }
 
   useEffect(() => {
@@ -324,57 +315,28 @@ export const NoteCard = memo(function NoteCard({
                 size="icon-sm"
                 title="更多"
                 aria-label="更多"
-                aria-expanded={popover === 'more' || popover === 'labels'}
+                aria-haspopup="menu"
+                aria-expanded={Boolean(popover)}
                 onClick={(event) => togglePopover(event.currentTarget, 'more')}
               >
                 <MoreHorizontal size={15} />
               </Button>
-              {popover === 'more' ? (
-                <NoteMoreMenu
-                  isChecklist={note.isChecklist}
-                  onDelete={() => {
-                    void onMoveToTrash(note)
-                    setPopover(null)
-                  }}
-                  onOpenLabels={() => setPopover('labels')}
-                  onDuplicate={() => {
-                    void onDuplicate(note)
-                    setPopover(null)
-                  }}
-                  onCopyText={() => {
-                    onCopyText(note)
-                    setPopover(null)
-                  }}
-                  onToggleChecklist={() => {
-                    void onPatch(note, {
-                      isChecklist: !note.isChecklist,
-                      content: note.isChecklist
-                        ? checklistToMarkdown(note.content)
-                        : markdownToChecklist(note.content),
-                    })
-                    setPopover(null)
-                  }}
+              {popover && (
+                <NoteMoreMenu panel={popover} onPanel={setPopover}
+                  note={note} allLabels={allLabels} onPatch={onPatch} onCreateLabel={onCreateLabel}
+                  onDelete={() => void onMoveToTrash(note)}
+                  onDuplicate={() => void onDuplicate(note)}
+                  onCopyText={() => onCopyText(note)}
+                  onAddImage={() => fileInputRef.current?.click()}
+                  onToggleArchive={() => void onToggleArchive(note)}
+                  onToggleChecklist={() => void onPatch(note, {
+                    isChecklist: !note.isChecklist,
+                    content: note.isChecklist
+                      ? checklistToMarkdown(note.content)
+                      : markdownToChecklist(note.content),
+                  })}
                 />
-              ) : null}
-              {popover === 'labels' ? (
-                <LabelPickerPopover
-                  allLabels={allLabels}
-                  selectedLabels={note.labels}
-                  onBack={() => setPopover('more')}
-                  onToggleLabel={(label) => {
-                    const nextLabels = note.labels.includes(label)
-                      ? note.labels.filter((l) => l !== label)
-                      : [...note.labels, label]
-                    void onPatch(note, { labels: nextLabels })
-                  }}
-                  onCreateAndAddLabel={async (label) => {
-                    await onCreateLabel(label)
-                    void onPatch(note, {
-                      labels: note.labels.includes(label) ? note.labels : [...note.labels, label],
-                    })
-                  }}
-                />
-              ) : null}
+              )}
             </div>
           ) : null}
         </div>
@@ -564,66 +526,6 @@ export const NoteCard = memo(function NoteCard({
               onClick={() => void onRestore(note)}
             >
               <RotateCcw size={15} />
-            </Button>
-          </div>
-        ) : canModify ? (
-          <div className="cn-card-toolbar-actions">
-            <div className="cn-popover-anchor">
-              <Button
-                variant="ghost"
-                size="icon"
-                title="提醒我"
-                aria-expanded={popover === 'reminder'}
-                onClick={(event) => togglePopover(event.currentTarget, 'reminder')}
-              >
-                <Bell size={15} />
-              </Button>
-              {popover === 'reminder' ? (
-                <ReminderPopover
-                  reminder={note.reminder}
-                  onChange={(next) => void onPatch(note, { reminder: next })}
-                  onClose={() => setPopover(null)}
-                />
-              ) : null}
-            </div>
-
-            <div className="cn-popover-anchor">
-              <Button
-                variant="ghost"
-                size="icon"
-                title="背景选项"
-                aria-expanded={popover === 'color'}
-                onClick={(event) => togglePopover(event.currentTarget, 'color')}
-              >
-                <Palette size={15} />
-              </Button>
-              {popover === 'color' ? (
-                <ColorPalettePopover
-                  currentColor={note.color}
-                  onSelect={(nextColor) => {
-                    void onPatch(note, { color: nextColor })
-                    setPopover(null)
-                  }}
-                />
-              ) : null}
-            </div>
-
-            <Button
-              variant="ghost"
-              size="icon"
-              title="添加图片"
-              onClick={() => fileInputRef.current?.click()}
-            >
-              <ImageIcon size={15} />
-            </Button>
-
-            <Button
-              variant="ghost"
-              size="icon"
-              title={note.archived ? '取消归档' : '归档'}
-              onClick={() => void onToggleArchive(note)}
-            >
-              {note.archived ? <ArchiveRestore size={15} /> : <Archive size={15} />}
             </Button>
           </div>
         ) : null}

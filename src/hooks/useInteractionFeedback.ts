@@ -24,6 +24,7 @@ export function useInteractionFeedback() {
     onScrollCapture(event: UIEvent) {
       const el = event.target
       if (el instanceof HTMLElement && el.matches('.cn-modal-scroll, .cn-composer-body, .cn-main, .cn-index, .cn-sidebar')) {
+        if (el.matches('.cn-modal-scroll, .cn-composer-body')) el.toggleAttribute('data-scrolled', el.scrollTop > 0)
         mark(el, 'data-scrolling', 800)
       }
     },

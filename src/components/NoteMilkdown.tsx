@@ -2,8 +2,8 @@ import { PreviewImage } from './previewImageContext'
 import type { DraftPlace } from '../hooks/useCardDrafts'
 import { imageBlockSchema } from '@milkdown/kit/component/image-block'
 import { Crepe } from '@milkdown/crepe'
+import { setCodeMirrorTheme } from '@milkdown/crepe/feature/code-mirror'
 import '@milkdown/crepe/theme/common/style.css'
-import '@milkdown/crepe/theme/frame.css'
 import {
   EditorStatus,
   editorViewCtx,
@@ -12,6 +12,8 @@ import {
 } from '@milkdown/kit/core'
 import { redoCommand, undoCommand } from '@milkdown/kit/plugin/history'
 import {
+  createCodeBlockCommand,
+  insertHrCommand,
   liftListItemCommand,
   sinkListItemCommand,
   toggleEmphasisCommand,
@@ -23,14 +25,16 @@ import {
   wrapInHeadingCommand,
   wrapInOrderedListCommand,
 } from '@milkdown/kit/preset/commonmark'
-import { toggleStrikethroughCommand } from '@milkdown/kit/preset/gfm'
+import { insertTableCommand, toggleStrikethroughCommand } from '@milkdown/kit/preset/gfm'
 import { toggleMark } from '@milkdown/kit/prose/commands'
+import { redoDepth, undoDepth } from '@milkdown/kit/prose/history'
 import { emptyGap, nativeCaret, noteDocument } from '../lib/nativeCaret'
-import { Plugin, Selection, TextSelection } from '@milkdown/kit/prose/state'
+import { Plugin, Selection, TextSelection, type EditorState } from '@milkdown/kit/prose/state'
 import { resolveMarkdownImage } from '../lib/notes'
 import { $prose, $command, $markSchema, $remark, callCommand } from '@milkdown/kit/utils'
 import {
   forwardRef,
+  useCallback,
   useContext,
   useEffect,
   useImperativeHandle,
@@ -40,20 +44,45 @@ import {
 import { hasPrimaryModifier } from '../lib/shortcuts'
 
 export type NoteFormatAction =
-  | 'h1'
-  | 'h2'
+  | `h${1 | 2 | 3 | 4 | 5 | 6}`
   | 'paragraph'
   | 'bold'
   | 'italic'
   | 'underline'
   | 'strike'
   | 'code'
+  | 'codeBlock'
+  | 'table'
+  | 'divider'
   | 'bullet'
   | 'ordered'
   | 'quote'
   | 'indent'
   | 'outdent'
   | 'clearFormat'
+
+export interface EditorFormat {
+  block: string
+  marks: string[]
+  canUndo: boolean
+  canRedo: boolean
+}
+
+function readFormat(state: EditorState): EditorFormat {
+  // A whole-document selection starts outside the first paragraph.
+  const start = state.selection.$from
+  const $from = start.depth ? start : Selection.findFrom(start, 1, true)?.$from ?? start
+  const active = state.selection.empty ? state.storedMarks ?? $from.marks() : $from.nodeAfter?.marks ?? $from.marks()
+  const marks = active.map(mark => mark.type.name)
+  for (let depth = 1; depth <= $from.depth; depth++) marks.push($from.node(depth).type.name)
+  return {
+    block: $from.parent.attrs.level ? '标题 ' + $from.parent.attrs.level
+      : $from.parent.type.name === 'code_block' ? '代码块' : '正文',
+    marks,
+    canUndo: undoDepth(state) > 0,
+    canRedo: redoDepth(state) > 0,
+  }
+}
 
 export interface NoteEditorHandle {
   selection: () => DraftPlace['selection']
@@ -72,6 +101,7 @@ interface NoteMilkdownProps {
   autoFocus?: boolean
   readOnly?: boolean
   onChange: (markdown: string) => void
+  onFormatChange?: (format: EditorFormat) => void
 }
 
 const underlineSchema = $markSchema('underline', () => ({
@@ -152,6 +182,7 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
       autoFocus = false,
       readOnly = false,
       onChange,
+      onFormatChange,
     },
     ref,
   ) {
@@ -159,6 +190,7 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
     const containerRef = useRef<HTMLDivElement>(null)
     const crepeRef = useRef<Crepe | null>(null)
     const onChangeRef = useRef(onChange)
+    const formatRef = useRef(onFormatChange)
     const initialPlace = useRef(resume)
     const initialValueRef = useRef(initialValue)
     const notePathRef = useRef(notePath)
@@ -170,18 +202,21 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
 
     useEffect(() => {
       onChangeRef.current = onChange
-    }, [onChange])
+      formatRef.current = onFormatChange
+    }, [onChange, onFormatChange])
 
-    const runAction = (action: NoteFormatAction) => {
+    const runAction = useCallback((action: NoteFormatAction) => {
       const crepe = crepeRef.current
-      if (!crepe) return
+      if (!crepe || readOnly || crepe.editor.status !== EditorStatus.Created) return
       try {
         switch (action) {
           case 'h1':
-            crepe.editor.action(callCommand(wrapInHeadingCommand.key, 1))
-            break
           case 'h2':
-            crepe.editor.action(callCommand(wrapInHeadingCommand.key, 2))
+          case 'h3':
+          case 'h4':
+          case 'h5':
+          case 'h6':
+            crepe.editor.action(callCommand(wrapInHeadingCommand.key, Number(action[1])))
             break
           case 'paragraph':
             crepe.editor.action(callCommand(turnIntoTextCommand.key))
@@ -200,6 +235,15 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
             break
           case 'code':
             crepe.editor.action(callCommand(toggleInlineCodeCommand.key))
+            break
+          case 'codeBlock':
+            crepe.editor.action(callCommand(createCodeBlockCommand.key))
+            break
+          case 'table':
+            crepe.editor.action(callCommand(insertTableCommand.key, { row: 3, col: 3 }))
+            break
+          case 'divider':
+            crepe.editor.action(callCommand(insertHrCommand.key))
             break
           case 'bullet':
             crepe.editor.action(callCommand(wrapInBulletListCommand.key))
@@ -244,13 +288,14 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
       } catch (err) {
         console.error(err)
       }
-    }
+    }, [readOnly])
 
     useEffect(() => {
       const root = containerRef.current
       if (!root) return
 
       let disposed = false
+      let themeObserver: MutationObserver | undefined
       const crepe = new Crepe({
         root,
         defaultValue: initialValueRef.current,
@@ -261,6 +306,10 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
           [Crepe.Feature.Latex]: false,
         },
         featureConfigs: {
+          [Crepe.Feature.CodeMirror]: {
+            searchPlaceholder: '搜索语言',
+            noResultText: '没有匹配的语言',
+          },
           [Crepe.Feature.Toolbar]: {
             boldLabel: '粗体', italicLabel: '斜体', strikethroughLabel: '删除线',
             codeLabel: '行内代码', linkLabel: '链接',
@@ -350,14 +399,20 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
 
       // The bundled Markdown listener waits 200 ms and drops pending changes on destroy.
       // Keep the draft current even when the next index entry is clicked immediately.
+      const syncFormat = (state: EditorState) => formatRef.current?.(readFormat(state))
       crepe.editor.use($prose((ctx) => new Plugin({
-        view: () => ({
-          update(view, previous) {
-            if (disposed || readOnly || view.state.doc === previous.doc) return
-            const doc = noteDocument(view.state)
-            if (!doc.eq(noteDocument(previous))) onChangeRef.current(ctx.get(serializerCtx)(doc))
-          },
-        }),
+        view: view => {
+          if (!readOnly) syncFormat(view.state)
+          return {
+            update(view, previous) {
+              if (disposed || readOnly || view.state === previous) return
+              syncFormat(view.state)
+              if (view.state.doc === previous.doc) return
+              const doc = noteDocument(view.state)
+              if (!doc.eq(noteDocument(previous))) onChangeRef.current(ctx.get(serializerCtx)(doc))
+            },
+          }
+        },
       })))
 
       crepeRef.current = crepe
@@ -367,8 +422,19 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
           void crepe.destroy()
           return
         }
+        // Crepe ships the dark syntax theme even on light paper. Reconfigure
+        // live blocks in place so changing appearance preserves undo and focus.
+        const darkTheme = crepe.editor.action(ctx =>
+          ctx.get<Parameters<typeof setCodeMirrorTheme>[0], string>('CodeMirrorThemeCtx'))
+        const syncTheme = () => {
+          const dark = document.documentElement.dataset.theme === 'dark'
+          crepe.editor.action(setCodeMirrorTheme(dark ? darkTheme : []))
+        }
+        syncTheme()
+        themeObserver = new MutationObserver(syncTheme)
+        themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
         const place = initialPlace.current
-        const focus = autoFocus && !readOnly && !(document.activeElement instanceof HTMLInputElement)
+        const focus = autoFocus && !readOnly && !document.activeElement?.matches('input, textarea')
         if (!focus && !place) return
         crepe.editor.action(ctx => {
           const view = ctx.get(editorViewCtx)
@@ -392,10 +458,11 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
 
       return () => {
         disposed = true
+        themeObserver?.disconnect()
         crepeRef.current = null
         void crepe.destroy()
       }
-    }, [autoFocus, placeholder, readOnly])
+    }, [autoFocus, placeholder, readOnly, runAction])
 
     useImperativeHandle(ref, () => ({
       selection() {
@@ -412,9 +479,11 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
       insertLink(text, href) {
         crepeRef.current?.editor.action((ctx) => {
           const view = ctx.get(editorViewCtx)
-          const { schema, tr } = view.state
+          const { schema, tr, selection } = view.state
           const link = schema.marks.link.create({ href })
-          view.dispatch(tr.replaceSelectionWith(schema.text(text, [link]), false).scrollIntoView())
+          if (!text && !selection.empty) tr.addMark(selection.from, selection.to, link)
+          else tr.replaceSelectionWith(schema.text(text || href, [link]), false)
+          view.dispatch(tr.scrollIntoView())
         })
       },
       undo() {

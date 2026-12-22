@@ -629,6 +629,7 @@ export function App() {
         startSession()
       }}
       onDiscard={() => setDiscard(true)}
+      onOpenShortcuts={() => setShortcutsOpen(true)}
       onSave={saveCard}
       saving={saving}
       compact={compact && !hasDraft && !uploading}
@@ -824,6 +825,7 @@ export function App() {
               setReadingPath(prev => newDocument?.id === saved.id ? saved.path : prev)
             }}
             note={editorNote}
+            onOpenShortcuts={() => setShortcutsOpen(true)}
             allLabels={labels}
             onClose={() => setNewDocument(null)}
             onPatch={patchNote}

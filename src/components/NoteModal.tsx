@@ -1,21 +1,15 @@
 import { Attachment } from './ImagePreview'
 import { DocumentRail } from './DocumentRail'
 import {
-  Archive,
-  ArchiveRestore,
-  Baseline,
-  Bell,
   Clock,
   Maximize2,
   Minimize2,
-  Image as ImageIcon,
-  MoreVertical,
-  Palette,
+  Copy,
+  Ellipsis,
+  Tag,
   Pin,
-  Redo2,
   RotateCcw,
   Trash2,
-  Undo2,
   X,
 } from 'lucide-react'
 import {
@@ -31,7 +25,6 @@ import {
   checklistToMarkdown,
   formatEditedTime,
   formatReminderDisplay,
-  getNoteSurface,
   hasCardContent,
   isReminderOverdue,
   markdownToChecklist,
@@ -39,14 +32,9 @@ import {
 import { focusToolbarFirstButton, hasPrimaryModifier } from '../lib/shortcuts'
 import type { Note, SaveNotePayload } from '../types/note'
 import { ChecklistEditor } from './ChecklistEditor'
-import { FormatBar } from './FormatBar'
-import { NoteMilkdown, type NoteEditorHandle } from './NoteMilkdown'
-import {
-  ColorPalettePopover,
-  LabelPickerPopover,
-  NoteMoreMenu,
-  ReminderPopover,
-} from './NotePopovers'
+import { DocumentInfo, DocumentStatus, DocumentTitle, DocumentToolbar } from './DocumentToolbar'
+import { NoteMilkdown, type NoteEditorHandle, type EditorFormat } from './NoteMilkdown'
+import { NoteMoreMenu, type NotePanel } from './NotePopovers'
 import { Badge } from './ui/badge'
 import { Button } from './ui/button'
 
@@ -60,6 +48,7 @@ interface NoteModalProps {
   note: Note
   allLabels: string[]
   onClose: () => void
+  onOpenShortcuts: () => void
   onCreate?: (payload: SaveNotePayload) => Promise<Note | null>
   onCreated?: (saved: Note) => void
   onPatch: (note: Note, patch: Partial<SaveNotePayload>) => Promise<unknown>
@@ -78,6 +67,7 @@ export function NoteModal({
   note: source,
   allLabels,
   onClose,
+  onOpenShortcuts,
   onCreate,
   onCreated,
   onPatch: patchNote,
@@ -98,9 +88,10 @@ export function NoteModal({
   const [title, setTitle] = useState(note.title)
   const [content, setContent] = useState(note.content)
   const draft = { ...note, title, content }
-  const [formatBarOpen, setFormatBarOpen] = useState(false)
-  const [popover, setPopover] = useState<'color' | 'reminder' | 'more' | 'labels' | null>(null)
+  const [format, setFormat] = useState<EditorFormat>()
+  const [popover, setPopover] = useState<NotePanel | null>(null)
 
+  const more = useRef<HTMLButtonElement>(null)
   const scroll = useRef<HTMLDivElement>(null)
   const modalRef = useRef<HTMLDivElement>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
@@ -238,7 +229,7 @@ export function NoteModal({
   useEffect(() => {
     if (!popover) return
     const closeOutside = (event: PointerEvent) => {
-      if (!(event.target instanceof Element) || !event.target.closest('.cn-note-toolbar--modal .cn-popover-anchor')) {
+      if (!(event.target instanceof Element) || !event.target.closest('.cn-document-actions:has(.cn-popover)')) {
         setPopover(null)
       }
     }
@@ -255,6 +246,7 @@ export function NoteModal({
         event.preventDefault()
         if (popover) {
           setPopover(null)
+          more.current?.focus({ preventScroll: true })
         } else {
           void handleCloseRef.current()
         }
@@ -282,7 +274,7 @@ export function NoteModal({
   }
 
   const handleModalKeyDownCapture = (event: ReactKeyboardEvent<HTMLDivElement>) => {
-    if (event.nativeEvent.isComposing) return
+    if (event.nativeEvent.isComposing || (event.target as Element).closest('.cn-format-popover')) return
     if (event.key === 'Escape' && !popover) {
       if (event.target instanceof Element && event.target.closest('.cn-outline')) return
       event.preventDefault()
@@ -372,6 +364,14 @@ export function NoteModal({
     })()
   }
 
+  const changed = title !== note.title || content !== note.content
+  const saved = Boolean(note.path) && !changed && !note.trashed
+  const status = note.trashed ? '回收站 · 只读' : changed ? '待保存' : !note.path ? null : (
+    <time title={formatEditedTime(note.updatedAt)}>
+      已保存 {new Date(note.updatedAt).toLocaleTimeString('zh-CN', { hour12: false })}
+    </time>
+  )
+
   return (
     <div
       className={embedded && !expanded ? 'cn-reader' : 'cn-modal-backdrop'}
@@ -380,8 +380,7 @@ export function NoteModal({
     >
       <div
         ref={modalRef}
-        className={embedded && !expanded ? 'cn-modal cn-page' : 'cn-modal'}
-        style={{ backgroundColor: getNoteSurface(note.color) }}
+        className={embedded && !expanded ? 'cn-modal cn-editor-page cn-page' : 'cn-modal cn-editor-page'}
         onClick={(event) => {
           event.stopPropagation()
           if (popover) setPopover(null)
@@ -403,43 +402,91 @@ export function NoteModal({
           onChange={(event) => void handleImagePick(event)}
         />
 
+        <div className="cn-note-toolbar cn-note-toolbar--modal cn-document-header">
+          <DocumentInfo name={title.trim() || note.fileName || '新建笔记'} color={note.color}
+            path={note.path} status={status} saved={saved} />
+          <div className="cn-note-toolbar-actions cn-document-actions" onClick={event => event.stopPropagation()}>
+            {note.trashed ? (
+              <>
+                <Button variant="ghost" size="icon" title="彻底删除" aria-label="彻底删除"
+                  onClick={() => onRequestDeleteForever(note)}>
+                  <Trash2 />
+                </Button>
+                <Button variant="ghost" size="icon" title="还原" aria-label="还原"
+                  onClick={() => {
+                    void onRestore(note)
+                    onClose()
+                  }}>
+                  <RotateCcw />
+                </Button>
+              </>
+            ) : (
+              <>
+                <Button variant="ghost" size="icon" className={note.pinned ? 'is-pinned' : ''}
+                  onClick={() => void onPatch(draft, { pinned: !note.pinned, archived: false })}
+                  title={note.pinned ? '取消置顶' : '置顶记事'} aria-label={note.pinned ? '取消置顶' : '置顶记事'}>
+                  <Pin />
+                </Button>
+                <Button variant="ghost" size="icon" title="复制 Markdown 文本" aria-label="复制 Markdown 文本"
+                  className="cn-document-copy" onClick={() => onCopyText(draft)}>
+                  <Copy />
+                </Button>
+                <Button variant="ghost" size="icon" title="添加标签" aria-label="添加标签"
+                  aria-expanded={popover === 'labels'} onClick={() => setPopover(popover === 'labels' ? null : 'labels')}>
+                  <Tag />
+                </Button>
+                <div className="cn-popover-anchor">
+                  <Button variant="ghost" size="icon" title="更多" aria-label="更多" ref={more}
+                    aria-expanded={Boolean(popover)} aria-haspopup="menu"
+                    onClick={() => setPopover(popover ? null : 'more')}>
+                    <Ellipsis />
+                  </Button>
+                  {popover && (
+                    <NoteMoreMenu panel={popover} onPanel={setPopover}
+                      note={draft} allLabels={allLabels} onCreateLabel={onCreateLabel} onPatch={onPatch}
+                      onAddImage={() => fileInputRef.current?.click()}
+                      onToggleArchive={() => moveDocument(onToggleArchive)}
+                      onDelete={() => moveDocument(onMoveToTrash)}
+                      onDuplicate={() => void onDuplicate(draft)}
+                      onCopyText={() => onCopyText(draft)}
+                      onToggleChecklist={toggleChecklistMode}
+                    />
+                  )}
+                </div>
+              </>
+            )}
+            {embedded ? (
+              <Button variant="ghost" size="icon" onClick={() => setExpanded(!expanded)}
+                data-initial-focus
+                aria-label={expanded ? '返回列表' : '单独阅读'} title={expanded ? '返回列表' : '单独阅读'}>
+                {expanded ? <Minimize2 /> : <Maximize2 />}
+              </Button>
+            ) : (
+              <Button size="sm" onClick={() => void handleClose()} title="完成修改 (⌘Enter)">
+                关闭
+              </Button>
+            )}
+          </div>
+        </div>
+        {!note.trashed && (
+          <DocumentToolbar editor={editorRef} format={format} checklist={note.isChecklist}
+            onChecklist={toggleChecklistMode} onImage={() => fileInputRef.current?.click()} />
+        )}
         <div className="cn-document">
           {!note.isChecklist && <DocumentRail scroll={scroll} />}
           <div ref={scroll} className="cn-modal-scroll">
-            <div className="cn-modal-title-row">
-              <input
-                type="text"
-                className="cn-note-title-input cn-note-title-input--modal"
-                placeholder={note.trashed ? '' : '标题'}
-                value={title}
-                readOnly={note.trashed}
-                onKeyDown={(event) => {
-                  if (note.trashed || event.key !== 'Enter' || event.nativeEvent.isComposing) return
-                  event.preventDefault()
-                  if (note.isChecklist) modalRef.current?.querySelector<HTMLInputElement>('.cn-checklist-input')?.focus()
-                  else editorRef.current?.focus()
-                }}
-                onChange={(event) => {
-                  setTitle(event.target.value)
-                  scheduleDraftSave()
-                }}
-              />
-              {!note.trashed ? (
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className={note.pinned ? 'is-pinned' : ''}
-                  onClick={() => void onPatch(draft, { pinned: !note.pinned, archived: false })}
-                  title={note.pinned ? '取消置顶' : '置顶记事'}
-                >
-                  <Pin size={19} />
-                </Button>
-              ) : null}
-            </div>
+            <DocumentTitle title={title} readOnly={note.trashed}
+              onEnter={() => {
+                if (note.isChecklist) modalRef.current?.querySelector<HTMLInputElement>('.cn-checklist-input')?.focus()
+                else editorRef.current?.focus()
+              }}
+              onChange={next => {
+                setTitle(next)
+                scheduleDraftSave()
+              }} />
 
-            {embedded || note.labels.length > 0 || note.reminder ? (
+            {note.labels.length > 0 || note.reminder ? (
               <div className="cn-chip-row">
-                {embedded && note.path && <time>{formatEditedTime(note.updatedAt)}</time>}
                 {note.reminder ? (
                   <Badge
                     variant={isReminderOverdue(note.reminder) ? 'destructive' : 'warning'}
@@ -506,7 +553,9 @@ export function NoteModal({
               </div>
             ) : null}
 
-            <div className="cn-modal-body">
+            <div className="cn-modal-body" onClick={event => {
+              if (!note.trashed && event.target === event.currentTarget) editorRef.current?.focus()
+            }}>
               {note.isChecklist ? (
                 <ChecklistEditor
                   value={content}
@@ -520,6 +569,7 @@ export function NoteModal({
               ) : (
                 <NoteMilkdown
                   ref={editorRef}
+                  onFormatChange={setFormat}
                   initialValue={content}
                   notePath={note.path}
                   autoFocus={(!embedded || focusEditor) && !note.trashed}
@@ -531,195 +581,8 @@ export function NoteModal({
                 />
               )}
             </div>
-
-            <div className="cn-modal-meta">
-              <span title={note.path}>
-                {note.trashed ? '无法在回收站中修改记事' : note.fileName || '新建笔记'}
-              </span>
-              {embedded ? <span>{content.replace(/\s/g, '').length} 字 · Markdown</span> : <span>{formatEditedTime(note.updatedAt)}</span>}
-            </div>
           </div>
-        </div>
-        {!note.trashed && !note.isChecklist && formatBarOpen ? (
-          <FormatBar onAction={(action) => editorRef.current?.exec(action)} />
-        ) : null}
-
-        <div className="cn-note-toolbar cn-note-toolbar--modal">
-          {note.trashed ? (
-            <div className="cn-note-toolbar-actions">
-              <Button
-                variant="ghost"
-                size="icon"
-                title="彻底删除"
-                onClick={() => onRequestDeleteForever(note)}
-              >
-                <Trash2 size={16} />
-              </Button>
-              <Button
-                variant="ghost"
-                size="icon"
-                title="还原"
-                onClick={() => {
-                  void onRestore(note)
-                  onClose()
-                }}
-              >
-                <RotateCcw size={16} />
-              </Button>
-            </div>
-          ) : (
-            <div className="cn-note-toolbar-actions" onClick={(e) => e.stopPropagation()}>
-              {!note.isChecklist ? (
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className={formatBarOpen ? 'is-active' : ''}
-                  title="格式设置选项"
-                  onClick={() => setFormatBarOpen((prev) => !prev)}
-                >
-                  <Baseline size={16} />
-                </Button>
-              ) : null}
-
-              <div className="cn-popover-anchor">
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  title="背景选项"
-                  onClick={() => setPopover((p) => (p === 'color' ? null : 'color'))}
-                >
-                  <Palette size={16} />
-                </Button>
-                {popover === 'color' ? (
-                  <ColorPalettePopover
-                    currentColor={note.color}
-                    onSelect={(nextColor) => {
-                      void onPatch(draft, { color: nextColor })
-                      setPopover(null)
-                    }}
-                  />
-                ) : null}
-              </div>
-
-              <div className="cn-popover-anchor">
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  title="提醒我"
-                  onClick={() => setPopover((p) => (p === 'reminder' ? null : 'reminder'))}
-                >
-                  <Bell size={16} />
-                </Button>
-                {popover === 'reminder' ? (
-                  <ReminderPopover
-                    reminder={note.reminder}
-                    onChange={(next) => void onPatch(draft, { reminder: next })}
-                    onClose={() => setPopover(null)}
-                  />
-                ) : null}
-              </div>
-
-              <Button
-                variant="ghost"
-                size="icon"
-                title="添加图片"
-                onClick={() => fileInputRef.current?.click()}
-              >
-                <ImageIcon size={16} />
-              </Button>
-
-              <Button
-                variant="ghost"
-                size="icon"
-                title={note.archived ? '取消归档' : '归档'}
-                disabled={!note.path}
-                onClick={() => moveDocument(onToggleArchive)}
-              >
-                {note.archived ? <ArchiveRestore size={16} /> : <Archive size={16} />}
-              </Button>
-
-              <div className="cn-popover-anchor">
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  title="更多"
-                  onClick={() => setPopover((p) => (p === 'more' ? null : 'more'))}
-                >
-                  <MoreVertical size={16} />
-                </Button>
-                {popover === 'more' ? (
-                  <NoteMoreMenu
-                    isChecklist={note.isChecklist}
-                    canDelete={Boolean(note.path)}
-                    canDuplicate={Boolean(note.path)}
-                    onDelete={() => moveDocument(onMoveToTrash)}
-                    onOpenLabels={() => setPopover('labels')}
-                    onDuplicate={() => {
-                      void onDuplicate(draft)
-                      setPopover(null)
-                    }}
-                    onCopyText={() => {
-                      onCopyText(draft)
-                      setPopover(null)
-                    }}
-                    onToggleChecklist={toggleChecklistMode}
-                  />
-                ) : null}
-                {popover === 'labels' ? (
-                  <LabelPickerPopover
-                    allLabels={allLabels}
-                    selectedLabels={note.labels}
-                    onBack={() => setPopover('more')}
-                    onToggleLabel={(label) => {
-                      const nextLabels = note.labels.includes(label)
-                        ? note.labels.filter((l) => l !== label)
-                        : [...note.labels, label]
-                      void onPatch(draft, { labels: nextLabels })
-                    }}
-                    onCreateAndAddLabel={async (label) => {
-                      await onCreateLabel(label)
-                      void onPatch(draft, {
-                        labels: note.labels.includes(label) ? note.labels : [...note.labels, label],
-                      })
-                    }}
-                  />
-                ) : null}
-              </div>
-
-              {!note.isChecklist ? (
-                <>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    title="撤销"
-                    onClick={() => editorRef.current?.undo()}
-                  >
-                    <Undo2 size={16} />
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    title="重做"
-                    onClick={() => editorRef.current?.redo()}
-                  >
-                    <Redo2 size={16} />
-                  </Button>
-                </>
-              ) : null}
-            </div>
-          )}
-
-          {embedded ? (
-            <Button variant="ghost" size="icon" onClick={() => setExpanded(!expanded)}
-              data-initial-focus
-              title={expanded ? '返回列表' : '单独阅读'}>
-              {expanded ? <Minimize2 /> : <Maximize2 />}
-            </Button>
-          ) : (
-            <Button size="sm" onClick={() => void handleClose()} title="完成修改 (⌘Enter)">
-              关闭
-            </Button>
-          )}
+          <DocumentStatus content={content} fileName={note.fileName} onOpenShortcuts={onOpenShortcuts} />
         </div>
       </div>
     </div>
