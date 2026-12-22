@@ -25,6 +25,7 @@ import {
 } from '@milkdown/kit/preset/commonmark'
 import { toggleStrikethroughCommand } from '@milkdown/kit/preset/gfm'
 import { toggleMark } from '@milkdown/kit/prose/commands'
+import { emptyGap, nativeCaret, noteDocument } from '../lib/nativeCaret'
 import { Plugin, Selection, TextSelection } from '@milkdown/kit/prose/state'
 import { resolveMarkdownImage } from '../lib/notes'
 import { $prose, $command, $markSchema, $remark, callCommand } from '@milkdown/kit/utils'
@@ -255,6 +256,7 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
         defaultValue: initialValueRef.current,
         features: {
           [Crepe.Feature.BlockEdit]: false,
+          [Crepe.Feature.Cursor]: false,
           [Crepe.Feature.TopBar]: false,
           [Crepe.Feature.Latex]: false,
         },
@@ -343,6 +345,7 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
         .use(underlineSchema)
         .use(toggleUnderlineCommand)
 
+      if (!readOnly) crepe.editor.use(nativeCaret)
       crepe.setReadonly(readOnly)
 
       // The bundled Markdown listener waits 200 ms and drops pending changes on destroy.
@@ -350,9 +353,9 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
       crepe.editor.use($prose((ctx) => new Plugin({
         view: () => ({
           update(view, previous) {
-            if (!disposed && !readOnly && !view.state.doc.eq(previous.doc)) {
-              onChangeRef.current(ctx.get(serializerCtx)(view.state.doc))
-            }
+            if (disposed || readOnly || view.state.doc === previous.doc) return
+            const doc = noteDocument(view.state)
+            if (!doc.eq(noteDocument(previous))) onChangeRef.current(ctx.get(serializerCtx)(doc))
           },
         }),
       })))
@@ -372,9 +375,13 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
           const doc = view.state.doc
           const saved = place?.selection
           const valid = (pos: number) => Number.isInteger(pos) && pos >= 0 && pos <= doc.content.size
-          const selection = saved && valid(saved.anchor) && valid(saved.head)
-            ? TextSelection.between(doc.resolve(saved.anchor), doc.resolve(saved.head))
-            : Selection.atEnd(doc)
+          let selection = Selection.atEnd(doc)
+          if (saved && valid(saved.anchor) && valid(saved.head)) {
+            const anchor = doc.resolve(saved.anchor)
+            const head = doc.resolve(saved.head)
+            selection = view.someProp('createSelectionBetween', create => create(view, anchor, head))
+              ?? TextSelection.between(anchor, head)
+          }
           const tr = view.state.tr.setSelection(selection)
           view.dispatch(place ? tr : tr.scrollIntoView())
           if (focus) view.focus()
@@ -395,8 +402,10 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
         const editor = crepeRef.current?.editor
         if (!editor || editor.status !== EditorStatus.Created) return
         return editor.action(ctx => {
-          const { anchor, head } = ctx.get(editorViewCtx).state.selection
-          return { anchor, head }
+          const { state } = ctx.get(editorViewCtx)
+          const gap = emptyGap(state)
+          const { anchor, head } = state.selection
+          return gap == null ? { anchor, head } : { anchor: gap, head: gap }
         })
       },
       exec: runAction,

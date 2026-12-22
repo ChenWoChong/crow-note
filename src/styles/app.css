@@ -1278,7 +1278,17 @@ body,
   font-size: 16px;
   line-height: 28px;
   color: var(--cn-text);
-  caret-color: var(--cn-primary);
+  caret-color: auto;
+}
+
+/* Milkdown installs CodeMirror's drawSelection even without basicSetup.
+   Restore the native caret without disabling range selection or text drops. */
+.cn-milkdown-host .cm-editor :is(.cm-content, .cm-line) {
+  caret-color: auto !important;
+}
+
+.cn-milkdown-host .cm-editor :is(.cm-cursorLayer, .cm-dropCursor) {
+  display: none;
 }
 
 .cn-milkdown-host .milkdown .ProseMirror > *:first-child {
