@@ -1,3 +1,4 @@
+import { listen } from '@tauri-apps/api/event'
 import { invoke, isTauri } from '@tauri-apps/api/core'
 import { appDataDir, documentDir } from '@tauri-apps/api/path'
 import { getCurrentWindow } from '@tauri-apps/api/window'
@@ -115,24 +116,25 @@ export async function saveNote(vaultPath: string, payload: SaveNotePayload): Pro
   return invoke<Note>('save_note', { vaultPath, payload })
 }
 
-export async function deleteNoteForever(vaultPath: string, path: string): Promise<void> {
+export async function deleteNoteForever(vaultPath: string, { path, revision }: Note): Promise<void> {
   if (!isTauri()) {
     const ws = readBrowserWorkspace()
     ws.notes = ws.notes.filter((n) => n.path !== path)
     writeBrowserWorkspace(ws)
     return
   }
-  await invoke<void>('delete_note_forever', { vaultPath, path })
+  await invoke<void>('delete_note_forever', { vaultPath, path, revision })
 }
 
-export async function emptyTrash(vaultPath: string): Promise<void> {
+export async function emptyTrash(vaultPath: string, notes: Note[]): Promise<void> {
   if (!isTauri()) {
     const ws = readBrowserWorkspace()
-    ws.notes = ws.notes.filter((n) => !n.trashed)
+    ws.notes = ws.notes.filter(n => !n.trashed || !notes.some(t => t.path === n.path && t.updatedAt === n.updatedAt))
     writeBrowserWorkspace(ws)
     return
   }
-  await invoke<void>('empty_trash', { vaultPath })
+  const targets = notes.map(({ path, revision }) => ({ path, revision }))
+  await invoke<void>('empty_trash', { vaultPath, targets })
 }
 
 export async function saveLabels(vaultPath: string, labels: string[]): Promise<string[]> {
@@ -198,3 +200,21 @@ export async function saveNoteImage(
     bytes: Array.from(bytes),
   })
 }
+
+export type CloudVersion = { seq: number, at: number, hash: string, path: string }
+type SyncReport = { pushed: number, pulled: number, copies: number }
+
+// The preview workspace has no filesystem or system Keychain. Do not send its data.
+export const cloudApi = isTauri() ? {
+  status: (vaultPath: string) => invoke<string | null>('cloud_status', { vaultPath }),
+  connect: (vaultPath: string, url: string, token: string) =>
+    invoke<void>('cloud_connect', { vaultPath, url, token }),
+  disconnect: (vaultPath: string) => invoke<void>('cloud_disconnect', { vaultPath }),
+  sync: (vaultPath: string, poll: boolean) => invoke<SyncReport>('cloud_sync', { vaultPath, poll }),
+  history: (vaultPath: string, before?: number) =>
+    invoke<CloudVersion[]>('cloud_history', { vaultPath, before }),
+  restore: (vaultPath: string, { seq, hash }: CloudVersion) =>
+    invoke<string>('cloud_restore', { vaultPath, seq, hash }),
+  watch: (notify: (path: string) => void) =>
+    listen<string>('crow-vault-changed', event => notify(event.payload)),
+} : null

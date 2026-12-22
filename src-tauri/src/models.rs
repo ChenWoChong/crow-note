@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 #[serde(rename_all = "camelCase")]
 pub struct Note {
     pub id: String,
+    pub revision: Option<String>,
     pub path: String,
     pub file_name: String,
     pub title: String,
@@ -33,6 +34,7 @@ pub struct NoteWorkspace {
 #[serde(rename_all = "camelCase")]
 pub struct SaveNotePayload {
     pub id: Option<String>,
+    pub revision: Option<String>,
     pub path: Option<String>,
     pub title: String,
     pub content: String,

@@ -1,12 +1,38 @@
 use std::cmp::Ordering;
 use std::collections::BTreeSet;
 use std::fs;
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use tauri::{AppHandle, Manager};
+use uuid::Uuid;
 
 use crate::models::{Note, NoteWorkspace, SaveNotePayload};
+use crate::sync::{digest, Store};
+
+pub(crate) mod replica;
+
+// Network requests never hold this lock. Recheck the original file under it.
+static WRITES: Mutex<()> = Mutex::new(());
+
+fn atomic_write(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    let tmp = path.with_file_name(format!(".crow-{}.tmp", Uuid::new_v4()));
+    let mut file = fs::File::create_new(&tmp)?;
+    let result = (|| {
+        if let Ok(meta) = path.metadata() {
+            file.set_permissions(meta.permissions())?;
+        }
+        file.write_all(bytes)?;
+        file.sync_all()?;
+        fs::rename(&tmp, path)
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(tmp);
+    }
+    result
+}
 
 const META_DIR: &str = ".crow-note";
 const LABELS_FILE: &str = "labels.json";
@@ -29,7 +55,7 @@ fn modified_millis(path: &Path) -> u64 {
         .unwrap_or_else(now_millis)
 }
 
-fn is_markdown_file(path: &Path) -> bool {
+pub(crate) fn is_markdown_file(path: &Path) -> bool {
     path.extension()
         .and_then(|ext| ext.to_str())
         .map(|ext| MARKDOWN_EXTS.contains(&ext.to_ascii_lowercase().as_str()))
@@ -181,6 +207,7 @@ pub fn parse_note_markdown(path: &Path, raw: &str) -> Note {
     let fallback_time = modified_millis(path);
     let mut note = Note {
         id: stem.clone(),
+        revision: Some(digest(raw)),
         path: path.to_string_lossy().into_owned(),
         file_name,
         title: String::new(),
@@ -315,38 +342,42 @@ fn write_labels_file(vault_dir: &Path, labels: &[String]) -> Result<(), String> 
     let path = meta_dir.join(LABELS_FILE);
     let json = serde_json::to_string_pretty(labels)
         .map_err(|e| format!("序列化标签失败: {e}"))?;
-    fs::write(&path, json).map_err(|e| format!("保存标签配置失败: {e}"))
+    atomic_write(&path, json.as_bytes()).map_err(|e| format!("保存标签配置失败: {e}"))
 }
 
-fn collect_markdown_files(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) {
+fn collect_markdown_files(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) -> io::Result<()> {
     if depth > 6 {
-        return;
+        return Ok(());
     }
-    let Ok(entries) = fs::read_dir(dir) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let path = entry.path();
+    // Keep loading readable siblings for the editor. Sync and cleanup require
+    // a complete listing and propagate the error instead.
+    let mut status = Ok(());
+    for entry in fs::read_dir(dir)? {
+        let (path, file_type) = match entry.and_then(|e| Ok((e.path(), e.file_type()?))) {
+            Ok(item) => item,
+            Err(e) => {
+                status = Err(e);
+                continue;
+            }
+        };
         let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
             continue;
         };
         if name.starts_with('.') || name == "node_modules" || name == "target" {
             continue;
         }
-        let Ok(file_type) = entry.file_type() else {
-            continue;
-        };
         if file_type.is_dir() {
-            collect_markdown_files(&path, depth + 1, out);
+            status = status.and(collect_markdown_files(&path, depth + 1, out));
         } else if file_type.is_file() && is_markdown_file(&path) {
             out.push(path);
         }
     }
+    status
 }
 
 fn load_all_notes(vault_dir: &Path) -> Vec<Note> {
     let mut files = Vec::new();
-    collect_markdown_files(vault_dir, 0, &mut files);
+    let _ = collect_markdown_files(vault_dir, 0, &mut files);
 
     let mut notes = Vec::new();
     for path in files {
@@ -424,14 +455,25 @@ fn cleanup_unused_assets(vault_dir: &Path, candidate_paths: &[String]) {
         return;
     }
     let assets_dir = vault_dir.join(META_DIR).join(ASSETS_DIR);
+    if vault_dir.join(META_DIR).is_symlink() || assets_dir.is_symlink() {
+        return;
+    }
     let Ok(canon_assets_dir) = fs::canonicalize(&assets_dir) else {
         return;
     };
 
+    let mut files = Vec::new();
+    if collect_markdown_files(vault_dir, 0, &mut files).is_err() {
+        return;
+    }
     let mut referenced = BTreeSet::new();
-    for note in load_all_notes(vault_dir) {
-        for img in note.images {
-            if let Ok(canon) = fs::canonicalize(&img) {
+    for file in files {
+        let Ok(raw) = fs::read_to_string(&file) else { return };
+        let note = parse_note_markdown(&file, &raw);
+        let Ok(links) = replica::linked_assets(&note.content) else { return };
+        let images = note.images.iter().map(|image| vault_dir.join(image));
+        for path in images.chain(links.iter().map(|name| assets_dir.join(name))) {
+            if let Ok(canon) = path.canonicalize() {
                 referenced.insert(canon);
             }
         }
@@ -452,6 +494,7 @@ fn cleanup_unused_assets(vault_dir: &Path, candidate_paths: &[String]) {
 
 #[tauri::command]
 pub fn save_note(vault_path: String, payload: SaveNotePayload) -> Result<Note, String> {
+    let _guard = WRITES.lock().map_err(|e| e.to_string())?;
     let vault_dir = PathBuf::from(&vault_path);
     if !vault_dir.is_dir() {
         return Err(format!("笔记库目录不存在: {vault_path}"));
@@ -488,10 +531,11 @@ pub fn save_note(vault_path: String, payload: SaveNotePayload) -> Result<Note, S
     let id = payload
         .id
         .filter(|s| !s.trim().is_empty())
-        .unwrap_or_else(|| format!("note-{now}"));
+        .unwrap_or_else(|| Uuid::new_v4().to_string());
 
-    let note = Note {
+    let mut note = Note {
         id,
+        revision: None,
         path: target_path.to_string_lossy().into_owned(),
         file_name,
         title: payload.title,
@@ -513,16 +557,20 @@ pub fn save_note(vault_path: String, payload: SaveNotePayload) -> Result<Note, S
         updated_at: now,
     };
 
-    let previous_images = if target_path.is_file() {
-        fs::read_to_string(&target_path)
-            .map(|raw| parse_note_markdown(&target_path, &raw).images)
-            .unwrap_or_default()
+    let previous_images = if payload.path.as_ref().is_some_and(|p| !p.is_empty()) {
+        let raw = fs::read_to_string(&target_path).map_err(|_| "原笔记已移走或无法读取，请刷新")?;
+        let previous = parse_note_markdown(&target_path, &raw);
+        if payload.revision.is_some() && payload.revision != previous.revision {
+            return Err("笔记已在其他位置修改，请刷新后核对原文".into());
+        }
+        previous.images
     } else {
         Vec::new()
     };
 
     let serialized = serialize_note_markdown(&note);
-    fs::write(&target_path, serialized)
+    note.revision = Some(digest(&serialized));
+    atomic_write(&target_path, serialized.as_bytes())
         .map_err(|e| format!("写入笔记失败 {}: {e}", target_path.display()))?;
 
     let removed_images: Vec<String> = previous_images
@@ -536,48 +584,50 @@ pub fn save_note(vault_path: String, payload: SaveNotePayload) -> Result<Note, S
     Ok(note)
 }
 
-#[tauri::command]
-pub fn delete_note_forever(vault_path: String, path: String) -> Result<(), String> {
-    let vault_dir = PathBuf::from(&vault_path);
-    let target = PathBuf::from(&path);
-    let removed_images = if target.is_file() {
-        fs::read_to_string(&target)
-            .map(|raw| parse_note_markdown(&target, &raw).images)
-            .unwrap_or_default()
-    } else {
-        Vec::new()
-    };
+#[derive(serde::Deserialize)]
+pub struct DeleteTarget {
+    path: PathBuf,
+    revision: String,
+}
 
-    if target.is_file() {
-        fs::remove_file(&target).map_err(|e| format!("永久删除失败: {e}"))?;
+fn delete_confirmed(root: &Path, targets: Vec<DeleteTarget>, store: Option<&Store>) -> Result<(), String> {
+    let _guard = WRITES.lock().map_err(|e| e.to_string())?;
+    let vault = root.canonicalize().map_err(|e| e.to_string())?;
+    let mut images = Vec::new();
+    for target in targets {
+        let path = target.path;
+        if path.is_symlink() || !is_markdown_file(&path)
+            || !path.canonicalize().map_err(|e| e.to_string())?.starts_with(&vault)
+        {
+            return Err("删除目标不在当前笔记库中".into());
+        }
+        let raw = fs::read_to_string(&path).map_err(|e| e.to_string())?;
+        let note = parse_note_markdown(&path, &raw);
+        if !note.trashed || note.revision.as_deref() != Some(&target.revision) {
+            return Err("回收站内容已变化，请刷新后再确认".into());
+        }
+        let remove = || fs::remove_file(&path);
+        if let Some(store) = store {
+            store.record_deletion(&digest(&note.id), remove).map_err(|e| e.to_string())?;
+        } else {
+            remove().map_err(|e| format!("永久删除失败: {e}"))?;
+        }
+        images.extend(note.images);
     }
-    if vault_dir.is_dir() && !removed_images.is_empty() {
-        cleanup_unused_assets(&vault_dir, &removed_images);
-    }
+    cleanup_unused_assets(root, &images);
     Ok(())
 }
 
 #[tauri::command]
-pub fn empty_trash(vault_path: String) -> Result<(), String> {
-    let vault_dir = PathBuf::from(&vault_path);
-    if !vault_dir.is_dir() {
-        return Err(format!("笔记库目录不存在: {vault_path}"));
-    }
+pub fn delete_note_forever(app: AppHandle, vault_path: String, path: PathBuf, revision: String) -> Result<(), String> {
+    empty_trash(app, vault_path, vec![DeleteTarget { path, revision }])
+}
 
-    let mut removed_images = Vec::new();
-    for note in load_all_notes(&vault_dir) {
-        if note.trashed {
-            removed_images.extend(note.images);
-            let path = PathBuf::from(&note.path);
-            if path.is_file() {
-                fs::remove_file(&path).map_err(|e| format!("清空回收站失败: {e}"))?;
-            }
-        }
-    }
-    if !removed_images.is_empty() {
-        cleanup_unused_assets(&vault_dir, &removed_images);
-    }
-    Ok(())
+#[tauri::command]
+pub fn empty_trash(app: AppHandle, vault_path: String, targets: Vec<DeleteTarget>) -> Result<(), String> {
+    let root = Path::new(&vault_path);
+    let store = crate::sync::existing_store(&app, root).map_err(|e| e.to_string())?;
+    delete_confirmed(root, targets, store.as_ref())
 }
 
 #[tauri::command]
@@ -586,6 +636,7 @@ pub fn save_labels(vault_path: String, labels: Vec<String>) -> Result<Vec<String
     if !vault_dir.is_dir() {
         return Err(format!("笔记库目录不存在: {vault_path}"));
     }
+    let _guard = WRITES.lock().map_err(|e| e.to_string())?;
     let mut cleaned = Vec::new();
     let mut seen = BTreeSet::new();
     for label in labels {
@@ -605,6 +656,7 @@ pub fn rename_label(
     new_name: String,
 ) -> Result<NoteWorkspace, String> {
     let vault_dir = PathBuf::from(&vault_path);
+    let _guard = WRITES.lock().map_err(|e| e.to_string())?;
     let trimmed_new = new_name.trim().to_string();
     if trimmed_new.is_empty() {
         return Err("标签名称不能为空".to_string());
@@ -628,7 +680,7 @@ pub fn rename_label(
             note.labels = next_labels;
             note.updated_at = now_millis();
             let serialized = serialize_note_markdown(note);
-            fs::write(&note.path, serialized).map_err(|e| format!("更新笔记标签失败: {e}"))?;
+            atomic_write(Path::new(&note.path), serialized.as_bytes()).map_err(|e| format!("更新笔记标签失败: {e}"))?;
         }
     }
 
@@ -655,6 +707,7 @@ pub fn rename_label(
 
 #[tauri::command]
 pub fn delete_label(vault_path: String, name: String) -> Result<NoteWorkspace, String> {
+    let _guard = WRITES.lock().map_err(|e| e.to_string())?;
     let vault_dir = PathBuf::from(&vault_path);
     let mut notes = load_all_notes(&vault_dir);
     for note in &mut notes {
@@ -663,7 +716,7 @@ pub fn delete_label(vault_path: String, name: String) -> Result<NoteWorkspace, S
         if note.labels.len() != prev_len {
             note.updated_at = now_millis();
             let serialized = serialize_note_markdown(note);
-            fs::write(&note.path, serialized).map_err(|e| format!("移除笔记标签失败: {e}"))?;
+            atomic_write(Path::new(&note.path), serialized.as_bytes()).map_err(|e| format!("移除笔记标签失败: {e}"))?;
         }
     }
 
@@ -696,7 +749,7 @@ pub fn save_note_image(
             .unwrap_or("image"),
     );
     let target = assets_dir.join(format!("{stem}-{}.{ext}", now_millis()));
-    fs::write(&target, bytes).map_err(|e| format!("保存图片失败: {e}"))?;
+    atomic_write(&target, &bytes).map_err(|e| format!("保存图片失败: {e}"))?;
     Ok(target.to_string_lossy().into_owned())
 }
 
@@ -740,9 +793,35 @@ mod tests {
     }
 
     #[test]
+    fn only_deletes_confirmed_unchanged_trash_and_preserves_linked_images() {
+        let root = std::env::temp_dir().join(format!("crow-trash-{}", Uuid::new_v4()));
+        let assets = root.join(".crow-note/assets");
+        fs::create_dir_all(&assets).unwrap();
+        let image = assets.join("图.png");
+        fs::write(&image, b"shared").unwrap();
+        let path = root.join("old.md");
+        let other = root.join("other.md");
+        let raw = format!("---\ntrashed: true\nimages: [\"{}\"]\n---\nold", image.display());
+        let delete = |text: &str| {
+            let target = DeleteTarget { path: path.clone(), revision: digest(text) };
+            delete_confirmed(&root, vec![target], None)
+        };
+        fs::write(&path, "not trashed").unwrap();
+        assert!(delete("not trashed").is_err());
+        fs::write(&path, &raw).unwrap();
+        assert!(delete("stale").is_err());
+        assert!(path.exists());
+        fs::write(&other, "---\ntrashed: true\n---\n[图](.crow-note/assets/%E5%9B%BE.png)").unwrap();
+        delete(&raw).unwrap();
+        assert!(!path.exists() && other.exists() && image.exists());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn round_trips_note_frontmatter() {
         let note = Note {
             id: "test-1".to_string(),
+            revision: None,
             path: "/tmp/test-1.md".to_string(),
             file_name: "test-1.md".to_string(),
             title: "Hello \"Crow Note\"".to_string(),
@@ -798,6 +877,7 @@ mod tests {
 
         let make_payload = |id: &str, path: Option<String>, trashed: bool, images: Vec<String>| SaveNotePayload {
             id: Some(id.to_string()),
+            revision: None,
             path,
             title: id.to_string(),
             content: String::new(),
@@ -832,7 +912,7 @@ mod tests {
             make_payload("n2", None, false, vec![asset_shared.clone()]),
         )
         .unwrap();
-        let _note3 = save_note(
+        let note3 = save_note(
             vault_str.clone(),
             make_payload("n3", None, true, vec![asset_trash.clone()]),
         )
@@ -848,16 +928,24 @@ mod tests {
         assert!(Path::new(&asset_shared).exists());
         assert!(external_file.exists());
 
+        let remove = |path: &str| {
+            let path = PathBuf::from(path);
+            let mut note = parse_note_markdown(&path, &fs::read_to_string(&path).unwrap());
+            note.trashed = true;
+            let text = serialize_note_markdown(&note);
+            fs::write(&path, &text).unwrap();
+            delete_confirmed(&vault_dir, vec![DeleteTarget { path, revision: digest(text) }], None).unwrap();
+        };
         // Deleting note1 forever keeps asset_shared because note2 still references it
-        delete_note_forever(vault_str.clone(), note1.path.clone()).unwrap();
+        remove(&note1.path);
         assert!(Path::new(&asset_shared).exists());
 
         // Deleting note2 forever cleans up asset_shared
-        delete_note_forever(vault_str.clone(), note2.path.clone()).unwrap();
+        remove(&note2.path);
         assert!(!Path::new(&asset_shared).exists());
 
         // Emptying trash cleans up asset_trash
-        empty_trash(vault_str).unwrap();
+        remove(&note3.path);
         assert!(!Path::new(&asset_trash).exists());
 
         let _ = fs::remove_dir_all(&root);

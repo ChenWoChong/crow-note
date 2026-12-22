@@ -2887,3 +2887,27 @@ body,
   background: var(--cn-surface);
   box-shadow: var(--cn-shadow-popover);
 }
+
+/* Cloud sync */
+.cn-cloud { max-width: 468px; }
+.cn-cloud-body {
+  padding: 20px 24px 24px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  line-height: 1.55;
+}
+.cn-cloud-vault, .cn-cloud-version, .cn-cloud-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.cn-cloud-vault svg { color: var(--cn-strong); }
+.cn-cloud-vault strong { font-size: 16px; }
+.cn-cloud-body p { margin: 6px 0; color: var(--cn-text-secondary); }
+.cn-cloud-body label { display: grid; gap: 6px; margin: 16px 0; }
+.cn-cloud-actions, .cn-cloud-body section, .cn-cloud-body .cn-cloud-error { margin-top: 18px; }
+.cn-cloud-actions button:first-child { margin-right: auto; }
+.cn-cloud-version { padding: 12px 0; border-top: 1px solid var(--cn-divider); justify-content: space-between; }
+.cn-cloud-version p { margin: 0; font-size: 12px; }
+.cn-cloud-error { color: var(--cn-danger); }

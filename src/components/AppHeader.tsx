@@ -3,6 +3,8 @@ import {
   ArchiveRestore,
   ArrowDownWideNarrow,
   Check,
+  Cloud,
+  CloudAlert,
   Columns3,
   FolderOpen,
   Funnel,
@@ -66,6 +68,8 @@ interface AppHeaderProps {
   onToggleTheme: () => void
   syncing: boolean
   onRefresh: () => void
+  cloudError: string
+  onOpenCloud: () => void
   onOpenVault: () => void
   onOpenShortcuts: () => void
   onLeaveHeader: (target: EventTarget | null) => void
@@ -105,6 +109,8 @@ export function AppHeader({
   onToggleTheme,
   syncing,
   onRefresh,
+  cloudError,
+  onOpenCloud,
   onOpenVault,
   onOpenShortcuts,
   onLeaveHeader,
@@ -353,11 +359,11 @@ export function AppHeader({
             variant="ghost"
             size="icon-lg"
             onClick={() => toggleMenu('settings')}
-            title="设置"
+            title={cloudError ? '云同步待处理 · ' + cloudError : '设置'}
             aria-label="设置"
             aria-expanded={menu === 'settings'}
           >
-            <Settings size={19} />
+            {cloudError ? <CloudAlert size={19} className="cn-cloud-error" /> : <Settings size={19} />}
           </Button>
           {menu === 'settings' ? (
             <div className="cn-popover cn-settings-menu" role="menu">
@@ -382,6 +388,13 @@ export function AppHeader({
               >
                 <Keyboard size={15} />
                 <span>键盘快捷键</span>
+              </button>
+              <button type="button" className="cn-menu-item" onClick={() => {
+                onOpenCloud()
+                setMenu(null)
+              }}>
+                <Cloud size={15} />
+                <span>{cloudError ? '云同步 · 待处理' : '云同步…'}</span>
               </button>
               <button
                 type="button"

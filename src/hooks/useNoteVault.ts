@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCloudSync } from './useCloudSync'
 import { useCardDrafts } from './useCardDrafts'
 import { APP_SLUG } from '../lib/brand'
 import {
@@ -11,6 +12,7 @@ import {
   toggleChecklistMarkdown,
 } from '../lib/notes'
 import {
+  cloudApi,
   deleteNoteForever,
   deleteLabel as deleteLabelApi,
   emptyTrash as emptyTrashApi,
@@ -128,6 +130,23 @@ export function useNoteVault() {
       setToast(null)
     }, 5500)
   }, [])
+
+  const [externalEdits, setExternalEdits] = useState(new Map<string, number>())
+  const reloadNotes = useCallback(async (path: string) => {
+    const workspace = await loadWorkspaceApi(path)
+    if (path !== vaultRef.current) return
+    // Remount only editors whose source changed outside this window.
+    const known = new Map(notesRef.current.map(n => [n.id, n.revision]))
+    const changed = workspace.notes.filter(n => known.has(n.id) && n.revision !== known.get(n.id))
+    if (changed.length) setExternalEdits(previous => {
+      const next = new Map(previous)
+      for (const note of changed) next.set(note.id, (next.get(note.id) ?? 0) + 1)
+      return next
+    })
+    setNotes(sortNotes(workspace.notes))
+    setLabels(workspace.labels)
+  }, [])
+  const cloud = useCloudSync(cloudApi, vaultPath, reloadNotes, showToast)
 
   const dismissToast = useCallback(() => {
     if (toastTimerRef.current !== null) {
@@ -356,7 +375,7 @@ export function useNoteVault() {
         return saved
       } catch (err) {
         console.error(err)
-        setError(err instanceof Error ? err.message : '保存记事失败')
+        setError(String(err))
         return null
       }
     },
@@ -367,6 +386,7 @@ export function useNoteVault() {
     async (note: Note, patch: Partial<SaveNotePayload>) => {
       return upsertNote({
         id: note.id,
+        revision: note.revision,
         path: note.path,
         title: patch.title ?? note.title,
         content: patch.content ?? note.content,
@@ -453,28 +473,29 @@ export function useNoteVault() {
     async (note: Note) => {
       if (!vaultPath) return
       try {
-        await deleteNoteForever(vaultPath, note.path)
+        await deleteNoteForever(vaultPath, note)
         setNotes((prev) => prev.filter((n) => n.id !== note.id))
         showToast('已永久删除记事')
       } catch (err) {
         console.error(err)
-        setError(err instanceof Error ? err.message : '永久删除失败')
+        setError(String(err))
       }
     },
     [showToast, vaultPath],
   )
 
-  const emptyTrash = useCallback(async () => {
+  const emptyTrash = useCallback(async (targets: Note[]) => {
     if (!vaultPath) return
     try {
-      await emptyTrashApi(vaultPath)
-      setNotes((prev) => prev.filter((n) => !n.trashed))
+      await emptyTrashApi(vaultPath, targets)
+      await reloadNotes(vaultPath)
       showToast('已清空回收站')
     } catch (err) {
       console.error(err)
-      setError(err instanceof Error ? err.message : '清空回收站失败')
+      setError(String(err))
+      await reloadNotes(vaultPath).catch(() => {})
     }
-  }, [showToast, vaultPath])
+  }, [reloadNotes, showToast, vaultPath])
 
   const duplicateNote = useCallback(
     async (note: Note) => {
@@ -520,7 +541,7 @@ export function useNoteVault() {
       const clean = newName.trim()
       if (!clean || clean === oldName) return
       const ws = await renameLabelApi(vaultPath, oldName, clean)
-      drafts.changeLabel(ws.notes, oldName, clean)
+      drafts.changeLabel(notes, ws.notes, oldName, clean)
       setNotes(sortNotes(ws.notes))
       setLabels(ws.labels)
       if (route.kind === 'label' && route.label === oldName) {
@@ -530,14 +551,14 @@ export function useNoteVault() {
         setLabelFilter(clean)
       }
     },
-    [drafts, labelFilter, route, setRoute, vaultPath],
+    [drafts, labelFilter, notes, route, setRoute, vaultPath],
   )
 
   const deleteLabel = useCallback(
     async (name: string) => {
       if (!vaultPath) return
       const ws = await deleteLabelApi(vaultPath, name)
-      drafts.changeLabel(ws.notes, name)
+      drafts.changeLabel(notes, ws.notes, name)
       setNotes(sortNotes(ws.notes))
       setLabels(ws.labels)
       if (route.kind === 'label' && route.label === name) {
@@ -547,7 +568,7 @@ export function useNoteVault() {
         setLabelFilter(null)
       }
     },
-    [drafts, labelFilter, route, setRoute, vaultPath],
+    [drafts, labelFilter, notes, route, setRoute, vaultPath],
   )
 
   const attachImageFromFile = useCallback(
@@ -684,7 +705,7 @@ export function useNoteVault() {
 
   return {
     toggleWindowFullscreen,
-    drafts, sort, setSort, toastAction, attachFile,
+    cloud, externalEdits, drafts, sort, setSort, toastAction, attachFile,
     vaultPath,
     isDefaultVault: vaultPath !== null && vaultPath.replace(/[\\/]+$/, '') === defaultVaultPath,
     notes,

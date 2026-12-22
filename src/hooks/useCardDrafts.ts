@@ -144,13 +144,19 @@ export function useCardDrafts(vaultPath: string | null, route: AppRoute) {
     })
   }
 
-  function changeLabel(notes: Note[], old: string, replacement?: string) {
-    update(stack => stack.map(card => ({
-      ...card,
-      updatedAt: notes.find(n => n.path === card.path)?.updatedAt,
-      labels: [...new Set(card.labels.flatMap(label =>
-        label === old ? (replacement ? [replacement] : []) : [label]))],
-    })))
+  function changeLabel(before: Note[], after: Note[], old: string, replacement?: string) {
+    update(stack => stack.map(card => {
+      // A label edit must not make a draft based on an older cloud version current.
+      const previous = before.find(n => n.path === card.path)
+      const saved = after.find(n => n.path === card.path)
+      const current = previous && previous.updatedAt === card.updatedAt && previous.revision === card.revision
+      return {
+        ...card,
+        ...(current && saved && { revision: saved.revision, updatedAt: saved.updatedAt }),
+        labels: [...new Set(card.labels.flatMap(label =>
+          label === old ? (replacement ? [replacement] : []) : [label]))],
+      }
+    }))
   }
 
   return { cards, current, places: store.places, editing, patch, activate, edit, finish, changeLabel, warning: error }

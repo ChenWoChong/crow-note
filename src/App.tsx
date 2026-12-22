@@ -2,6 +2,7 @@ import { useInteractionFeedback } from './hooks/useInteractionFeedback'
 import { PaneEdge } from './components/PaneEdge'
 import { Archive, Bell, Search, Tag, Trash2, X } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { CloudDialog } from './components/CloudDialog'
 import { ConfirmDialog, ShortcutsModal } from './components/ConfirmDialog'
 import { EditLabelsModal } from './components/EditLabelsModal'
 import { NoteIndex } from './components/NoteIndex'
@@ -26,7 +27,8 @@ export function App() {
   const indexPane = useSidebar('index', sidebar.occupied)
   const [editLabelsOpen, setEditLabelsOpen] = useState(false)
   const [shortcutsOpen, setShortcutsOpen] = useState(false)
-  const [confirmEmptyTrash, setConfirmEmptyTrash] = useState(false)
+  const [cloudOpen, setCloudOpen] = useState(false)
+  const [confirmEmptyTrash, setConfirmEmptyTrash] = useState<Note[] | null>(null)
   const [pendingDeleteForever, setPendingDeleteForever] = useState<Note | null>(null)
   const [focusedNoteId, setFocusedNoteId] = useState<string | null>(null)
 
@@ -63,7 +65,7 @@ export function App() {
     toggleSelectNote,
     clearSelection,
     bulkUpdate,
-    drafts, notes, sort, setSort, toastAction, attachFile,
+    cloud, externalEdits, drafts, notes, sort, setSort, toastAction, attachFile,
     loading,
     syncing,
     error,
@@ -233,15 +235,17 @@ export function App() {
       if (nextBlank) finishCard(true)
       return
     }
-    const original = draft.path && notes.find(n => n.path === draft.path)
+    const original = notes.find(n => n.path === draft.path)
     if (draft.path && (!original || original.trashed || original.id !== draft.id ||
-      original.updatedAt !== draft.updatedAt)) {
-      showToast('原笔记已更改或不存在，草稿已保留，请先核对原文')
+      original.updatedAt !== draft.updatedAt || (draft.revision && draft.revision !== original.revision))) {
+      showToast('原笔记已更改或不存在，已保留草稿', () => {
+        drafts.activate({ ...draft, draftPosition: undefined, id: undefined, path: undefined, revision: undefined, trashed: false })
+      }, '复制为新草稿')
       return
     }
     setSaving(true)
     const saved = await upsertNote({
-      ...draft, title: draft.title.trim(), archived: archive ?? draft.archived,
+      ...draft, revision: original?.revision, title: draft.title.trim(), archived: archive ?? draft.archived,
       pinned: archive ? false : draft.pinned,
     })
     setSaving(false)
@@ -270,7 +274,7 @@ export function App() {
       if (hasSearchCriteria) exitSearchMode()
       const now = Date.now()
       const doc = {
-        ...blankCard(target), id: 'note-' + now, fileName: '', path: '',
+        ...blankCard(target), id: crypto.randomUUID?.() ?? 'note-' + now, fileName: '', path: '',
         isChecklist: checklist, createdAt: now, updatedAt: now,
       }
       if (!canCreate || route.kind === 'search') requestAnimationFrame(() => setNewDocument(doc))
@@ -288,7 +292,7 @@ export function App() {
   }
 
   useEffect(() => {
-    if (!showComposer || discard || editLabelsOpen || shortcutsOpen || pendingDeleteForever || confirmEmptyTrash) return
+    if (!showComposer || discard || cloudOpen || editLabelsOpen || shortcutsOpen || pendingDeleteForever || confirmEmptyTrash) return
     const handleSave = (event: KeyboardEvent) => {
       if (document.querySelector('dialog[open]')) return
       if (event.isComposing || !hasPrimaryModifier(event) || event.shiftKey || event.altKey) return
@@ -329,7 +333,7 @@ export function App() {
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.isComposing || event.defaultPrevented || discard || editLabelsOpen || confirmEmptyTrash || pendingDeleteForever ||
+      if (event.isComposing || event.defaultPrevented || discard || cloudOpen || editLabelsOpen || confirmEmptyTrash || pendingDeleteForever ||
         document.querySelector('.cn-modal[aria-modal="true"]')) {
         return
       }
@@ -682,6 +686,8 @@ export function App() {
         theme={theme}
         onToggleTheme={() => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))}
         syncing={syncing}
+        cloudError={cloud.error}
+        onOpenCloud={() => setCloudOpen(true)}
         onRefresh={async () => {
           await refreshWorkspace()
           setReaderVersion((version) => version + 1)
@@ -769,7 +775,7 @@ export function App() {
                   <button
                     type="button"
                     className="cn-trash-empty-btn"
-                    onClick={() => setConfirmEmptyTrash(true)}
+                    onClick={() => setConfirmEmptyTrash(notes.filter(n => n.trashed))}
                   >
                     清空回收站
                   </button>
@@ -817,7 +823,7 @@ export function App() {
 
         {editorNote ? (
           <NoteModal
-            key={vaultPath + ':' + editorNote.id + ':' + readerVersion}
+            key={[vaultPath, editorNote.id, readerVersion, externalEdits.get(editorNote.id)].join(':')}
             embedded
             onCreate={upsertNote}
             onCreated={saved => {
@@ -828,7 +834,15 @@ export function App() {
             onOpenShortcuts={() => setShortcutsOpen(true)}
             allLabels={labels}
             onClose={() => setNewDocument(null)}
-            onPatch={patchNote}
+            onPatch={async (note, changes) => {
+              const saved = await patchNote(note, changes)
+              if (!saved && (changes.title !== undefined || changes.content !== undefined)) {
+                const copy = { ...note, ...changes, id: undefined, path: undefined, revision: undefined, trashed: false }
+                drafts.activate(copy)
+                showToast('原文未写入，已将输入保留为独立草稿')
+              }
+              return saved
+            }}
             onToggleArchive={toggleArchive}
             onMoveToTrash={moveToTrash}
             onRestore={restoreFromTrash}
@@ -859,16 +873,20 @@ export function App() {
 
       {shortcutsOpen ? <ShortcutsModal onClose={() => setShortcutsOpen(false)} /> : null}
 
+      {cloudOpen && vaultPath && (
+        <CloudDialog key={vaultPath} vault={vaultPath} cloud={cloud} onClose={() => setCloudOpen(false)} />
+      )}
+
       {confirmEmptyTrash ? (
         <ConfirmDialog
           title="要清空回收站吗？"
-          message="回收站中的所有记事都将被永久删除（磁盘上的对应 .md 文件也会移除），此操作无法撤销。"
+          message={`将从本地磁盘永久删除这 ${confirmEmptyTrash.length} 篇记事。${cloud.url ? '同步后也会删除云端原文和历史版本。' : ''}此操作无法撤销。`}
           confirmLabel="清空回收站"
           destructive
-          onCancel={() => setConfirmEmptyTrash(false)}
+          onCancel={() => setConfirmEmptyTrash(null)}
           onConfirm={() => {
-            void emptyTrash()
-            setConfirmEmptyTrash(false)
+            void emptyTrash(confirmEmptyTrash)
+            setConfirmEmptyTrash(null)
           }}
         />
       ) : null}
@@ -876,7 +894,7 @@ export function App() {
       {pendingDeleteForever ? (
         <ConfirmDialog
           title="要永久删除记事吗？"
-          message={`将从本地磁盘永久删除“${pendingDeleteForever.title || pendingDeleteForever.fileName}”，此操作无法撤销。`}
+          message={`将从本地磁盘永久删除“${pendingDeleteForever.title || pendingDeleteForever.fileName}”。${cloud.url ? '同步后也会删除云端原文和历史版本。' : ''}此操作无法撤销。`}
           confirmLabel="删除"
           destructive
           onCancel={() => setPendingDeleteForever(null)}

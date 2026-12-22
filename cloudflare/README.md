@@ -1,0 +1,78 @@
+# Crow Note 个人同步服务
+
+一个 Worker 对应一个笔记库。同一人的多台 Mac 共用服务地址与访问令牌，持有令牌的人可以读写整个库。请只连接自己信任的服务。数据通过 HTTPS 传输，服务端可读取正文和附件，没有端到端加密。
+
+## 在两台 Mac 上试用
+
+1. 第一台 Mac 先选一个用于试用的笔记库，在「设置 → 云同步」填写服务地址与令牌，点「连接并同步」。
+2. 第二台 Mac 选一个空目录，填入相同的地址与令牌。首次连接会合并两边的文件，有内容的目录也会上传。不同用途的库请使用不同的 Worker。
+3. 在第一台 Mac 保存一篇笔记，等待另一台自动接收，或点「立即同步」。修改一次正文后，打开「版本历史 → 恢复副本」验证原文仍在。
+
+断开连接会移除本机钥匙串中的令牌，保留本地文件、同步进度和云端内容。若提示云端进度回退，先核对服务地址并备份本地目录。重新连接已清空的服务会从本机重新上传。
+
+## 同步范围与恢复
+
+- 同步当前打开的库中已保存的 Markdown、标签顺序、回收站状态、应用导入的图片和指向 `.crow-note/assets/` 的附件链接。草稿、界面偏好、未引用的文件及其他目录中的图片不上传。正文中的普通相对链接照原样保留。
+- 网络中断时先保存在本机。文件变化后等待 1.5 秒，同步已保存的更改。每 30 秒检查远端，每 5 分钟重新核对本地文件。应用退出后暂停。
+- 不同段落或不同文件头字段的修改可以自动合并。冲突时保留两篇独立笔记，文件名标明「冲突副本」。历史恢复也会创建独立副本。
+- 每篇最多保留 20 个版本（含当前）。在已连接的库中确认永久删除后，同步成功时云端会移除正文和历史，留下删除标记。其他设备接到删除时把原文件移至 `.crow-note/removed/`，并将未同步的修改另存为副本。断开连接后删除，或直接在文件管理器移走文件，都不会向云端发出删除请求。重要资料请另做备份。
+- 单篇同步数据（含路径、正文、附件清单）最多 1 MiB，每个附件最多 16 MiB。重复 ID、不可读文件或附件不一致会中止本轮同步。修复提示中的文件后点「立即同步」。
+
+## Cloudflare 用到了什么
+
+| 服务 | 在本项目中的用途 |
+| --- | --- |
+| Workers 和 `workers.dev` | 提供 HTTPS 地址，验证请求并转发给当前笔记库 |
+| Durable Objects 及其内置 SQLite | 每个库有一个独立实例。用事务检查版本并提交笔记。图片和文件按内容去重，分成 512 KiB 的块与笔记历史一起存储 |
+| Workers Secrets | 提供服务端的 `SYNC_TOKEN`，用于校验客户端令牌 |
+
+[部署配置](wrangler.jsonc) 只绑定一个 `VAULT` 对象，无需另外创建 D1 数据库、R2 存储桶或 KV。Wrangler 是部署和调试工具。
+
+## 自行部署
+
+在此目录中使用 Wrangler 4。选择独立的 Worker 名称，按提示在终端输入随机令牌。令牌应保存在本机私有文件或密码管理器中，避免放进命令、仓库或日志。
+
+```sh
+npx wrangler@4 login
+npx wrangler@4 deploy --name my-crow-note
+npx wrangler@4 secret put SYNC_TOKEN --name my-crow-note
+```
+
+首次部署按提示注册 workers.dev 子域。未配置令牌时服务拒绝访问。更新代码时保持 Worker 名称和 Durable Object 类名不变。重新执行 `secret put` 可替换令牌，各设备需要断开后用新令牌连接。
+
+## 更换云厂商
+
+桌面端可以连接实现了 [同一套 HTTPS 接口](../ARCHITECTURE.md#24-云同步协议) 的其他服务。当前仓库只提供 Cloudflare 后端。迁移前需要在目标平台实现请求处理、存储和并发写入检查，直接填写对象存储地址无法同步。
+
+先让所有设备完成同步，核对冲突副本，备份各自的笔记库（含隐藏目录 `.crow-note/`）。暂停编辑并断开旧服务，避免新旧两端同时写入。
+
+- **只保留当前内容**。选一台资料齐全的 Mac 连接新空库，上传当前笔记、标签和应用导入的附件。核对后，其他设备用空目录连接新库，避免旧文件重新上传。旧服务的历史版本和删除标记不会随文件迁移，草稿仍在原设备原库中。
+- **保留历史并延续进度**。需要另写导出、导入工具。保留库标识、版本序号、文档原始字节、删除标记、附件分块和引用关系。新服务继续递增序号。切换前核对记录数和内容指纹，抽查附件、历史恢复及离线设备重连。仓库目前没有一键迁移工具。
+
+## 本地验证
+
+从仓库根目录运行。使用两个空闲端口和一次性令牌，每轮新建临时存储。测试会写入模拟笔记及删除标记，请勿指向在用的笔记库。
+
+```sh
+(
+  set -e
+  umask 077
+  wrangler=$(npx --yes --package=wrangler@4 -c 'command -v wrangler')
+  work=$(mktemp -d)
+  export SYNC_TOKEN=$(openssl rand -hex 32)
+  printf 'SYNC_TOKEN=%s\n' "$SYNC_TOKEN" > "$work/.env"
+  export CROW_TEST_URL=http://127.0.0.1:18887
+  "$wrangler" dev --config cloudflare/wrangler.jsonc --local \
+    --port 18887 --inspector-port 18888 --env-file "$work/.env" --persist-to "$work/state" &
+  worker=$!
+  trap 'kill "$worker" 2>/dev/null || true; rm -rf "$work"' EXIT
+  until curl -s -o /dev/null "$CROW_TEST_URL/v1/changes"; do
+    kill -0 "$worker" || exit 1
+    sleep 1
+  done
+  node --test cloudflare/worker.test.mjs
+  cargo test --manifest-path src-tauri/Cargo.toml -- --include-ignored
+)
+```
+
+接口测试覆盖身份验证、附件分块与内容指纹、同版本并发提交、历史和删除。Rust 测试用两个独立目录与两份 SQLite 记录模拟两台设备。要验证公网，请为测试单独部署一个空 Worker，并为上述两个测试命令设置该服务的 `CROW_TEST_URL` 和 `SYNC_TOKEN`。
