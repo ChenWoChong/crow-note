@@ -9,6 +9,7 @@ import {
   FolderOpen,
   Funnel,
   Keyboard,
+  Layers,
   LayoutGrid,
   Moon,
   Palette,
@@ -23,6 +24,7 @@ import {
   X,
 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
+import type { Draft } from '../hooks/useCardDrafts'
 import type { WorkspaceView } from '../hooks/useNoteVault'
 import { routeTitle } from '../lib/notes'
 import type { AppRoute, SearchTypeFilter, ThemeMode } from '../types/note'
@@ -45,9 +47,12 @@ const sortOptions = [
 ] as const
 
 type SortMode = (typeof sortOptions)[number][0]
-type HeaderMenu = 'settings' | 'filters' | 'sort' | 'color' | 'label'
+type HeaderMenu = 'drafts' | 'settings' | 'filters' | 'sort' | 'color' | 'label'
 
 interface AppHeaderProps {
+  drafts: Draft[]
+  onOpenDraft: (card: Draft) => void
+  onDiscardDraft: (card: Draft) => void
   sort: SortMode
   onSortChange: (sort: SortMode) => void
   availableSearchColors: string[]
@@ -89,6 +94,9 @@ interface AppHeaderProps {
 }
 
 export function AppHeader({
+  drafts,
+  onOpenDraft,
+  onDiscardDraft,
   sort,
   onSortChange,
   availableSearchColors,
@@ -343,6 +351,35 @@ export function AppHeader({
       </div>
 
       <div className="cn-header-right">
+        {drafts.length > 0 && (
+          <div className="cn-popover-anchor" ref={menu === 'drafts' ? menuAnchor : null}>
+            <Button variant="ghost" size="sm" className="cn-draft-trigger" title="管理草稿"
+              aria-label={'管理草稿，' + drafts.length + ' 张'} aria-expanded={menu === 'drafts'}
+              onClick={() => toggleMenu('drafts')}>
+              <Layers />草稿 {drafts.length}
+            </Button>
+            {menu === 'drafts' && (
+              <div className="cn-popover cn-draft-picker" role="group" aria-label="本机草稿">
+                {drafts.map(card => {
+                  const text = card.title.trim() || card.content.trim() || (card.images.length ? '图片' : '正文已清空')
+                  return (
+                    <div className="cn-draft-row" key={card.draftPosition}>
+                      <button type="button" className="cn-menu-item"
+                        onClick={() => { setMenu(null); onOpenDraft(card) }}>
+                        <span>{card.path ? '修改' : '新建'}</span>
+                        <span>{text.slice(0, 80)}</span>
+                      </button>
+                      <Button variant="ghost" size="icon-sm" title="放弃修改" aria-label={'放弃草稿 ' + text.slice(0, 32)}
+                        onClick={() => { setMenu(null); onDiscardDraft(card) }}>
+                        <X />
+                      </Button>
+                    </div>
+                  )
+                })}
+              </div>
+            )}
+          </div>
+        )}
         <Button
           variant="ghost"
           size="icon-lg"

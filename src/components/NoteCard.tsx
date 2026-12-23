@@ -1,3 +1,4 @@
+import { placeCardMenu } from './placeCardMenu'
 import { Attachment } from './ImagePreview'
 import {
   Check,
@@ -12,13 +13,11 @@ import {
   Trash2,
   X,
 } from 'lucide-react'
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from 'react'
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
-  checklistToMarkdown,
   extractLinks,
   formatReminderDisplay,
   getNoteSurface,
-  markdownToChecklist,
   parseChecklist,
   stripMarkdownSyntax,
 } from '../lib/notes'
@@ -52,7 +51,6 @@ interface NoteCardProps {
   onDuplicate: (note: Note) => Promise<void>
   onCopyText: (note: Note) => void
   onCreateLabel: (label: string) => Promise<void>
-  onAttachImage: (file: File) => Promise<string | null>
 }
 
 function highlightText(text: string, query: string): ReactNode {
@@ -115,14 +113,13 @@ export const NoteCard = memo(function NoteCard({
   onDuplicate,
   onCopyText,
   onCreateLabel,
-  onAttachImage,
 }: NoteCardProps) {
   const [popover, setPopover] = useState<NotePanel | null>(null)
   const [completedExpanded, setCompletedExpanded] = useState(true)
 
   const cardRef = useRef<HTMLElement>(null)
   const menuTrigger = useRef<HTMLElement>(null)
-  const fileInputRef = useRef<HTMLInputElement>(null)
+  const [clipped, setClipped] = useState(false)
   const previousExpanded = useRef(expanded)
 
   const togglePopover = (trigger: HTMLElement, panel: NotePanel) => {
@@ -146,36 +143,7 @@ export const NoteCard = memo(function NoteCard({
     const trigger = menuTrigger.current
     if (!menu || !region || !trigger) return
 
-    // The history pane may be shorter than the menu. Keep every action reachable
-    // without extending the scroll area or covering the active draft.
-    const place = () => {
-      const bounds = region.getBoundingClientRect()
-      const anchor = trigger.getBoundingClientRect()
-      if (!menu.offsetParent || anchor.bottom < bounds.top || anchor.top > bounds.bottom) {
-        setPopover(null)
-        return
-      }
-      const top = bounds.top + 10
-      const bottom = bounds.bottom - 10
-      menu.style.maxHeight = `${Math.max(0, bottom - top)}px`
-      const height = menu.offsetHeight
-      const width = menu.offsetWidth
-      const below = anchor.bottom + 4
-      const above = anchor.top - 4 - height
-      const y = below + height <= bottom ? below : Math.max(top, above)
-      let x = anchor.right - width
-      if (y < anchor.bottom && y + height > anchor.top) {
-        x = anchor.left - width - 6 >= bounds.left ? anchor.left - width - 6 : anchor.right + 6
-      }
-      const origin = menu.offsetParent.getBoundingClientRect()
-      menu.style.left = `${Math.max(bounds.left + 8, Math.min(bounds.right - width - 8, x)) - origin.left}px`
-      menu.style.top = `${y - origin.top}px`
-    }
-    place()
-    const observer = new ResizeObserver(place)
-    observer.observe(menu)
-    observer.observe(region)
-    region.addEventListener('scroll', place)
+    const release = placeCardMenu(menu, region, trigger, () => setPopover(null))
     const onOutside = (event: Event) => {
       if (!cardRef.current?.contains(event.target as Node)) {
         setPopover(null)
@@ -192,8 +160,7 @@ export const NoteCard = memo(function NoteCard({
     document.addEventListener('focusin', onOutside)
     document.addEventListener('keydown', onEscape)
     return () => {
-      observer.disconnect()
-      region.removeEventListener('scroll', place)
+      release()
       document.removeEventListener('mousedown', onOutside)
       document.removeEventListener('focusin', onOutside)
       document.removeEventListener('keydown', onEscape)
@@ -224,15 +191,26 @@ export const NoteCard = memo(function NoteCard({
 
   const canModify = !note.trashed && !editing
 
-  const handleImagePick = async (event: ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0]
-    event.target.value = ''
-    if (!file) return
-    const saved = await onAttachImage(file)
-    if (saved) {
-      await onPatch(note, { images: [...note.images, saved] })
+  useLayoutEffect(() => {
+    const card = cardRef.current
+    if (expanded || !card) return
+    const measure = () => {
+      const body = card.querySelector('.cn-card-body')
+      const cropped = Array.from(card.querySelectorAll('img')).some(image =>
+        image.naturalHeight * image.clientWidth > (image.clientHeight + 1) * image.naturalWidth)
+      setClipped(cropped || Boolean(body && body.scrollHeight > body.clientHeight + 1))
     }
-  }
+    const observer = new ResizeObserver(measure)
+    observer.observe(card)
+    card.addEventListener('load', measure, true)
+    measure()
+    return () => {
+      card.removeEventListener('load', measure, true)
+      observer.disconnect()
+    }
+  }, [expanded, plainBody, note.images])
+
+  const expandable = expanded || clipped || unchecked.length > 10 || (completedExpanded && checked.length > 6)
 
   return (
     <article
@@ -243,25 +221,15 @@ export const NoteCard = memo(function NoteCard({
       data-expanded={expanded}
       className={`cn-card ${selected ? 'is-selected' : ''} ${focused ? 'is-keyboard-focused' : ''} ${popover ? 'has-popover' : ''}`}
       style={{ backgroundColor: getNoteSurface(note.color) }}
-      onClick={(event) => {
-        if ((event.target as Element).closest('a, button, input, [role="checkbox"]')) return
-        if (popover) {
-          setPopover(null)
-          return
-        }
-        const selection = window.getSelection()
-        if (selection && !selection.isCollapsed && selection.containsNode(event.currentTarget, true)) return
-        onOpen(note.path)
+      onClick={event => {
+        if (popover && !(event.target as Element).closest('button, .cn-popover')) setPopover(null)
+      }}
+      onDoubleClick={event => {
+        if (note.trashed || selected || popover ||
+          (event.target as Element).closest('a, button, input, img, [role="checkbox"], .cn-popover')) return
+        onEdit(note)
       }}
     >
-      <input
-        ref={fileInputRef}
-        type="file"
-        accept="image/*"
-        hidden
-        onChange={(event) => void handleImagePick(event)}
-      />
-
       {!note.trashed && (!editing || selected) ? (
         <button
           type="button"
@@ -274,25 +242,13 @@ export const NoteCard = memo(function NoteCard({
             onSelectToggle(note.id)
           }}
         >
-          <Check size={13} strokeWidth={3} />
+          {selected && <Check size={13} strokeWidth={3} />}
         </button>
       ) : null}
 
-      {canModify ? (
-        <Button
-          variant="ghost"
-          size="icon"
-          className={`cn-card-pin ${note.pinned ? 'is-pinned' : ''}`}
-          title={note.pinned ? '取消置顶' : '置顶记事'}
-          aria-label={note.pinned ? '取消置顶' : '置顶记事'}
-          onClick={(event) => {
-            event.stopPropagation()
-            void onPatch(note, { pinned: !note.pinned, archived: false })
-          }}
-        >
-          <Pin size={16} />
-        </Button>
-      ) : null}
+      {note.pinned && !note.trashed && (
+        <span className="cn-card-pin" title="已置顶"><Pin size={15} aria-label="已置顶" /></span>
+      )}
 
       {!note.trashed ? (
         <div className="cn-card-side-actions" onClick={(event) => event.stopPropagation()}>
@@ -327,14 +283,7 @@ export const NoteCard = memo(function NoteCard({
                   onDelete={() => void onMoveToTrash(note)}
                   onDuplicate={() => void onDuplicate(note)}
                   onCopyText={() => onCopyText(note)}
-                  onAddImage={() => fileInputRef.current?.click()}
                   onToggleArchive={() => void onToggleArchive(note)}
-                  onToggleChecklist={() => void onPatch(note, {
-                    isChecklist: !note.isChecklist,
-                    content: note.isChecklist
-                      ? checklistToMarkdown(note.content)
-                      : markdownToChecklist(note.content),
-                  })}
                 />
               )}
             </div>
@@ -352,7 +301,7 @@ export const NoteCard = memo(function NoteCard({
 
       <div className="cn-card-inner">
         {editing && !note.trashed ? (
-          <Badge variant="secondary" className="cn-card-editing">编辑中</Badge>
+          <Badge variant="secondary" className="cn-card-editing">有修改草稿</Badge>
         ) : null}
         {note.title ? (
           <h3 className="cn-card-title">{highlightText(note.title, searchQuery)}</h3>
@@ -508,7 +457,7 @@ export const NoteCard = memo(function NoteCard({
         </div>
       ) : null}
 
-      <div className="cn-card-toolbar" onClick={(event) => event.stopPropagation()}>
+      {(expandable || note.trashed) && <div className="cn-card-toolbar" onClick={(event) => event.stopPropagation()}>
         {note.trashed ? (
           <div className="cn-card-toolbar-actions">
             <Button
@@ -529,7 +478,7 @@ export const NoteCard = memo(function NoteCard({
             </Button>
           </div>
         ) : null}
-        <Button
+        {expandable && <Button
           variant="ghost"
           size="icon-sm"
           aria-label={expanded ? '收起笔记' : '展开笔记'}
@@ -538,8 +487,8 @@ export const NoteCard = memo(function NoteCard({
           onClick={() => onOpen(note.path)}
         >
           <ChevronDown size={15} />
-        </Button>
-      </div>
+        </Button>}
+      </div>}
     </article>
   )
 })

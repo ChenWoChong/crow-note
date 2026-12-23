@@ -3,13 +3,15 @@ import type { useSidebar } from '../hooks/useSidebar'
 
 export function PaneEdge({ pane }: { pane: ReturnType<typeof useSidebar> }) {
   const { name, collapsed, preview, resizing } = pane
-  const label = (collapsed ? (preview ? '固定' : '展开') : '收起') + (name === 'sidebar' ? '侧栏' : '笔记目录')
+  const title = { sidebar: '侧栏', index: '笔记目录', composer: '新建区' }[name]
+  const label = (!pane.canCollapse ? '调整' : collapsed ? (preview ? '固定' : '展开') : '收起') + title
   const pending = useRef<number | undefined>(undefined)
   useEffect(() => () => window.clearTimeout(pending.current), [])
 
   return (
     <button type="button" className="cn-sidebar-edge" data-resizing={resizing}
-      aria-label={label} aria-expanded={!collapsed} aria-controls={name === 'sidebar' ? 'cn-navigation' : 'cn-index'}
+      aria-label={label} aria-expanded={pane.canCollapse ? !collapsed : undefined}
+      aria-controls={name === 'sidebar' ? 'cn-navigation' : 'cn-' + name}
       title={label + ' · 拖动调宽，双击分隔线重置'}
       {...pane.pointerHandlers}
       onPointerDown={event => {
@@ -18,6 +20,10 @@ export function PaneEdge({ pane }: { pane: ReturnType<typeof useSidebar> }) {
       }}
       onClick={event => {
         if (event.detail && pane.didDrag.current) return
+        if (!pane.canCollapse) {
+          if (event.detail === 2 || !event.detail) pane.reset()
+          return
+        }
         const handle = event.currentTarget.firstElementChild!.getBoundingClientRect()
         if (!event.detail || (event.clientY >= handle.top && event.clientY <= handle.bottom)) pane.toggle()
         else if (event.detail === 2) pane.reset()
@@ -28,7 +34,7 @@ export function PaneEdge({ pane }: { pane: ReturnType<typeof useSidebar> }) {
         event.preventDefault()
         pane.adjust(event.key === 'ArrowLeft' ? -12 : 12)
       }}>
-      <span aria-hidden="true" />
+      {pane.canCollapse && <span aria-hidden="true" />}
     </button>
   )
 }

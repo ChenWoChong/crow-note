@@ -24,7 +24,7 @@
 | 路径 | 职责 | 边界限制 |
 | :--- | :--- | :--- |
 | `src/main.tsx` | React 挂载入口与全局样式引入 | 仅做根节点挂载，不承载业务逻辑 |
-| `src/App.tsx` | 应用主壳、列表选中路径与内嵌编辑、卡片展开与草稿切换、全局快捷键调度、弹窗编排 | 不直接调用 Tauri IPC 或操作存储 |
+| `src/App.tsx` | 应用主壳、列表选中路径与内嵌编辑、卡片展开、原位编辑会话与草稿切换、全局快捷键调度、弹窗编排 | 不直接调用 Tauri IPC 或操作存储 |
 | `src/components/` | 纯表现与局部交互组件（Header/Sidebar/Card/Composer/Modal/Popovers/Editors） | 通过 Props 接收数据与回调，严禁直接 import `lib/tauri.ts` 或调用 `invoke` |
 | `src/components/ui/` | Maia 基础组件，使用 `src/lib/utils.ts` 的 `cn` 合并样式 | 不依赖笔记、路由或存储，组件只接收属性与回调 |
 | `src/hooks/useNoteVault.ts` | 笔记库状态与业务编排（加载、筛选、排序、CRUD、批量、Undo、路由、主题） | 唯一允许调用 `src/lib/tauri.ts` 的业务层 |
@@ -97,10 +97,12 @@
   - `crow-note:theme`：`"light" | "dark"`
   - `crow-note:sidebar` 由 useSidebar 保存本机侧栏宽度和折叠偏好。临时预览和拖动中间值不写入存储，窗口变窄时保留首选宽度。
   - `crow-note:index` 独立保存列表目录的宽度和折叠偏好。章节和阅读进度从当前渲染内容计算，不写入 Markdown。
+  - `crow-note:composer` 记住宽窗口中新建区的首选宽度与空白折叠偏好。窄窗改用上下布局，保留宽屏偏好。
   - `crow-note:view`：`grid` 卡片（首次默认）和 `split` 列表。旧单列 `list` 回落卡片。卡片放大只改变编辑布局，保留历史滚动位置与视图偏好。
-  - `crow-note:drafts-v1:<vaultPath>`：由 useNoteVault 下的 useCardDrafts 按库保存当前卡片和后进先出的草稿栈。文本、标签、提醒、图片引用等沿用 SaveNotePayload。首次输入不会创建 Markdown 文件。草稿不参与正式笔记的搜索和排序，存储失败须提示。历史编辑按路径去重，提交前核对原件存在、未删除且与工作区最近加载的版本一致，放弃修改只移除草稿。
-  - 草稿的 `draftPosition` 仅用于保持右侧刻度的相对顺序。旧草稿按原栈顺序补齐。切换和恢复仍按最近使用顺序，提交前移除该字段，不进入正式笔记。
+  - `crow-note:drafts-v1:<vaultPath>`：由 useNoteVault 下的 useCardDrafts 按库保存新建草稿和按文件路径区分的修改稿，兼容已有草稿数组。文本、标签、提醒、图片引用等沿用 SaveNotePayload。首次输入不会创建 Markdown 文件。草稿不参与正式笔记的搜索和排序，存储失败须提示。打开编辑与写入草稿分离，首次实际改动后才暂存。新建区只切换无路径草稿，有其他新建稿时可用空白首项记住新建状态。历史编辑按路径去重，提交前核对原件存在、未删除且与工作区最近加载的版本一致，放弃修改只移除草稿。
+  - 草稿的 `draftPosition` 标识本地草稿及其光标位置。旧草稿按原栈顺序补齐。切换新建稿不改变刻度顺序，保存或放弃按身份移除单份草稿，提交前移除该字段，不进入正式笔记。
   - `crow-note:draft-positions-v1:<vaultPath>` 按草稿位置独立记忆光标、选区、清单行与滚动位置。切换或离开窗口时记录，草稿结束后清理，恢复失败不阻塞正文。
+  - 卡片视图和列表的草稿入口读取同一个本地集合。卡片保存由焦点所在编辑器发起，只写当前稿。新建命令、离开、缩小不提交。保存后新建区留空，旧卡恢复阅读态，其他编辑器保持独立。
   - 列表普通文档沿用 450ms 自动保存。存在卡片草稿时共享草稿并提示显式保存，避免覆盖已保存版本。附件通过已有资源写入接口保存，通用文件在正文中引用为相对 Markdown 链接，不随草稿丢弃自动删除，浏览器预览使用 Data URL。
   - `crow-note:browser-workspace-v1`：仅非 Tauri 浏览器预览模式存储序列化后的 `NoteWorkspace`
   - `crow-note:notified-reminders`：已触发过到期通知的提醒键（`<noteId>::<reminder>`）集合，随活跃提醒自动裁剪

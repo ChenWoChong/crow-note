@@ -7,6 +7,8 @@ import {
   List,
   ListOrdered,
   Quote,
+  Undo2,
+  Redo2,
   RemoveFormatting,
   Strikethrough,
   Type,
@@ -16,7 +18,9 @@ import type { NoteFormatAction } from './NoteMilkdown'
 import { Button } from './ui/button'
 
 interface FormatBarProps {
-  onAction: (action: NoteFormatAction) => void
+  canUndo?: boolean
+  canRedo?: boolean
+  onAction: (action: NoteFormatAction | 'undo' | 'redo') => void
 }
 
 const FORMAT_BUTTONS: { action: NoteFormatAction; title: string; icon: typeof Bold }[] = [
@@ -34,7 +38,7 @@ const FORMAT_BUTTONS: { action: NoteFormatAction; title: string; icon: typeof Bo
   { action: 'clearFormat', title: '清除格式 (⌘\\)', icon: RemoveFormatting },
 ]
 
-export function FormatBar({ onAction }: FormatBarProps) {
+export function FormatBar({ onAction, canUndo, canRedo }: FormatBarProps) {
   return (
     <div
       className="cn-format-bar"
@@ -42,6 +46,10 @@ export function FormatBar({ onAction }: FormatBarProps) {
       role="toolbar"
       aria-label="格式设置"
     >
+      <Button variant="ghost" size="icon" className="cn-format-btn" title="撤销" aria-label="撤销"
+        disabled={!canUndo} onClick={() => onAction('undo')}><Undo2 /></Button>
+      <Button variant="ghost" size="icon" className="cn-format-btn" title="重做" aria-label="重做"
+        disabled={!canRedo} onClick={() => onAction('redo')}><Redo2 /></Button>
       {FORMAT_BUTTONS.map(({ action, title, icon: Icon }) => (
         <Button
           key={action}

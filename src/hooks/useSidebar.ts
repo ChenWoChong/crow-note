@@ -3,6 +3,7 @@ import { APP_SLUG } from '../lib/brand'
 
 const panes = {
   sidebar: { min: 180, max: 360, closed: 72, initial: 196 },
+  composer: { min: 344, max: 760, closed: 44, initial: 0 },
   index: { min: 180, max: 420, closed: 26, initial: 0 },
 }
 
@@ -19,7 +20,7 @@ function readPreference(key: string, pane: typeof panes[keyof typeof panes]) {
   return { width: pane.initial, collapsed: false }
 }
 
-export function useSidebar(name: keyof typeof panes, left = 0) {
+export function useSidebar(name: keyof typeof panes, left = 0, canCollapse = true) {
   const pane = panes[name]
   const key = APP_SLUG + ':' + name
   const [preference, setPreference] = useState(() => readPreference(key, pane))
@@ -29,9 +30,12 @@ export function useSidebar(name: keyof typeof panes, left = 0) {
   const drag = useRef<{ id: number, offset: number, start: number } | null>(null)
   const didDrag = useRef(false)
   const resizing = dragWidth !== null
-  const limit = Math.min(pane.max, viewport - left - (name === 'sidebar' ? 588 : 378))
-  const preferred = preference.width || (viewport <= 960 ? 210 : Math.min(306, viewport * .23))
-  const collapsed = dragWidth === null ? preference.collapsed : dragWidth === pane.closed
+  const room = viewport - left
+  const reserve = { sidebar: 588, composer: 548, index: 378 }[name]
+  const limit = Math.min(pane.max, room - reserve)
+  const preferred = preference.width || (name === 'composer'
+    ? room * .36 : viewport <= 960 ? 210 : Math.min(306, viewport * .23))
+  const collapsed = canCollapse && (dragWidth === null ? preference.collapsed : dragWidth === pane.closed)
   const width = bounded(resizing && !collapsed ? dragWidth : preferred)
 
   useEffect(() => {
@@ -56,7 +60,7 @@ export function useSidebar(name: keyof typeof panes, left = 0) {
 
   function measure(x: number, offset: number) {
     const size = x - offset - left
-    return size < pane.min - 72 ? pane.closed : bounded(size)
+    return canCollapse && size < pane.min - 72 ? pane.closed : bounded(size)
   }
 
   const pointerHandlers = {
@@ -92,7 +96,8 @@ export function useSidebar(name: keyof typeof panes, left = 0) {
   }
 
   return {
-    name, width, collapsed, resizing, pointerHandlers, didDrag,
+    name, width, collapsed, resizing, pointerHandlers, didDrag, canCollapse,
+    fits: limit >= pane.min,
     occupied: collapsed ? pane.closed : width,
     preview: collapsed && preview,
     showPreview: () => { if (collapsed && !resizing) setPreview(true) },

@@ -94,7 +94,7 @@ export function useNoteVault() {
       : parseHashRoute(window.location.hash),
   )
 
-  const drafts = useCardDrafts(vaultPath, route)
+  const drafts = useCardDrafts(vaultPath, route, notes)
   const [sort, setSort] = useState<'default' | 'updated' | 'created' | 'title'>('default')
   const [theme, setTheme] = useState<ThemeMode>(loadInitialTheme)
   const [viewMode, setViewMode] = useState<WorkspaceView>(loadInitialView)

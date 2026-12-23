@@ -82,7 +82,7 @@ export function routeTitle(route: AppRoute): string {
 
 export function hasCardContent(card: SaveNotePayload) {
   const text = card.isChecklist ? card.content.replace(/^\s*[-*] \[[ xX]\]/gm, '') : card.content
-  return Boolean(card.path || card.title.trim() || text.trim() || card.images.length)
+  return Boolean(card.title.trim() || text.trim() || card.images.length)
 }
 
 export function parseChecklist(markdown: string): ChecklistItem[] {

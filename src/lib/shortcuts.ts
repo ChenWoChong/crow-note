@@ -13,7 +13,7 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
     title: '导航',
     items: [
       { keys: 'j / k', desc: '转到下一条/上一条记事' },
-      { keys: 'Enter', desc: '展开或收起历史卡片，列表打开文档' },
+      { keys: 'Enter', desc: '长卡展开或收起，短卡编辑，列表打开文档' },
       { keys: 'Shift + j / k', desc: '将记事移至下一个/上一个位置' },
       { keys: '⌘ + o / p', desc: '转至下一个/上一个清单项' },
       { keys: '⌘ + Shift + o / p', desc: '将清单项移至下一个/上一个位置' },
@@ -23,7 +23,7 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
     title: '应用',
     items: [
       { keys: 'c', desc: '聚焦输入卡片或新建文档' },
-      { keys: '⌘ + n', desc: '保存当前卡片，开始新笔记' },
+      { keys: '⌘ + n', desc: '暂存当前卡片，开始新笔记' },
       { keys: 'l', desc: '创建新清单' },
       { keys: '/, ⌘ + k', desc: '搜索记事' },
       { keys: '⌘ + a', desc: '选择所有记事' },
@@ -44,7 +44,7 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
     title: '编辑器',
     items: [
       { keys: 'Esc', desc: '关闭菜单、缩小或退出输入，保留草稿' },
-      { keys: '⌘ + Enter / ⌘ + s', desc: '保存卡片并恢复上一张草稿，或保存列表文档' },
+      { keys: '⌘ + Enter / ⌘ + s', desc: '记下新卡、保存当前修改或保存列表文档' },
       { keys: '⌘ + Shift + 8 / 9', desc: '切换复选框' },
       { keys: '⌘ + ] / [', desc: '缩进/减少缩进列表项' },
       { keys: '⌘ + b', desc: '粗体' },

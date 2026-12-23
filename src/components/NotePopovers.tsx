@@ -1,6 +1,6 @@
 import {
-  Archive, ArchiveRestore, ArrowLeft, Bell, Check, CheckSquare, ChevronRight, Copy,
-  DropletOff, Files, Image as ImageIcon, Palette, Plus, Search, Tag, Trash2, X,
+  Archive, ArchiveRestore, ArrowLeft, Bell, Check, ChevronRight, Copy,
+  DropletOff, Files, Palette, Pin, PinOff, Plus, Search, Tag, Trash2, X,
 } from 'lucide-react'
 import type { Note, SaveNotePayload } from '../types/note'
 import { useMemo, useState } from 'react'
@@ -285,15 +285,14 @@ interface NoteMoreMenuProps {
   onPatch: (note: Note, patch: Partial<SaveNotePayload>) => Promise<unknown>
   onDelete: () => void
   onDuplicate: () => void
-  onToggleChecklist: () => void
+  documentPage?: boolean
   onCopyText: () => void
-  onAddImage: () => void
   onToggleArchive: () => void
 }
 
 export function NoteMoreMenu({
   panel, onPanel, note, allLabels, onCreateLabel, onPatch,
-  onDelete, onDuplicate, onToggleChecklist, onCopyText, onAddImage, onToggleArchive,
+  onDelete, onDuplicate, documentPage, onCopyText, onToggleArchive,
 }: NoteMoreMenuProps) {
   const back = () => onPanel('more')
   const close = () => onPanel(null)
@@ -328,7 +327,7 @@ export function NoteMoreMenu({
   }
 
   const action = (label: string, Icon: typeof Bell, run: () => void) => (
-    <button type="button" className="cn-menu-item" role="menuitem" onClick={() => {
+    <button type="button" className={run === onDelete ? 'cn-menu-item cn-danger-text' : 'cn-menu-item'} role="menuitem" onClick={() => {
       close()
       run()
     }}>
@@ -343,14 +342,15 @@ export function NoteMoreMenu({
   )
   return (
     <div className="cn-popover cn-more-menu" onClick={event => event.stopPropagation()} role="menu">
+      {!documentPage && action(note.pinned ? '取消置顶' : '置顶记事', note.pinned ? PinOff : Pin,
+        () => void onPatch(note, { pinned: !note.pinned, archived: false }))}
+      {!documentPage && submenu('添加标签', Tag, 'labels')}
       {submenu('提醒我', Bell, 'reminder')}
       {submenu('背景选项', Palette, 'color')}
-      {submenu('添加标签', Tag, 'labels')}
-      {action('添加图片', ImageIcon, onAddImage)}
-      {action(note.isChecklist ? '隐藏复选框' : '显示复选框', CheckSquare, onToggleChecklist)}
       <hr />
       {action('复制 Markdown 文本', Copy, onCopyText)}
       {note.path && action('制作副本', Files, onDuplicate)}
+      {note.path && <hr />}
       {note.path && action(note.archived ? '取消归档' : '归档', note.archived ? ArchiveRestore : Archive, onToggleArchive)}
       {note.path && action('删除记事', Trash2, onDelete)}
     </div>

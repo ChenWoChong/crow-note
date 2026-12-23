@@ -4,7 +4,6 @@ import {
   Clock,
   Maximize2,
   Minimize2,
-  Copy,
   Ellipsis,
   Tag,
   Pin,
@@ -427,10 +426,6 @@ export function NoteModal({
                   title={note.pinned ? '取消置顶' : '置顶记事'} aria-label={note.pinned ? '取消置顶' : '置顶记事'}>
                   <Pin />
                 </Button>
-                <Button variant="ghost" size="icon" title="复制 Markdown 文本" aria-label="复制 Markdown 文本"
-                  className="cn-document-copy" onClick={() => onCopyText(draft)}>
-                  <Copy />
-                </Button>
                 <Button variant="ghost" size="icon" title="添加标签" aria-label="添加标签"
                   aria-expanded={popover === 'labels'} onClick={() => setPopover(popover === 'labels' ? null : 'labels')}>
                   <Tag />
@@ -444,12 +439,11 @@ export function NoteModal({
                   {popover && (
                     <NoteMoreMenu panel={popover} onPanel={setPopover}
                       note={draft} allLabels={allLabels} onCreateLabel={onCreateLabel} onPatch={onPatch}
-                      onAddImage={() => fileInputRef.current?.click()}
+                      documentPage
                       onToggleArchive={() => moveDocument(onToggleArchive)}
                       onDelete={() => moveDocument(onMoveToTrash)}
                       onDuplicate={() => void onDuplicate(draft)}
                       onCopyText={() => onCopyText(draft)}
-                      onToggleChecklist={toggleChecklistMode}
                     />
                   )}
                 </div>

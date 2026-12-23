@@ -1,9 +1,9 @@
-import { useCallback, useMemo, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useMemo, useSyncExternalStore } from 'react'
 import { APP_SLUG } from '../lib/brand'
 import { getReminderPresets, hasCardContent } from '../lib/notes'
 import type { AppRoute, Note, SaveNotePayload } from '../types/note'
 
-type Draft = SaveNotePayload & { updatedAt?: number, draftPosition?: number }
+export type Draft = SaveNotePayload & { updatedAt?: number, draftPosition?: number }
 
 export interface DraftPlace {
   scroll: number
@@ -90,7 +90,7 @@ function cardStore(vaultPath: string | null) {
     },
     update(change: (cards: Draft[]) => Draft[]) {
       if (!key) return
-      // A switch changes the restore stack, but leaves each tick in its original place.
+      // Positions identify drafts even when the active new card changes.
       const cards = change(state.cards).map(card => card.draftPosition == null
         ? { ...card, draftPosition: ++lastPosition } : card)
       if (cards.length < state.cards.length) places.prune(cards)
@@ -112,35 +112,74 @@ function cardStore(vaultPath: string | null) {
   }
 }
 
-// A blank active slot can sit above a non-empty stack after Cmd+N.
-export function useCardDrafts(vaultPath: string | null, route: AppRoute) {
+export function sameCard(a: Draft, b: Note) {
+  // Milkdown adds a final newline when serializing an edit (including undo).
+  return a.id === b.id && a.title.trim() === b.title.trim() &&
+    a.content.replace(/\n$/, '') === b.content.replace(/\n$/, '') &&
+    a.color === b.color && a.pinned === b.pinned && a.archived === b.archived &&
+    a.reminder === b.reminder && a.isChecklist === b.isChecklist &&
+    a.labels.length === b.labels.length && a.labels.every((label, i) => label === b.labels[i]) &&
+    a.images.length === b.images.length && a.images.every((image, i) => image === b.images[i])
+}
+
+export function useCardDrafts(vaultPath: string | null, route: AppRoute, notes: Note[]) {
   const store = useMemo(() => cardStore(vaultPath), [vaultPath])
   const { cards, error } = useSyncExternalStore(store.subscribe, store.snapshot)
   const { update } = store
-  const current = cards[0] ?? blankCard(route)
-  const editing = new Set(cards.flatMap(card => card.path ? [card.path] : []))
+  const originals = useMemo(() => new Map(notes.map(note => [note.path, note])), [notes])
+  const newCards = cards.filter(card => !card.path)
+  const current = newCards[0] ?? blankCard(route)
+  const edits = new Map<string, Draft>()
+  for (const card of cards) {
+    if (!card.path) continue
+    const note = originals.get(card.path)
+    // Earlier releases created a draft merely by opening an editor.
+    if (!note || !sameCard(card, note)) edits.set(card.path, card)
+  }
+  // Discard legacy snapshots only when their contents match the saved note.
+  // Otherwise the next edit in list view could revive one as a stale draft.
+  useEffect(() => {
+    const redundant = cards.filter(card => {
+      const note = card.path && originals.get(card.path)
+      return note && sameCard(card, note)
+    })
+    if (redundant.length) update(stack => stack.filter(card => !redundant.includes(card)))
+  }, [cards, originals, update])
 
-  function patch(index: number, changes: Partial<Draft>) {
+  const editing = new Set(edits.keys())
+  const pending = [...newCards.filter(hasCardContent), ...edits.values()]
+
+  // Merge synchronous editor events against the latest snapshot, never an array
+  // index captured before another card was opened or saved.
+  function patch(original: Note | undefined, changes: Partial<SaveNotePayload>) {
     update(stack => {
-      const next = [...stack]
-      next[index] = { ...(stack[index] ?? blankCard(route)), ...changes }
-      return next
+      const index = stack.findIndex(card => original ? card.path === original.path : !card.path)
+      const previous = stack[index]
+      const base = original && (!previous || sameCard(previous, original)) ? original : previous ?? blankCard(route)
+      const next = { ...base, ...changes }
+      if (original && sameCard(next, original)) return stack.filter((_, i) => i !== index)
+      if (index < 0) return [next, ...stack]
+      return stack.map((card, i) => i === index ? next : card)
     })
   }
 
   const activate = useCallback((card: Draft) => {
-    update(stack => [card, ...stack.filter(item => item !== card && hasCardContent(item) &&
-      (!card.path || item.path !== card.path))])
+    update(stack => {
+      const others = stack.filter(item => item.path ||
+        (hasCardContent(item) && item.draftPosition !== card.draftPosition))
+      if (!hasCardContent(card) && !card.isChecklist && !others.some(item => !item.path)) return others
+      return [card, ...others]
+    })
   }, [update])
 
-  const edit = useCallback((note: Note) => {
-    activate(store.snapshot().cards.find(card => card.path === note.path) ?? note)
-  }, [activate, store])
-
-  function finish(index: number, nextBlank = false) {
+  function finish(card: Draft) {
     update(stack => {
-      const remaining = stack.filter((_, i) => i !== index)
-      return nextBlank && remaining.length ? [blankCard(route), ...remaining] : remaining
+      const remaining = stack.filter(item => item.draftPosition !== card.draftPosition)
+      const active = stack.find(item => !item.path)
+      if (!card.path && active?.draftPosition === card.draftPosition && remaining.some(item => !item.path)) {
+        remaining.unshift(blankCard(route))
+      }
+      return remaining
     })
   }
 
@@ -159,5 +198,5 @@ export function useCardDrafts(vaultPath: string | null, route: AppRoute) {
     }))
   }
 
-  return { cards, current, places: store.places, editing, patch, activate, edit, finish, changeLabel, warning: error }
+  return { newCards, current, places: store.places, edits, editing, pending, patch, activate, finish, changeLabel, warning: error }
 }
