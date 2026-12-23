@@ -10,6 +10,7 @@
 - **默认笔记库自动初始化**
   - 触发入口：应用启动且 `localStorage["crow-note:last-vault"]` 为空或加载失败（`useNoteVault.ts` → `get_default_vault`）。
   - 预期行为：桌面端在文档目录（无法定位时回退至应用数据目录）打开或创建 `Crow Note`。新库不预置示例笔记或标签。浏览器使用 `localStorage["crow-note:browser-workspace-v1"]` 读写工作区，新工作区使用 `/local/Crow Note`。
+  - 本机开发、测试安装命令 `npm run install:local` 在应用复制成功后单独导入「排版精选 10」。仅写默认库的专用子目录，重复安装不覆盖。用 `npm run samples -- delete` 移除并停用，`npm run samples -- import` 恢复。正式包和应用启动流程保持不变。
 - **切换本地笔记库目录**
   - 触发入口：侧栏底部库名按钮（`.cn-sidebar-footer`）或设置菜单 →「切换本地笔记库目录…」。
   - 预期行为：桌面端弹出系统目录选择框（`@tauri-apps/plugin-dialog`），选中后重新扫描目标目录并持久化路径至 `crow-note:last-vault`。默认库显示「默认库」，其他位置显示目录名，悬停可查看完整路径。

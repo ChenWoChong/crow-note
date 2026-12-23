@@ -41,11 +41,18 @@ npm run tauri:dev
 npm run tauri:build
 ```
 
+### 本机测试安装
+
+确认可以替换本机应用并退出 Crow Note 后，运行 `npm run install:local`。该命令把已验证的 release 构建安装到 `/Applications`，成功后自动导入「排版精选 10」及 12 张本地配图。调试构建用 `CROW_NOTE_PROFILE=debug npm run install:local`。正式安装包不含测试数据。
+
+样本只放在 `~/Documents/Crow Note/Crow-Note-10`，重复安装保留已有内容。用 `npm run samples -- delete` 把这一组移到废纸篓，后续安装也会跳过。用 `npm run samples -- import` 恢复原始样本并重新开启自动导入。应用已打开时，刷新默认库即可查看。若默认库已开启云同步，样本笔记也可能同步，脚本仅清理本机。
+
 ## 校验
 
 ```bash
 npm run lint
 npm run build
+node --test scripts/sample-notes.test.mjs
 cargo test --manifest-path src-tauri/Cargo.toml
 ```
 

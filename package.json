@@ -11,6 +11,8 @@
     "tauri": "tauri",
     "tauri:dev": "tauri dev",
     "tauri:build": "tauri build",
+    "install:local": "ditto \"src-tauri/target/${CROW_NOTE_PROFILE:-release}/bundle/macos/Crow Note.app\" \"${CROW_NOTE_APPLICATIONS:-/Applications}/Crow Note.app\" && node scripts/sample-notes.mjs auto",
+    "samples": "node scripts/sample-notes.mjs",
     "typecheck": "tsc -b",
     "lint": "oxlint"
   },
