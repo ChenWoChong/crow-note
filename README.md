@@ -41,11 +41,25 @@ npm run tauri:dev
 npm run tauri:build
 ```
 
+## 桌面端 Markdown 测试库
+
+在项目根目录运行 `npm run test-notes -- create`，然后在 Crow Note 桌面端点击侧栏底部库名，选择项目下的 `test-vault.local`。已经打开该库时点刷新即可。浏览器预览使用自己的存储，无法读取这个目录。
+
+共 120 篇，正文从 8 到 2000 字符分为 40 档，每档各有文字、代码、代码与文字混排 1 篇。长度包含 Markdown 标记和换行，不含文件头和末尾换行。可按标签筛选，或搜索「1500 字符」查看单个长代码块。重复创建只补缺失文件。
+
+```bash
+npm run test-notes -- delete        # 预览删除数量
+npm run test-notes -- delete --yes  # 永久删除样例和配图
+```
+
+删除前先切回原笔记库。脚本只删除测试库中匹配预设文件名和笔记 ID 的样例（包括已编辑的样例），以及内容未变的测试配图。其他文件和目录会保留。
+
 ## 校验
 
 ```bash
 npm run lint
 npm run build
+node --test scripts/sample-notes.test.mjs
 cargo test --manifest-path src-tauri/Cargo.toml
 ```
 

@@ -11,6 +11,7 @@
     "tauri": "tauri",
     "tauri:dev": "tauri dev",
     "tauri:build": "tauri build",
+    "test-notes": "node scripts/sample-notes.mjs",
     "typecheck": "tsc -b",
     "lint": "oxlint"
   },
