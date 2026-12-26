@@ -17,7 +17,8 @@ import {
   Trash2,
   X,
 } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef } from 'react'
+import { usePopover } from '../hooks/usePopover'
 import { isComposing } from '../lib/shortcuts'
 import { getColorLabel, NOTE_COLORS, routeTitle } from '../lib/notes'
 import type { AppRoute, SearchTypeFilter, ThemeMode, ViewMode } from '../types/note'
@@ -99,34 +100,9 @@ export function AppHeader({
   onBulkTrash,
   allLabels,
 }: AppHeaderProps) {
-  const [settingsOpen, setSettingsOpen] = useState(false)
-  const [bulkPopover, setBulkPopover] = useState<'color' | 'label' | null>(null)
-
-  const settingsRef = useRef<HTMLDivElement>(null)
+  const headerRef = useRef<HTMLElement>(null)
   const searchInputRef = useRef<HTMLInputElement>(null)
-
-  useEffect(() => {
-    const onDocClick = (event: MouseEvent) => {
-      if (settingsRef.current && !settingsRef.current.contains(event.target as Node)) {
-        setSettingsOpen(false)
-      }
-    }
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (isComposing(event)) return
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
-        if (document.querySelector('[aria-modal="true"]')) return
-        event.preventDefault()
-        onEnterSearch()
-        window.requestAnimationFrame(() => searchInputRef.current?.focus())
-      }
-    }
-    document.addEventListener('mousedown', onDocClick)
-    window.addEventListener('keydown', onKeyDown)
-    return () => {
-      document.removeEventListener('mousedown', onDocClick)
-      window.removeEventListener('keydown', onKeyDown)
-    }
-  }, [onEnterSearch])
+  const [popover, setPopover] = usePopover<'settings' | 'color' | 'label'>(headerRef)
 
   const vaultName = isDefaultVault ? '默认库' : vaultPath?.split(/[\\/]/).filter(Boolean).at(-1) ?? '笔记库'
   const inSearch = route.kind === 'search'
@@ -138,7 +114,7 @@ export function AppHeader({
 
   if (selectedCount > 0) {
     return (
-      <header className="cn-header cn-header--selection" data-tauri-drag-region>
+      <header ref={headerRef} className="cn-header cn-header--selection" data-tauri-drag-region>
         <div className="cn-header-left">
           <button
             type="button"
@@ -164,18 +140,20 @@ export function AppHeader({
             <button
               type="button"
               className="cn-icon-btn cn-icon-btn--lg"
-              onClick={() => setBulkPopover((p) => (p === 'color' ? null : 'color'))}
+              onClick={() => setPopover((p) => (p === 'color' ? null : 'color'))}
               title="背景选项"
+              aria-haspopup="dialog"
+              aria-expanded={popover === 'color'}
             >
               <Palette size={19} />
             </button>
-            {bulkPopover === 'color' ? (
+            {popover === 'color' ? (
               <ColorPalettePopover
                 currentColor="default"
                 theme={theme}
                 onSelect={(color) => {
                   onBulkColor(color)
-                  setBulkPopover(null)
+                  setPopover(null)
                 }}
               />
             ) : null}
@@ -184,18 +162,20 @@ export function AppHeader({
             <button
               type="button"
               className="cn-icon-btn cn-icon-btn--lg"
-              onClick={() => setBulkPopover((p) => (p === 'label' ? null : 'label'))}
+              onClick={() => setPopover((p) => (p === 'label' ? null : 'label'))}
               title="添加标签"
+              aria-haspopup="dialog"
+              aria-expanded={popover === 'label'}
             >
               <Tag size={19} />
             </button>
-            {bulkPopover === 'label' ? (
+            {popover === 'label' ? (
               <LabelPickerPopover
                 allLabels={allLabels}
                 selectedLabels={[]}
                 onToggleLabel={(label) => {
                   onBulkToggleLabel(label)
-                  setBulkPopover(null)
+                  setPopover(null)
                 }}
                 onCreateAndAddLabel={onBulkCreateLabel}
               />
@@ -223,7 +203,7 @@ export function AppHeader({
   }
 
   return (
-    <header className={`cn-header${inSearch ? ' cn-header--search' : ''}`} data-tauri-drag-region>
+    <header ref={headerRef} className={`cn-header${inSearch ? ' cn-header--search' : ''}`} data-tauri-drag-region>
       <div className="cn-header-left">
         <button
           type="button"
@@ -386,24 +366,27 @@ export function AppHeader({
           {viewMode === 'grid' ? <Rows3 size={19} /> : <LayoutGrid size={19} />}
         </button>
 
-        <div className="cn-popover-anchor" ref={settingsRef}>
+        <div className="cn-popover-anchor">
           <button
             type="button"
             className="cn-icon-btn cn-icon-btn--lg"
-            onClick={() => setSettingsOpen((prev) => !prev)}
+            onClick={() => setPopover((p) => (p === 'settings' ? null : 'settings'))}
+            aria-haspopup="menu"
+            aria-expanded={popover === 'settings'}
             title="设置"
             aria-label="设置"
           >
             <Settings size={19} />
           </button>
-          {settingsOpen ? (
+          {popover === 'settings' ? (
             <div className="cn-popover cn-settings-menu" role="menu">
               <button
                 type="button"
                 className="cn-menu-item"
+                role="menuitem"
                 onClick={() => {
                   onToggleTheme()
-                  setSettingsOpen(false)
+                  setPopover(null)
                 }}
               >
                 {theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />}
@@ -412,10 +395,11 @@ export function AppHeader({
               <button
                 type="button"
                 className="cn-menu-item"
+                role="menuitem"
                 onClick={() => {
-                  settingsRef.current?.querySelector('button')?.focus()
+                  headerRef.current?.querySelector<HTMLButtonElement>('[aria-haspopup="menu"]')?.focus()
                   onOpenShortcuts()
-                  setSettingsOpen(false)
+                  setPopover(null)
                 }}
               >
                 <Keyboard size={15} />
@@ -424,9 +408,10 @@ export function AppHeader({
               <button
                 type="button"
                 className="cn-menu-item"
+                role="menuitem"
                 onClick={() => {
                   onOpenVault()
-                  setSettingsOpen(false)
+                  setPopover(null)
                 }}
               >
                 <FolderOpen size={15} />

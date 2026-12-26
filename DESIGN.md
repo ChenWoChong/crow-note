@@ -128,7 +128,7 @@
 - **资源导出**：在 macOS 安装项目依赖后，从仓库根目录运行 `bash assets/brand/export.sh`。脚本将彩色和珍珠白矢量稿分别导出为同目录的 `crow-color.png` 和 `crow-pearl.png`（2000 × 2000 透明底）。深色顶栏的 `public/crow-dark.png` 由 `crow-pearl.svg` 导出。浅色顶栏、浏览器标签页和桌面图标沿用 `originals/` 中的原图，`crow-app.svg` 控制黑底图标的圆角与留白。详见[品牌图标使用指南](assets/brand/README.md)。
 - **图标库**：统一使用 `lucide-react`，常用尺寸为 `10–13px`（胶囊/内联小图标）、`14–16px`（卡片/弹窗/菜单工具栏）、`18–20px`（顶栏/侧边栏主图标）、`96px`（`strokeWidth={1.1}` 空状态占位图标）。
 - **核心交互模式**：
-  - 浮层关闭：点击外部或按 `Esc` 关闭；Popover 优先级高于外层创建栏/弹窗（先按 `Esc` 关 Popover，再按 `Esc` 关容器）。
+  - 浮层关闭：点击外部或按 `Esc` 关闭；Popover 优先级高于外层创建栏/弹窗（先按 `Esc` 关 Popover，再按 `Esc` 关容器）。设置与更多菜单支持 ↑/↓ 和 Home/End，调色板可用四向键，标签选择器可用 ↑/↓。按 Esc 后归还触发按钮焦点。
   - 危险操作：删除标签、永久删除单条记事、清空回收站均必须复用 `ConfirmDialog` 并设置 `destructive`。
   - 反馈提示：可逆状态变更（归档、移至回收站、批量变更）须通过 `showToast(msg, undo)` 弹出 Snackbar。
 

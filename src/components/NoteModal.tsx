@@ -31,6 +31,7 @@ import {
   markdownToChecklist,
   resolveImageSrc,
 } from '../lib/notes'
+import { usePopover } from '../hooks/usePopover'
 import { useImageUpload } from '../hooks/useImageUpload'
 import { useModalFocus } from '../hooks/useModalFocus'
 import { focusToolbarFirstButton, hasPrimaryModifier, isComposing } from '../lib/shortcuts'
@@ -82,7 +83,6 @@ export function NoteModal({
   const [content, setContent] = useState(note.content)
   const [closing, setClosing] = useState(false)
   const [formatBarOpen, setFormatBarOpen] = useState(false)
-  const [popover, setPopover] = useState<'color' | 'reminder' | 'more' | 'labels' | null>(null)
   const [editorResetKey, setEditorResetKey] = useState(0)
 
   const fileInputRef = useRef<HTMLInputElement>(null)
@@ -174,10 +174,8 @@ export function NoteModal({
     }
   }, [])
 
-  const modalRef = useModalFocus(() => {
-    if (popover) setPopover(null)
-    else void handleClose()
-  })
+  const modalRef = useModalFocus(() => void handleClose())
+  const [popover, setPopover] = usePopover<'color' | 'reminder' | 'more' | 'labels'>(modalRef)
 
   const toggleChecklistMode = async () => {
     if (note.trashed) return
@@ -245,10 +243,7 @@ export function NoteModal({
         inert={closing}
         aria-busy={closing || uploading}
         style={{ backgroundColor: surface.background, borderColor: surface.borderColor }}
-        onClick={(event) => {
-          event.stopPropagation()
-          if (popover) setPopover(null)
-        }}
+        onClick={(event) => event.stopPropagation()}
         onKeyDownCapture={handleModalKeyDownCapture}
         onPasteCapture={note.trashed ? undefined : onPaste}
         role="dialog"
@@ -435,6 +430,8 @@ export function NoteModal({
                   type="button"
                   className="cn-icon-btn"
                   title="背景选项"
+                  aria-haspopup="dialog"
+                  aria-expanded={popover === 'color'}
                   onClick={() => setPopover((p) => (p === 'color' ? null : 'color'))}
                 >
                   <Palette size={16} />
@@ -456,6 +453,8 @@ export function NoteModal({
                   type="button"
                   className="cn-icon-btn"
                   title="提醒我"
+                  aria-haspopup="dialog"
+                  aria-expanded={popover === 'reminder'}
                   onClick={() => setPopover((p) => (p === 'reminder' ? null : 'reminder'))}
                 >
                   <Bell size={16} />
@@ -492,6 +491,8 @@ export function NoteModal({
                   type="button"
                   className="cn-icon-btn"
                   title="更多"
+                  aria-haspopup="menu"
+                  aria-expanded={popover === 'more' || popover === 'labels'}
                   onClick={() => setPopover((p) => (p === 'more' ? null : 'more'))}
                 >
                   <MoreVertical size={16} />

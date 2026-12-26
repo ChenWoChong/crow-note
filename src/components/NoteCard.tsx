@@ -15,7 +15,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from 'react'
+import { useMemo, useRef, useState, type ChangeEvent, type ReactNode } from 'react'
 import {
   checklistToMarkdown,
   extractLinks,
@@ -27,7 +27,7 @@ import {
   resolveImageSrc,
   stripMarkdownSyntax,
 } from '../lib/notes'
-import { isComposing } from '../lib/shortcuts'
+import { usePopover } from '../hooks/usePopover'
 import type { Note, SaveNotePayload, ThemeMode } from '../types/note'
 import {
   ColorPalettePopover,
@@ -116,31 +116,11 @@ export function NoteCard({
   onCreateLabel,
   onAttachImage,
 }: NoteCardProps) {
-  const [popover, setPopover] = useState<'color' | 'reminder' | 'more' | 'labels' | null>(null)
   const [completedExpanded, setCompletedExpanded] = useState(true)
 
   const cardRef = useRef<HTMLElement>(null)
+  const [popover, setPopover] = usePopover<'color' | 'reminder' | 'more' | 'labels'>(cardRef)
   const fileInputRef = useRef<HTMLInputElement>(null)
-
-  useEffect(() => {
-    if (!popover) return
-    const onOutside = (event: MouseEvent) => {
-      if (cardRef.current && !cardRef.current.contains(event.target as Node)) {
-        setPopover(null)
-      }
-    }
-    const onEscape = (event: KeyboardEvent) => {
-      if (!isComposing(event) && event.key === 'Escape') {
-        setPopover(null)
-      }
-    }
-    document.addEventListener('mousedown', onOutside)
-    window.addEventListener('keydown', onEscape)
-    return () => {
-      document.removeEventListener('mousedown', onOutside)
-      window.removeEventListener('keydown', onEscape)
-    }
-  }, [popover])
 
   const surface = getNoteSurface(note.color, theme)
   const checklistItems = useMemo(
@@ -405,6 +385,8 @@ export function NoteCard({
                 type="button"
                 className="cn-icon-btn"
                 title="提醒我"
+                aria-haspopup="dialog"
+                aria-expanded={popover === 'reminder'}
                 onClick={() => setPopover((p) => (p === 'reminder' ? null : 'reminder'))}
               >
                 <Bell size={15} />
@@ -423,6 +405,8 @@ export function NoteCard({
                 type="button"
                 className="cn-icon-btn"
                 title="背景选项"
+                aria-haspopup="dialog"
+                aria-expanded={popover === 'color'}
                 onClick={() => setPopover((p) => (p === 'color' ? null : 'color'))}
               >
                 <Palette size={15} />
@@ -462,6 +446,8 @@ export function NoteCard({
                 type="button"
                 className="cn-icon-btn"
                 title="更多"
+                aria-haspopup="menu"
+                aria-expanded={popover === 'more' || popover === 'labels'}
                 onClick={() => setPopover((p) => (p === 'more' ? null : 'more'))}
               >
                 <MoreVertical size={15} />

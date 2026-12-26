@@ -32,6 +32,7 @@ import {
   resolveImageSrc,
   toHashRoute,
 } from '../lib/notes'
+import { usePopover } from '../hooks/usePopover'
 import { useImageUpload } from '../hooks/useImageUpload'
 import { focusToolbarFirstButton, hasPrimaryModifier, isComposing } from '../lib/shortcuts'
 import type { AppRoute, Note, SaveNotePayload, ThemeMode } from '../types/note'
@@ -95,7 +96,6 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
       updateImages([...imagesRef.current, ...paths])
       return true
     })
-    const [openPopover, setOpenPopover] = useState<'color' | 'reminder' | 'more' | 'labels' | null>(null)
 
     const draftRouteRef = useRef(route)
     const savingRef = useRef(false)
@@ -104,6 +104,7 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
     const canCreate = route.kind === 'home' || route.kind === 'reminders' || route.kind === 'label'
 
     const containerRef = useRef<HTMLDivElement>(null)
+    const [openPopover, setOpenPopover] = usePopover<'color' | 'reminder' | 'more' | 'labels'>(containerRef)
     const fileInputRef = useRef<HTMLInputElement>(null)
     const editorRef = useRef<NoteEditorHandle>(null)
 
@@ -209,13 +210,7 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
       }
       const handleKeyDown = (event: KeyboardEvent) => {
         if (isComposing(event)) return
-        if (event.key === 'Escape') {
-          if (openPopover) {
-            setOpenPopover(null)
-          } else {
-            void commitRef.current(false)
-          }
-        }
+        if (event.key === 'Escape') void commitRef.current(false)
       }
       document.addEventListener('mousedown', handleOutside)
       window.addEventListener('keydown', handleKeyDown)
@@ -223,7 +218,7 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
         document.removeEventListener('mousedown', handleOutside)
         window.removeEventListener('keydown', handleKeyDown)
       }
-    }, [expanded, openPopover])
+    }, [expanded])
 
     const toggleChecklistMode = () => {
       const body = editorRef.current?.readMarkdown() ?? content
@@ -445,6 +440,8 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
                     type="button"
                     className="cn-icon-btn"
                     title="背景选项"
+                    aria-haspopup="dialog"
+                    aria-expanded={openPopover === 'color'}
                     onClick={() => setOpenPopover((p) => (p === 'color' ? null : 'color'))}
                   >
                     <Palette size={16} />
@@ -466,6 +463,8 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
                     type="button"
                     className="cn-icon-btn"
                     title="提醒我"
+                    aria-haspopup="dialog"
+                    aria-expanded={openPopover === 'reminder'}
                     onClick={() => setOpenPopover((p) => (p === 'reminder' ? null : 'reminder'))}
                   >
                     <Bell size={16} />
@@ -502,6 +501,8 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
                     type="button"
                     className="cn-icon-btn"
                     title="更多"
+                    aria-haspopup="menu"
+                    aria-expanded={openPopover === 'more' || openPopover === 'labels'}
                     onClick={() => setOpenPopover((p) => (p === 'more' ? null : 'more'))}
                   >
                     <MoreVertical size={16} />

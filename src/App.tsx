@@ -195,7 +195,15 @@ export function App() {
         if (event.key === '?') setShortcutsOpen(false)
         return
       }
-      if (activeNote || composerRef.current?.isExpanded()) return
+      if (activeNote) return
+      if (hasPrimaryModifier(event) && !event.altKey && !event.shiftKey && event.code === 'KeyK') {
+        event.preventDefault()
+        enterSearchMode()
+        window.requestAnimationFrame(() => document.getElementById('cn-global-search-input')?.focus())
+        return
+      }
+      if (composerRef.current?.isExpanded()) return
+      if (event.target instanceof Element && event.target.closest('.cn-popover')) return
 
       // ⌘ + g: toggle Grid <-> List view
       if (hasPrimaryModifier(event) && !event.altKey && !event.shiftKey && event.code === 'KeyG') {
@@ -488,6 +496,7 @@ export function App() {
       <link rel="icon" type="image/png" sizes="16x16" href={`/favicon-${theme}-16.png`} />
       <link rel="icon" type="image/png" sizes="32x32" href={`/favicon-${theme}-32.png`} />
       <AppHeader
+        key={selectedIds.length ? 'selection' : 'navigation'}
         route={route}
         vaultPath={vaultPath}
         isDefaultVault={isDefaultVault}
