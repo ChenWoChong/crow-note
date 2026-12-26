@@ -1,3 +1,5 @@
+import type { KeyboardEvent } from 'react'
+import { isComposing } from '../lib/shortcuts'
 import { PaneEdge } from './PaneEdge'
 import { Archive, Bell, Pencil, FileText, Plus, Search, FolderOpen, Trash2 } from 'lucide-react'
 import type { useSidebar } from '../hooks/useSidebar'
@@ -38,24 +40,49 @@ export function AppSidebar({
   const vaultName = isDefaultVault ? '默认库' : vaultPath?.split(/[\\/]/).filter(Boolean).at(-1) ?? '笔记库'
   const isExpanded = !collapsed || preview
 
-  const isRouteActive = (target: AppRoute) => {
-    if (target.kind !== route.kind) return false
-    if (target.kind === 'label' && route.kind === 'label') {
-      return target.label === route.label
+  const navItemProps = (target: AppRoute, divider = false) => {
+    const active = route.kind === target.kind &&
+      (route.kind !== 'label' || (target.kind === 'label' && route.label === target.label))
+    return {
+      className: `cn-nav-item${divider ? ' cn-nav-item--divider' : ''}${active ? ' is-active' : ''}`,
+      'aria-current': active ? 'page' as const : undefined,
     }
-    return true
+  }
+
+  const navigateByKey = (event: KeyboardEvent<HTMLElement>) => {
+    if (isComposing(event.nativeEvent) || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
+    const items = Array.from(event.currentTarget.querySelectorAll('button'))
+    const index = items.findIndex((item) => item === event.target)
+    if (index < 0) return
+    let next: number
+    if (event.key === 'ArrowDown') next = (index + 1) % items.length
+    else if (event.key === 'ArrowUp') next = (index + items.length - 1) % items.length
+    else if (event.key === 'Home') next = 0
+    else if (event.key === 'End') next = items.length - 1
+    else return
+    event.preventDefault()
+    event.stopPropagation()
+    items[next].focus()
   }
 
   return (
     <div className={`cn-sidebar-panel${preview ? ' is-hover-overlay' : ''}`}
-      onMouseLeave={event => sidebar.leavePreview(event.relatedTarget)}>
+      onMouseLeave={event => {
+        if (!event.currentTarget.querySelector('.cn-sidebar :focus-visible')) sidebar.leavePreview(event.relatedTarget)
+      }}>
       <aside
         id="cn-navigation"
         className={`cn-sidebar${isExpanded ? '' : ' is-collapsed'}`}
         onMouseEnter={sidebar.showPreview}
+        onFocus={sidebar.showPreview}
+        onBlur={event => {
+          if (!event.currentTarget.contains(event.relatedTarget) && !event.currentTarget.matches(':hover')) {
+            sidebar.leavePreview(null)
+          }
+        }}
         aria-label="主导航"
       >
-        <nav className="cn-sidebar-nav">
+        <nav className="cn-sidebar-nav" onKeyDown={navigateByKey}>
           <div className="cn-brand" {...windowDragRegion(onToggleWindowFullscreen)}>
             <span className="cn-logo-mark" aria-hidden="true" />
             {isExpanded && <span className="cn-brand-title">{APP_NAME}</span>}
@@ -63,7 +90,7 @@ export function AppSidebar({
           <Button className="cn-create" aria-label="新建笔记" title="新建笔记 (⌘N)" onClick={onNew}>
             <Plus />{isExpanded && <>新建笔记<kbd>⌘ N</kbd></>}
           </Button>
-          <button type="button" className={`cn-nav-item ${route.kind === 'search' ? 'is-active' : ''}`}
+          <button type="button" {...navItemProps({ kind: 'search' })}
             title="搜索" onClick={onSearch}>
             <span className="cn-nav-icon"><Search /></span>
             <span className="cn-nav-label">搜索</span>
@@ -71,7 +98,7 @@ export function AppSidebar({
           </button>
           <button
             type="button"
-            className={`cn-nav-item ${isRouteActive({ kind: 'home' }) ? 'is-active' : ''}`}
+            {...navItemProps({ kind: 'home' })}
             onClick={() => onNavigate({ kind: 'home' })}
             title="全部笔记"
           >
@@ -83,7 +110,7 @@ export function AppSidebar({
 
           <button
             type="button"
-            className={`cn-nav-item cn-nav-item--divider ${isRouteActive({ kind: 'reminders' }) ? 'is-active' : ''}`}
+            {...navItemProps({ kind: 'reminders' }, true)}
             onClick={() => onNavigate({ kind: 'reminders' })}
             title="提醒"
           >
@@ -98,7 +125,7 @@ export function AppSidebar({
             <button
               key={label}
               type="button"
-              className={`cn-nav-item ${isRouteActive({ kind: 'label', label }) ? 'is-active' : ''}`}
+              {...navItemProps({ kind: 'label', label })}
               onClick={() => onNavigate({ kind: 'label', label })}
               title={label}
             >
@@ -123,7 +150,7 @@ export function AppSidebar({
 
           <button
             type="button"
-            className={`cn-nav-item ${isRouteActive({ kind: 'archive' }) ? 'is-active' : ''}`}
+            {...navItemProps({ kind: 'archive' })}
             onClick={() => onNavigate({ kind: 'archive' })}
             title="归档"
           >
@@ -135,7 +162,7 @@ export function AppSidebar({
 
           <button
             type="button"
-            className={`cn-nav-item ${isRouteActive({ kind: 'trash' }) ? 'is-active' : ''}`}
+            {...navItemProps({ kind: 'trash' })}
             onClick={() => onNavigate({ kind: 'trash' })}
             title="回收站"
           >
