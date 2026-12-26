@@ -1,3 +1,4 @@
+import { formatShortcut } from '../lib/shortcuts'
 import {
   Bold,
   Code,
@@ -48,8 +49,8 @@ export function FormatBar({ onAction }: FormatBarProps) {
           variant="ghost"
           size="icon"
           className="cn-format-btn"
-          title={title}
-          aria-label={title}
+          title={formatShortcut(title)}
+          aria-label={formatShortcut(title)}
           onClick={() => onAction(action)}
         >
           <Icon size={15} />

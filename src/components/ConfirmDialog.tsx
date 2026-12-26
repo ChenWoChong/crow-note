@@ -1,7 +1,7 @@
 import { X } from 'lucide-react'
 import { useRef } from 'react'
 import { useDialogFocus } from '../hooks/useDialogFocus'
-import { SHORTCUT_GROUPS } from '../lib/shortcuts'
+import { formatShortcut, SHORTCUT_GROUPS } from '../lib/shortcuts'
 import { Button } from './ui/button'
 
 interface ConfirmDialogProps {
@@ -92,7 +92,7 @@ export function ShortcutsModal({ onClose }: ShortcutsModalProps) {
             <X size={18} />
           </Button>
         </div>
-        <div className="cn-shortcuts-scroll">
+        <div className="cn-shortcuts-scroll" tabIndex={0} role="region" aria-label="快捷键列表">
           <table className="cn-shortcuts-table" aria-label="键盘快捷键一览表">
             <tbody>
               {SHORTCUT_GROUPS.map((group) => (
@@ -122,7 +122,7 @@ function ShortcutGroupRows({
         <tr key={`${title}-${item.keys}`} className="cn-shortcut-item-row">
           <td className="cn-shortcut-desc">{item.desc}</td>
           <td className="cn-shortcut-keys">
-            <kbd className="cn-shortcut-kbd">{item.keys}</kbd>
+            <kbd className="cn-shortcut-kbd">{formatShortcut(item.keys)}</kbd>
           </td>
         </tr>
       ))}

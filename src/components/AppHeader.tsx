@@ -1,4 +1,4 @@
-import { isComposing } from '../lib/shortcuts'
+import { formatShortcut, isComposing } from '../lib/shortcuts'
 import {
   Archive,
   ArchiveRestore,
@@ -265,7 +265,7 @@ export function AppHeader({
       </div>
       <div className="cn-header-search">
         <div className="cn-search-box">
-          <Button variant="ghost" size="icon-sm" aria-label="搜索" title="搜索 (⌘K)" onClick={onEnterSearch}>
+          <Button variant="ghost" size="icon-sm" aria-label="搜索" title={formatShortcut('搜索 (⌘K)')} onClick={onEnterSearch}>
             <Search />
           </Button>
           <Input

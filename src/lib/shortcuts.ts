@@ -8,15 +8,21 @@ export interface ShortcutGroup {
   items: ShortcutItem[]
 }
 
+export function formatShortcut(text: string) {
+  if (/Mac|iPhone|iPad|iPod/.test(navigator.platform)) return text
+  return text.replaceAll('⌘ ', 'Ctrl ').replaceAll('⌘', 'Ctrl+')
+    .replaceAll('⌥', 'Alt+').replaceAll('Option', 'Alt')
+}
+
 export const SHORTCUT_GROUPS: ShortcutGroup[] = [
   {
     title: '导航',
     items: [
-      { keys: 'j / k', desc: '转到下一条/上一条记事' },
+      { keys: '↑ / ↓ / Home / End', desc: '在侧栏、目录、卡片、草稿刻度或菜单中定位' },
+      { keys: 'j / k', desc: '转到下一条或上一条笔记' },
       { keys: 'Enter', desc: '展开或收起历史卡片，列表打开文档' },
-      { keys: 'Shift + j / k', desc: '将记事移至下一个/上一个位置' },
-      { keys: '⌘ + o / p', desc: '转至下一个/上一个清单项' },
-      { keys: '⌘ + Shift + o / p', desc: '将清单项移至下一个/上一个位置' },
+      { keys: 'Shift + j / k', desc: '默认排序下调整分区内的笔记顺序' },
+      { keys: '← / →', desc: '聚焦分隔线后调整侧栏或目录宽度' },
     ],
   },
   {
@@ -26,18 +32,28 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
       { keys: '⌘ + n', desc: '保存当前卡片，开始新笔记' },
       { keys: 'l', desc: '创建新清单' },
       { keys: '/, ⌘ + k', desc: '搜索记事' },
-      { keys: '⌘ + a', desc: '选择所有记事' },
+      { keys: '⌘ + a', desc: '全选或取消全选当前可操作的笔记' },
       { keys: '?, ⌘ + /', desc: '打开键盘快捷键帮助' },
     ],
   },
   {
     title: '操作',
     items: [
-      { keys: 'e', desc: '将记事归档' },
+      { keys: 'e', desc: '归档或取消归档，支持多选' },
       { keys: '#, Delete, Backspace', desc: '将记事移到回收站' },
-      { keys: 'f', desc: '置顶或取消置顶记事' },
-      { keys: 'x', desc: '选择记事' },
+      { keys: 'f', desc: '置顶或取消置顶，支持多选' },
+      { keys: 'x', desc: '选中或取消选中当前笔记' },
       { keys: '⌘ + g', desc: '切换卡片与列表' },
+      { keys: 'Esc', desc: '依次退出多选、卡片聚焦和搜索' },
+    ],
+  },
+  {
+    title: '清单',
+    items: [
+      { keys: '↑ / ↓', desc: '在可见清单项之间移动' },
+      { keys: 'Enter / Backspace', desc: '插入新项或删除当前空行' },
+      { keys: '⌘ + o / p', desc: '转到下一项或上一项' },
+      { keys: '⌘ + Shift + o / p', desc: '下移或上移未完成项' },
     ],
   },
   {

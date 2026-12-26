@@ -42,7 +42,7 @@ import {
   markdownToChecklist,
 } from '../lib/notes'
 import { usePopover } from '../hooks/usePopover'
-import { focusToolbarFirstButton, hasPrimaryModifier, isComposing } from '../lib/shortcuts'
+import { focusToolbarFirstButton, formatShortcut, hasPrimaryModifier, isComposing } from '../lib/shortcuts'
 import type { SaveNotePayload } from '../types/note'
 import { ChecklistEditor } from './ChecklistEditor'
 import { FormatBar } from './FormatBar'
@@ -315,7 +315,7 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
       </div>
     )
     const saveButton = (
-      <Button size="sm" disabled={!hasDraft || busy || saving} title="保存 (⌘Enter)" onClick={() => onSave()}>
+      <Button size="sm" disabled={!hasDraft || busy || saving} title={formatShortcut('保存 (⌘Enter)')} onClick={() => onSave()}>
         {busy ? '添加中…' : saving ? '保存中…' : '保存'}
       </Button>
     )

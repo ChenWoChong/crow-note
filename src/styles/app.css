@@ -2316,6 +2316,11 @@ body,
   padding: 8px 24px 20px;
 }
 
+.cn-shortcuts-scroll:focus-visible {
+  outline: 2px solid var(--cn-primary);
+  outline-offset: -2px;
+}
+
 .cn-shortcuts-table {
   width: 100%;
   border-collapse: collapse;

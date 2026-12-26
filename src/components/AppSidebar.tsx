@@ -1,5 +1,5 @@
 import type { KeyboardEvent } from 'react'
-import { isComposing } from '../lib/shortcuts'
+import { formatShortcut, isComposing } from '../lib/shortcuts'
 import { PaneEdge } from './PaneEdge'
 import { Archive, Bell, Pencil, FileText, Plus, Search, FolderOpen, Trash2 } from 'lucide-react'
 import type { useSidebar } from '../hooks/useSidebar'
@@ -87,14 +87,14 @@ export function AppSidebar({
             <span className="cn-logo-mark" aria-hidden="true" />
             {isExpanded && <span className="cn-brand-title">{APP_NAME}</span>}
           </div>
-          <Button className="cn-create" aria-label="新建笔记" title="新建笔记 (⌘N)" onClick={onNew}>
-            <Plus />{isExpanded && <>新建笔记<kbd>⌘ N</kbd></>}
+          <Button className="cn-create" aria-label="新建笔记" title={formatShortcut('新建笔记 (⌘N)')} onClick={onNew}>
+            <Plus />{isExpanded && <>新建笔记<kbd>{formatShortcut('⌘ N')}</kbd></>}
           </Button>
           <button type="button" {...navItemProps({ kind: 'search' })}
             title="搜索" onClick={onSearch}>
             <span className="cn-nav-icon"><Search /></span>
             <span className="cn-nav-label">搜索</span>
-            {isExpanded && <kbd>⌘ K</kbd>}
+            {isExpanded && <kbd>{formatShortcut('⌘ K')}</kbd>}
           </button>
           <button
             type="button"

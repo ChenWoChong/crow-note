@@ -6,7 +6,7 @@ import {
 } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { getColorLabel, getNoteSurface } from '../lib/notes'
-import { hasPrimaryModifier, isComposing } from '../lib/shortcuts'
+import { formatShortcut, hasPrimaryModifier, isComposing } from '../lib/shortcuts'
 import type { EditorFormat, NoteEditorHandle, NoteFormatAction } from './NoteMilkdown'
 import { Button } from './ui/button'
 
@@ -59,7 +59,7 @@ export function DocumentStatus({ content, fileName, onOpenShortcuts }: {
   return (
     <div className="cn-document-status">
       <span title={fileName}>{content.replace(/\s/g, '').length} 字</span>
-      <Button size="icon-lg" variant="ghost" title="键盘快捷键 (⌘/)" aria-label="键盘快捷键"
+      <Button size="icon-lg" variant="ghost" title={formatShortcut('键盘快捷键 (⌘/)')} aria-label="键盘快捷键"
         onClick={onOpenShortcuts}>
         <Keyboard />
       </Button>
@@ -175,13 +175,13 @@ export function DocumentToolbar({ editor, format, checklist, onChecklist, onImag
     const active = mark ? format?.marks.includes(mark) : action === 'checklist' ? checklist : undefined
     return (
       <Button key={action} size={inMenu ? 'sm' : 'icon'} variant="ghost"
-        className={inMenu ? 'cn-menu-item' : 'cn-format-btn'} title={title} aria-label={title}
+        className={inMenu ? 'cn-menu-item' : 'cn-format-btn'} title={formatShortcut(title)} aria-label={formatShortcut(title)}
         aria-pressed={active} disabled={disabled}
         onClick={event => {
           if (!inMenu) trigger.current = event.currentTarget
           run(action)
         }}>
-        <Icon size={16} />{inMenu && title}
+        <Icon size={16} />{inMenu && formatShortcut(title)}
       </Button>
     )
   }

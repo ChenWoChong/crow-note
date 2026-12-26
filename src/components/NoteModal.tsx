@@ -30,7 +30,7 @@ import {
   isReminderOverdue,
   markdownToChecklist,
 } from '../lib/notes'
-import { focusToolbarFirstButton, hasPrimaryModifier, isComposing } from '../lib/shortcuts'
+import { focusToolbarFirstButton, formatShortcut, hasPrimaryModifier, isComposing } from '../lib/shortcuts'
 import type { Note, SaveNotePayload } from '../types/note'
 import { ChecklistEditor } from './ChecklistEditor'
 import { DocumentInfo, DocumentStatus, DocumentTitle, DocumentToolbar } from './DocumentToolbar'
@@ -485,7 +485,7 @@ export function NoteModal({
                 {expanded ? <Minimize2 /> : <Maximize2 />}
               </Button>
             ) : (
-              <Button size="sm" onClick={() => void handleClose()} title="完成修改 (⌘Enter)">
+              <Button size="sm" onClick={() => void handleClose()} title={formatShortcut('完成修改 (⌘Enter)')}>
                 关闭
               </Button>
             )}
