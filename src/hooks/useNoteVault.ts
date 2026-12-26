@@ -381,6 +381,7 @@ export function useNoteVault() {
 
   const moveNoteOrder = useCallback(
     async (noteId: string, direction: -1 | 1, sectionNotes: Note[]) => {
+      if (sectionNotes.some((item) => item.trashed)) return
       const idx = sectionNotes.findIndex((n) => n.id === noteId)
       const targetIdx = idx + direction
       if (idx === -1 || targetIdx < 0 || targetIdx >= sectionNotes.length) return

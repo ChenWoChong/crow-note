@@ -10,7 +10,7 @@ import { AppSidebar } from './components/AppSidebar'
 import { SearchExploreView } from './components/SearchExploreView'
 import { useNoteVault } from './hooks/useNoteVault'
 import { APP_NAME } from './lib/brand'
-import { estimateNoteHeight } from './lib/notes'
+import { estimateNoteHeight, toHashRoute } from './lib/notes'
 import { hasPrimaryModifier, isEditableTarget } from './lib/shortcuts'
 import type { Note } from './types/note'
 
@@ -64,7 +64,11 @@ export function App() {
   const [shortcutsOpen, setShortcutsOpen] = useState(false)
   const [confirmEmptyTrash, setConfirmEmptyTrash] = useState(false)
   const [pendingDeleteForever, setPendingDeleteForever] = useState<Note | null>(null)
-  const [focusedNoteId, setFocusedNoteId] = useState<string | null>(null)
+  const [focusedCard, setFocusedCard] = useState<{
+    id: string
+    routeKey: string
+    vaultPath: string | null
+  } | null>(null)
 
   const mainRef = useRef<HTMLDivElement>(null)
   const composerRef = useRef<NoteComposerHandle>(null)
@@ -155,9 +159,15 @@ export function App() {
     document.head.querySelectorAll('link[data-default-favicon]').forEach((link) => link.remove())
   }, [])
 
+  const routeKey = toHashRoute(route)
+  const focusedNoteId =
+    focusedCard && focusedCard.routeKey === routeKey && focusedCard.vaultPath === vaultPath &&
+    orderedVisibleNotes.some((n) => n.id === focusedCard.id) ? focusedCard.id : null
+  if (focusedCard && !focusedNoteId) setFocusedCard(null)
+
   useEffect(() => {
     if (!focusedNoteId) return
-    const el = mainRef.current?.querySelector<HTMLElement>(`[data-note-id="${focusedNoteId}"]`)
+    const el = mainRef.current?.querySelector<HTMLElement>(`[data-note-id="${CSS.escape(focusedNoteId)}"]`)
     el?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
   }, [focusedNoteId])
 
@@ -251,7 +261,7 @@ export function App() {
         if (selectedIds.length > 0) {
           clearSelection()
         } else if (focusedNoteId) {
-          setFocusedNoteId(null)
+          setFocusedCard(null)
         } else if (route.kind === 'search') {
           exitSearchMode()
         }
@@ -264,7 +274,7 @@ export function App() {
 
         // Shift + j / k: reorder focused note within its section
         if (event.shiftKey) {
-          if (!focusedNoteId) return
+          if (route.kind === 'trash' || !focusedNoteId) return
           const targetSection = pinnedNotes.some((n) => n.id === focusedNoteId)
             ? pinnedNotes
             : otherNotes.some((n) => n.id === focusedNoteId)
@@ -284,7 +294,7 @@ export function App() {
               ? 0
               : orderedVisibleNotes.length - 1
             : (currentIdx + delta + orderedVisibleNotes.length) % orderedVisibleNotes.length
-        setFocusedNoteId(orderedVisibleNotes[nextIdx].id)
+        setFocusedCard({ id: orderedVisibleNotes[nextIdx].id, routeKey, vaultPath })
         return
       }
 
@@ -367,6 +377,8 @@ export function App() {
     pendingDeleteForever,
     pinnedNotes,
     route.kind,
+    routeKey,
+    vaultPath,
     selectedIds,
     setActiveNoteId,
     setViewMode,
