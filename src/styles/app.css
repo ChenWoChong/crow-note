@@ -3878,58 +3878,73 @@ body,
   display: none;
 }
 
-.cn-ios-paper .cn-checklist-editor {
-  gap: 0;
+.cn-ios-checklist {
   margin-inline: -10px;
 }
 
-.cn-ios-paper .cn-checklist-row {
-  font-size: 17px;
-  gap: 2px;
-}
-
-.cn-ios-paper .cn-checklist-grip {
-  display: none;
-}
-
-.cn-ios-paper .cn-checklist-input {
-  outline: none;
-  padding: 0 2px;
-}
-
-.cn-ios-paper .cn-checklist-add-row {
-  padding: 0;
-  border-color: var(--cn-ios-line);
-}
-
-.cn-ios-paper .cn-checklist-plus {
-  width: 44px;
-  height: 20px;
-}
-
-.cn-ios-paper .cn-checklist-remove {
-  opacity: 1;
-  color: var(--cn-text-secondary);
-}
-
-.cn-ios-paper .cn-checklist-remove svg {
-  width: 18px;
-  height: 18px;
-}
-
-.cn-ios-paper .cn-checklist-completed-toggle {
+.cn-ios .cn-ios-checklist > button {
+  display: flex;
   justify-content: flex-start;
-  font-size: 15px;
-  color: var(--cn-text-secondary);
+  width: 100%;
+  gap: 12px;
   padding-left: 12px;
+  color: var(--cn-text-secondary);
+  font-size: 16px;
 }
 
-.cn-ios-paper .cn-checkbox {
-  margin-inline: 14px;
+.cn-ios-task-group {
+  position: relative;
+  min-height: 44px;
 }
 
-.cn-ios-paper .cn-checkbox::after {
-  inset: -14px;
+.cn-ios-task-line {
+  display: grid;
+  align-items: start;
+  grid-template-columns: 44px minmax(0, 1fr) 44px;
+  min-height: 44px;
+}
+
+.cn-ios .cn-ios-task-line .cn-ios-icon {
+  color: var(--cn-text-secondary);
+}
+
+.cn-ios .cn-ios-task-line [aria-pressed='true'] {
+  color: var(--cn-ios-accent);
+}
+
+/* Mirror the exact line wrapping of the textarea for its row controls. */
+.cn-ios .cn-ios-task-group textarea,
+.cn-ios-task-line > span {
+  display: block;
+  font: inherit;
+  font-size: 17px;
+  line-height: 44px;
+  white-space: pre-wrap;
+  word-break: normal;
+  overflow-wrap: anywhere;
+  padding: 0;
+  min-width: 0;
+  min-height: 44px;
+}
+
+.cn-ios-task-group[data-readonly='false'] .cn-ios-task-line > span {
+  visibility: hidden;
+}
+
+.cn-ios .cn-ios-task-group textarea {
+  position: absolute;
+  inset: 0 44px;
+  width: calc(100% - 88px);
+  height: 100%;
+  border-radius: 0;
+  outline: none;
+  resize: none;
+  overflow: hidden;
+}
+
+.cn-ios-task-group[data-checked='true'] :is(span, textarea) {
+  color: var(--cn-text-secondary);
+  text-decoration: line-through;
 }
 
 .cn-ios-paper .cn-ios-tags {

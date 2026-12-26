@@ -193,18 +193,94 @@ final class CrowNoteUITests: XCTestCase {
         XCTAssertTrue(trash.waitForExistence(timeout: 5))
     }
 
+    func testChecklistConversion() {
+        let first = "Hazel" + String(Int.random(in: 10000...99999))
+        tap("新建记事")
+        _ = keyboard()
+        app.typeText(first)
+        tap("保存")
+        let row = app.buttons[first]
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        row.tap()
+        tap("转为清单")
+        _ = keyboard()
+        let tasks = app.textViews["清单内容"]
+        XCTAssertEqual(tasks.value as? String, first)
+        app.typeText("\nMilk")
+        XCTAssertEqual(tasks.value as? String, first + "\nMilk")
+        tap("转为正文")
+        _ = keyboard()
+        let body = app.textViews.element(boundBy: 1)
+        XCTAssertTrue(body.waitForExistence(timeout: 4))
+        XCTAssertTrue((body.value as? String)?.contains("Milk") == true)
+        tap("完成")
+        let edited = app.buttons.matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS 'Milk'", first))
+        XCTAssertTrue(edited.firstMatch.waitForExistence(timeout: 5))
+    }
+
+    func testLongChecklistAndCaret() {
+        tap("新建清单")
+        let keys = keyboard()
+        let tasks = app.textViews["清单内容"]
+        let wrapped = "带上望远镜和防雨罩，沿着江边的步道走到渡口，再去对岸的书店"
+        let prefix = (1...9).map { "Task\($0)" }.joined(separator: "\n")
+        app.typeText(prefix + "\n" + wrapped + "\nLastTask")
+        let last = control("LastTask")
+        XCTAssertTrue(last.waitForExistence(timeout: 5))
+        let bar = app.buttons["收起键盘"]
+        waitForKeyboardLayout(bar)
+        capture("LongChecklist")
+        XCTAssertEqual(tasks.value as? String, prefix + "\n" + wrapped + "\nLastTask")
+        XCTAssertGreaterThanOrEqual(last.frame.minY, app.buttons["返回列表"].frame.maxY)
+        XCTAssertLessThanOrEqual(last.frame.maxY, bar.frame.minY + 1)
+        XCTAssertLessThanOrEqual(bar.frame.maxY, keys.frame.minY + 1)
+        XCTAssertGreaterThanOrEqual(last.frame.minY - control(wrapped).frame.minY, 88)
+        let remove = app.buttons.matching(identifier: "删除清单项").allElementsBoundByIndex.last
+        XCTAssertNotNil(remove)
+        remove?.tap()
+        XCTAssertEqual(tasks.value as? String, prefix + "\n" + wrapped)
+        tap("保存")
+        XCTAssertTrue(app.buttons["打开导航"].waitForExistence(timeout: 5))
+    }
+
+    func testRapidChecklistRows() {
+        tap("新建清单")
+        _ = keyboard()
+        let text = "Cup\nTea\nPeaches"
+        app.typeText(text)
+        let tasks = app.textViews["清单内容"]
+        XCTAssertTrue(tasks.waitForExistence(timeout: 5))
+        XCTAssertEqual(tasks.value as? String, text)
+        waitForKeyboardLayout(app.buttons["收起键盘"])
+        capture("RapidChecklist")
+        tap("收起键盘")
+        tap("Tea")
+        XCTAssertEqual(tasks.value as? String, "Cup\nPeaches")
+        XCTAssertEqual(app.textViews["已完成清单"].value as? String, "Tea")
+        tap("Tea")
+        XCTAssertEqual(tasks.value as? String, text)
+        tap("添加清单项")
+        _ = keyboard()
+        app.typeText("Carrots")
+        XCTAssertEqual(tasks.value as? String, text + "\nCarrots")
+        tap("保存")
+        XCTAssertTrue(app.buttons["打开导航"].waitForExistence(timeout: 5))
+        for text in ["Cup", "Tea", "Peaches", "Carrots"] {
+            XCTAssertTrue(control(text).exists)
+        }
+    }
+
     func testQuickChecklistAndMetadata() {
         let task = "Peaches" + String(Int.random(in: 1000...9999))
         tap("新建清单")
         _ = keyboard()
         app.typeText(task)
-        let entered = app.textFields.matching(NSPredicate(format: "value == %@", task)).firstMatch
+        let entered = app.textViews["清单内容"]
         XCTAssertTrue(entered.waitForExistence(timeout: 4))
+        XCTAssertEqual(entered.value as? String, task)
         app.typeText("\n")
         app.typeText("Tea")
-        let second = app.textFields.matching(NSPredicate(format: "value == 'Tea'")).firstMatch
-        XCTAssertTrue(second.waitForExistence(timeout: 4))
-        XCTAssertTrue(entered.exists)
+        XCTAssertEqual(entered.value as? String, task + "\nTea")
         waitForKeyboardLayout(app.buttons["收起键盘"])
         capture("Checklist")
         tap("标签")
@@ -252,7 +328,7 @@ final class CrowNoteUITests: XCTestCase {
         app.typeText("Apricot")
         tap("放弃草稿")
         tap("取消")
-        XCTAssertTrue(app.textFields.matching(NSPredicate(format: "value == 'Apricot'")).firstMatch.exists)
+        XCTAssertEqual(app.textViews["清单内容"].value as? String, "Apricot")
         tap("放弃草稿")
         XCTAssertTrue(app.buttons["取消"].waitForExistence(timeout: 5))
         let confirm = app.buttons.matching(identifier: "放弃草稿").allElementsBoundByIndex.last

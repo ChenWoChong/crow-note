@@ -18,7 +18,6 @@ import { Checkbox } from './ui/checkbox'
 interface ChecklistEditorProps {
   value: string
   autoFocusNew?: boolean
-  touchEditing?: boolean
   resume?: DraftPlace
   readOnly?: boolean
   onChange: (nextMarkdown: string) => void
@@ -27,7 +26,6 @@ interface ChecklistEditorProps {
 export function ChecklistEditor({
   value,
   autoFocusNew = false,
-  touchEditing = false,
   resume,
   readOnly = false,
   onChange,
@@ -35,8 +33,6 @@ export function ChecklistEditor({
   const [completedOpen, setCompletedOpen] = useState(resume?.completedOpen ?? true)
   const [newDraft, setNewDraft] = useState('')
   const [dragIndex, setDragIndex] = useState<number | null>(null)
-  const [fieldKeys, setFieldKeys] = useState<Record<number, number>>({})
-  const nextFieldKey = useRef(0)
 
   const pendingFocusIdxRef = useRef<number | null>(null)
   const rowInputRefs = useRef<(HTMLInputElement | null)[]>([])
@@ -56,11 +52,10 @@ export function ChecklistEditor({
   useEffect(() => {
     const body = newInputRef.current?.closest('.cn-composer-body')
     const input = resume?.row == null ? null : body?.querySelectorAll<HTMLInputElement>('.cn-checklist-input')[resume.row]
-    const first = touchEditing ? rowInputRefs.current[0] : null
-    if (autoFocusNew && !readOnly) (input ?? first ?? newInputRef.current)?.focus()
+    if (autoFocusNew && !readOnly) (input ?? newInputRef.current)?.focus()
     if (input && resume?.selection) input.setSelectionRange(resume.selection.anchor, resume.selection.head)
     if (body && resume) body.scrollTop = resume.scroll
-  }, [autoFocusNew, readOnly, resume, touchEditing])
+  }, [autoFocusNew, readOnly, resume])
 
   const visibleInputs = () => [
     ...rowInputRefs.current, newInputRef.current, ...checkedInputRefs.current,
@@ -73,14 +68,11 @@ export function ChecklistEditor({
     const inputs = visibleInputs()
     const target = inputs[Math.min(inputs.length - 1, Math.max(0, idx))]
     if (target) {
-      // Return can keep the original WKWebView responder on the next row.
-      // Resetting its selection here can interrupt the next queued keystrokes.
-      if (touchEditing && target === document.activeElement && !target.value) return
       target.focus()
       const len = target.value.length
       target.setSelectionRange(len, len)
     }
-  }, [items, touchEditing])
+  }, [items])
 
   const commitItems = (next: ChecklistItem[]) => {
     onChange(serializeChecklist(next))
@@ -159,12 +151,6 @@ export function ChecklistEditor({
         text: '',
         checked: false,
       })
-      if (touchEditing) {
-        // Keep the same WKWebView text input and keyboard session across Return.
-        // Insert the completed line before it, leaving the responder on the new line.
-        const previous = --nextFieldKey.current
-        setFieldKeys(keys => ({ ...keys, [itemIdx]: previous, [itemIdx + 1]: keys[itemIdx] ?? itemIdx }))
-      }
       pendingFocusIdxRef.current = uncheckedPos + 1
       commitItems(next)
     } else if (event.key === 'Backspace' && items[itemIdx].text === '') {
@@ -227,7 +213,7 @@ export function ChecklistEditor({
     <div className="cn-checklist-editor">
       {uncheckedItems.map(({ item, idx }, uncheckedPos) => (
         <div
-          key={touchEditing ? fieldKeys[idx] ?? idx : `${item.id}-${idx}`}
+          key={`${item.id}-${idx}`}
           className="cn-checklist-row"
           draggable={!readOnly}
           onDragStart={() => setDragIndex(uncheckedPos)}

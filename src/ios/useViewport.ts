@@ -38,14 +38,31 @@ export function useCaretScroll() {
       frame = requestAnimationFrame(() => {
         const active = document.activeElement
         if (!active || !container.contains(active)) return
+        const group = active.closest('.cn-ios-task-group')
         // The keyboard can shrink a long title after WebKit has already revealed
         // its caret. Scroll the textarea itself, without moving a mid-title selection.
-        if (active instanceof HTMLTextAreaElement && active.selectionStart === active.value.length
+        if (active instanceof HTMLTextAreaElement && !group
+          && active.selectionStart === active.value.length
           && active.scrollHeight > active.clientHeight) {
           active.scrollTop = active.scrollHeight - active.clientHeight
         }
         let cursor = active.getBoundingClientRect()
-        if (active instanceof HTMLElement && active.isContentEditable) {
+        if (group && active instanceof HTMLTextAreaElement) {
+          const lines = active.value.slice(0, active.selectionEnd).split('\n')
+          const row = group.querySelectorAll('.cn-ios-task-line > span')[lines.length - 1]
+          const offset = lines.at(-1)?.length ?? 0
+          if (row) {
+            cursor = row.getBoundingClientRect()
+            // IME composition can advance the caret before the mirror updates.
+            if (row.firstChild instanceof Text && offset > 0 && offset <= row.firstChild.length) {
+              const marker = document.createRange()
+              marker.setStart(row.firstChild, offset - 1)
+              marker.setEnd(row.firstChild, offset)
+              const rect = marker.getBoundingClientRect()
+              if (rect.height) cursor = rect
+            }
+          }
+        } else if (active instanceof HTMLElement && active.isContentEditable) {
           const selection = window.getSelection()
           if (!selection?.rangeCount || !selection.isCollapsed || !active.contains(selection.focusNode)) return
           const range = selection.getRangeAt(0)

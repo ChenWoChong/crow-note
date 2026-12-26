@@ -3,7 +3,6 @@ import {
   Pin, Redo2, RotateCcw, Trash2, Type, Undo2, X,
 } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { ChecklistEditor } from '../components/ChecklistEditor'
 import { ConfirmDialog } from '../components/ConfirmDialog'
 import { FormatBar } from '../components/FormatBar'
 import { NoteMilkdown, type EditorFormat } from '../components/NoteMilkdown'
@@ -19,6 +18,7 @@ import { BottomBar, IconButton, Sheet } from './Controls'
 import { feedback, type Vault } from './device'
 import { Metadata } from './Metadata'
 import { NoteActions, TrashConfirmation } from './NoteActions'
+import { TouchChecklist } from './TouchChecklist'
 import { slideOut, useBackSwipe } from './useBackSwipe'
 import { useDraft, type Draft } from './useDraft'
 import { useCaretScroll } from './useViewport'
@@ -36,6 +36,7 @@ interface EditorProps {
 export function Editor({ vault, note, initial, files, close }: EditorProps) {
   const { draft, editor, read, readOnly, change, status, save, savedNote, images, hasContent } = useDraft(vault, initial, note)
   const [format, setFormat] = useState(false)
+  const [converted, setConverted] = useState(false)
   const [selection, setSelection] = useState<EditorFormat>()
   const [panel, setPanel] = useState<Panel>(null)
   const [photo, setPhoto] = useState<number | null>(null)
@@ -91,12 +92,13 @@ export function Editor({ vault, note, initial, files, close }: EditorProps) {
   }, [draft.title])
 
   const focusBody = () => {
-    if (draft.isChecklist) scroll.current?.querySelector<HTMLInputElement>('.cn-checklist-input')?.focus()
+    if (draft.isChecklist) scroll.current?.querySelector<HTMLTextAreaElement>('.cn-ios-task-group textarea')?.focus()
     else editor.current?.focus()
   }
 
   const convert = () => {
     const { isChecklist, content } = read()
+    setConverted(true)
     change({
       content: isChecklist ? checklistToMarkdown(content) : markdownToChecklist(content),
       isChecklist: !isChecklist,
@@ -163,10 +165,11 @@ export function Editor({ vault, note, initial, files, close }: EditorProps) {
                     focusBody()
                   }} />}
             {draft.isChecklist ? (
-              <ChecklistEditor value={draft.content} autoFocusNew={!note} touchEditing readOnly={readOnly}
+              <TouchChecklist initial={draft.content} autoFocus={!note || converted} readOnly={readOnly}
                 onChange={(content) => change({ content })} />
             ) : (
-              <NoteMilkdown ref={editor} notePath={note?.path} initialValue={draft.content} autoFocus={!note && !files} readOnly={readOnly}
+              <NoteMilkdown ref={editor} notePath={note?.path} initialValue={draft.content}
+                autoFocus={converted || (!note && !files)} readOnly={readOnly}
                 onFormatChange={setSelection}
                 placeholder={readOnly ? '' : '写下此刻的想法…'} onChange={(content) => change({ content })} />
             )}
