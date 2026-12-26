@@ -12,7 +12,8 @@ export function usePopover<T extends string>(
 
   useLayoutEffect(() => {
     if (!open) return
-    const panel = owner.current?.querySelector<HTMLElement>('.cn-popover:not(.cn-format-popover)')
+    const root = owner.current
+    const panel = root?.querySelector<HTMLElement>('.cn-popover:not(.cn-format-popover)')
     const trigger = opener?.current ?? panel?.parentElement?.querySelector('button')
     if (!panel || !trigger) return
 
@@ -20,6 +21,9 @@ export function usePopover<T extends string>(
     const outside = (event: Event) => {
       const target = event.target as Node
       if (trigger.contains(target) || panel.contains(target)) return
+      // WebKit can focus the card on mousedown before its menu button gets
+      // the click. A real click on the card itself still closes on pointerdown.
+      if (event.type === 'focusin' && target === root) return
       dismissedOutside = true
       setOpen(null)
     }
@@ -70,8 +74,9 @@ export function usePopover<T extends string>(
       document.removeEventListener('pointerdown', outside, true)
       document.removeEventListener('focusin', outside)
       window.removeEventListener('keydown', onKeyDown, true)
+      const active = document.activeElement
       if (!dismissedOutside && trigger.isConnected &&
-        (document.activeElement === document.body || panel.contains(document.activeElement))) {
+        (active === document.body || active === root || panel.contains(active))) {
         trigger.focus({ preventScroll: true })
       }
     }
