@@ -49,7 +49,7 @@ interface NoteModalProps {
   theme: ThemeMode
   allLabels: string[]
   onClose: () => void
-  onPatch: (note: Note, patch: Partial<SaveNotePayload>) => Promise<unknown>
+  onPatch: (note: Note, patch: Partial<SaveNotePayload>) => Promise<Note | null>
   onToggleArchive: (note: Note) => Promise<void>
   onMoveToTrash: (note: Note) => Promise<void>
   onRestore: (note: Note) => Promise<void>
@@ -87,14 +87,12 @@ export function NoteModal({
   const latestNoteRef = useRef(note)
   const latestTitleRef = useRef(title)
   const latestContentRef = useRef(content)
-  const lastSavedTitleRef = useRef(note.title)
-  const lastSavedContentRef = useRef(note.content)
+  const pendingSaveRef = useRef<Promise<Note | null> | null>(null)
+  const closingRef = useRef(false)
   const saveTimerRef = useRef<number | null>(null)
 
   useEffect(() => {
     latestNoteRef.current = note
-    lastSavedTitleRef.current = note.title
-    lastSavedContentRef.current = note.content
   }, [note])
 
   useEffect(() => {
@@ -105,27 +103,37 @@ export function NoteModal({
     latestContentRef.current = content
   }, [content])
 
-  const flushDraft = async () => {
+  const readDraft = () => ({
+    title: latestTitleRef.current,
+    content: editorRef.current?.readMarkdown() ?? latestContentRef.current,
+  })
+
+  const flushDraft = (patch?: Partial<SaveNotePayload>) => {
     if (saveTimerRef.current !== null) {
       window.clearTimeout(saveTimerRef.current)
       saveTimerRef.current = null
     }
-    const target = latestNoteRef.current
-    if (target.trashed) return
-    const nextTitle = latestTitleRef.current
-    const nextContent = editorRef.current?.readMarkdown() ?? latestContentRef.current
-    if (nextTitle !== lastSavedTitleRef.current || nextContent !== lastSavedContentRef.current) {
-      lastSavedTitleRef.current = nextTitle
-      lastSavedContentRef.current = nextContent
-      await onPatch(target, {
-        title: nextTitle,
-        content: nextContent,
-      })
+    const draft = readDraft()
+    // A metadata action must build on the last completed write, including any pending autosave.
+    const save = async () => {
+      const target = latestNoteRef.current
+      if (target.trashed) return target
+      if (!patch && draft.title === target.title && draft.content === target.content) return target
+      const saved = await onPatch(target, { ...draft, ...patch })
+      if (saved) latestNoteRef.current = saved
+      return saved
     }
+    const pending = pendingSaveRef.current
+    const result = pending ? pending.then(save) : save()
+    pendingSaveRef.current = result
+    void result.finally(() => {
+      if (pendingSaveRef.current === result) pendingSaveRef.current = null
+    })
+    return result
   }
 
   const scheduleDraftSave = () => {
-    if (note.trashed) return
+    if (note.trashed || closingRef.current) return
     if (saveTimerRef.current !== null) {
       window.clearTimeout(saveTimerRef.current)
     }
@@ -134,8 +142,15 @@ export function NoteModal({
     }, 450)
   }
 
-  const handleClose = async () => {
-    await flushDraft()
+  const handleClose = async (action?: (saved: Note) => Promise<void>) => {
+    if (closingRef.current) return
+    closingRef.current = true
+    const saved = await flushDraft()
+    if (!saved) {
+      closingRef.current = false
+      return
+    }
+    if (action) await action(saved)
     onClose()
   }
 
@@ -148,7 +163,7 @@ export function NoteModal({
 
   useLayoutEffect(() => {
     return () => {
-      void flushDraftRef.current()
+      if (!closingRef.current) void flushDraftRef.current()
     }
   }, [])
 
@@ -168,18 +183,15 @@ export function NoteModal({
     }
   }, [popover])
 
-  const toggleChecklistMode = () => {
+  const toggleChecklistMode = async () => {
     if (note.trashed) return
     const nextContent = note.isChecklist
       ? checklistToMarkdown(content)
       : markdownToChecklist(editorRef.current?.readMarkdown() ?? content)
+    const saved = await flushDraft({ isChecklist: !note.isChecklist, content: nextContent })
+    if (!saved) return
     setContent(nextContent)
     setEditorResetKey((k) => k + 1)
-    void onPatch(note, {
-      title,
-      isChecklist: !note.isChecklist,
-      content: nextContent,
-    })
     setPopover(null)
   }
 
@@ -221,7 +233,7 @@ export function NoteModal({
     if (!file) return
     const saved = await onAttachImage(file)
     if (saved) {
-      await onPatch(note, { images: [...note.images, saved] })
+      await flushDraft({ images: [...note.images, saved] })
     }
   }
 
@@ -246,7 +258,7 @@ export function NoteModal({
       }
       if (uploaded.length > 0) {
         const target = latestNoteRef.current
-        await onPatch(target, { images: [...target.images, ...uploaded] })
+        await flushDraft({ images: [...target.images, ...uploaded] })
       }
     })()
   }
@@ -292,7 +304,7 @@ export function NoteModal({
                       type="button"
                       className="cn-image-remove"
                       onClick={() =>
-                        void onPatch(note, {
+                        void flushDraft({
                           images: note.images.filter((_, i) => i !== idx),
                         })
                       }
@@ -322,7 +334,7 @@ export function NoteModal({
               <button
                 type="button"
                 className={`cn-icon-btn ${note.pinned ? 'is-pinned' : ''}`}
-                onClick={() => void onPatch(note, { pinned: !note.pinned, archived: false })}
+                onClick={() => void flushDraft({ pinned: !note.pinned, archived: false })}
                 title={note.pinned ? '取消置顶' : '置顶记事'}
               >
                 <Pin size={19} />
@@ -368,7 +380,7 @@ export function NoteModal({
                     <button
                       type="button"
                       className="cn-chip-remove"
-                      onClick={() => void onPatch(note, { reminder: null })}
+                      onClick={() => void flushDraft({ reminder: null })}
                       aria-label="移除提醒"
                     >
                       <X size={11} />
@@ -384,7 +396,7 @@ export function NoteModal({
                       type="button"
                       className="cn-chip-remove"
                       onClick={() =>
-                        void onPatch(note, {
+                        void flushDraft({
                           labels: note.labels.filter((l) => l !== label),
                         })
                       }
@@ -460,7 +472,7 @@ export function NoteModal({
                     currentColor={note.color}
                     theme={theme}
                     onSelect={(nextColor) => {
-                      void onPatch(note, { color: nextColor })
+                      void flushDraft({ color: nextColor })
                       setPopover(null)
                     }}
                   />
@@ -479,7 +491,7 @@ export function NoteModal({
                 {popover === 'reminder' ? (
                   <ReminderPopover
                     reminder={note.reminder}
-                    onChange={(next) => void onPatch(note, { reminder: next })}
+                    onChange={(next) => void flushDraft({ reminder: next })}
                     onClose={() => setPopover(null)}
                   />
                 ) : null}
@@ -498,10 +510,7 @@ export function NoteModal({
                 type="button"
                 className="cn-icon-btn"
                 title={note.archived ? '取消归档' : '归档'}
-                onClick={() => {
-                  void onToggleArchive(note)
-                  onClose()
-                }}
+                onClick={() => void handleClose(onToggleArchive)}
               >
                 {note.archived ? <ArchiveRestore size={16} /> : <Archive size={16} />}
               </button>
@@ -518,17 +527,14 @@ export function NoteModal({
                 {popover === 'more' ? (
                   <NoteMoreMenu
                     isChecklist={note.isChecklist}
-                    onDelete={() => {
-                      void onMoveToTrash(note)
-                      onClose()
-                    }}
+                    onDelete={() => void handleClose(onMoveToTrash)}
                     onOpenLabels={() => setPopover('labels')}
                     onDuplicate={() => {
-                      void onDuplicate(note)
+                      void onDuplicate({ ...latestNoteRef.current, ...readDraft() })
                       setPopover(null)
                     }}
                     onCopyText={() => {
-                      onCopyText(note)
+                      onCopyText({ ...latestNoteRef.current, ...readDraft() })
                       setPopover(null)
                     }}
                     onToggleChecklist={toggleChecklistMode}
@@ -543,11 +549,11 @@ export function NoteModal({
                       const nextLabels = note.labels.includes(label)
                         ? note.labels.filter((l) => l !== label)
                         : [...note.labels, label]
-                      void onPatch(note, { labels: nextLabels })
+                      void flushDraft({ labels: nextLabels })
                     }}
                     onCreateAndAddLabel={async (label) => {
                       await onCreateLabel(label)
-                      void onPatch(note, {
+                      void flushDraft({
                         labels: note.labels.includes(label) ? note.labels : [...note.labels, label],
                       })
                     }}
