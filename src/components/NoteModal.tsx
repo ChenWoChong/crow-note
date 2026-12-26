@@ -52,8 +52,8 @@ interface NoteModalProps {
   onOpenShortcuts: () => void
   onCreate?: (payload: SaveNotePayload) => Promise<Note | null>
   onCreated?: (saved: Note) => void
-  onRecoverNew: (input: SaveNotePayload | null) => void
-  onPatch: (note: Note, patch: Partial<SaveNotePayload>) => Promise<unknown>
+  onRecover: (input: SaveNotePayload | null, previous: SaveNotePayload | null, keepToast?: boolean) => SaveNotePayload | null
+  onPatch: (note: Note, patch: Partial<SaveNotePayload>) => Promise<Note | null>
   onToggleArchive: (note: Note) => Promise<Note | null>
   onMoveToTrash: (note: Note) => Promise<Note | null>
   onRestore: (note: Note) => Promise<void>
@@ -72,8 +72,8 @@ export function NoteModal({
   onOpenShortcuts,
   onCreate,
   onCreated,
-  onRecoverNew,
-  onPatch: patchNote,
+  onRecover,
+  onPatch: writeNote,
   onToggleArchive,
   onMoveToTrash,
   onRestore,
@@ -87,7 +87,7 @@ export function NoteModal({
   const [pendingNote, setPendingNote] = useState(source)
   const note = source.path ? source : pendingNote
   const creating = useRef(false)
-  const recovered = useRef(false)
+  const recovered = useRef<SaveNotePayload | null>(null)
   const [expanded, setExpanded] = useState(false)
   const [moving, setMoving] = useState(false)
   const [title, setTitle] = useState(note.title)
@@ -117,6 +117,19 @@ export function NoteModal({
     lastSavedContentRef.current = source.content
   }, [source])
 
+  const recover = (input: Note | null, keepToast = false) => {
+    if (!input && !recovered.current) return
+    recovered.current = onRecover(input ? newDocumentFields(input) : null, recovered.current, keepToast)
+  }
+
+  const patchNote = async (target: Note, patch: Partial<SaveNotePayload>) => {
+    const saved = await writeNote(target, patch)
+    if (patch.title !== undefined || patch.content !== undefined) {
+      recover(saved ? null : { ...target, ...patch })
+    }
+    return saved
+  }
+
   const onPatch = async (target: Note, patch: Partial<SaveNotePayload>) => {
     if (target.path) return patchNote(target, patch)
     const current = latestNoteRef.current
@@ -131,8 +144,7 @@ export function NoteModal({
     setPendingNote(next)
     if (!onCreate || creating.current) return
     if (!hasCardContent(next)) {
-      if (recovered.current) onRecoverNew(null)
-      recovered.current = false
+      recover(null)
       return
     }
 
@@ -143,13 +155,11 @@ export function NoteModal({
     if (!saved) {
       lastSavedTitleRef.current = ''
       lastSavedContentRef.current = ''
-      const input = newDocumentFields(latestNoteRef.current)
-      recovered.current = hasCardContent(input)
-      onRecoverNew(recovered.current ? input : null)
+      const input = latestNoteRef.current
+      recover(hasCardContent(input) ? input : null)
       return
     }
-    if (recovered.current) onRecoverNew(null)
-    recovered.current = false
+    recover(null)
     const queued = latestNoteRef.current
     const changes = queued === next ? null : newDocumentFields(queued)
     const created = changes ? { ...saved, ...changes } : saved
@@ -199,6 +209,7 @@ export function NoteModal({
     const saved = await move(current)
     setMoving(false)
     if (saved) {
+      recover(null, true)
       if (modalRef.current) onClose()
       return
     }

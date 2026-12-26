@@ -853,13 +853,14 @@ export function App() {
             key={[vaultPath, editorNote.id, readerVersion, externalEdits.get(editorNote.id)].join(':')}
             embedded
             onCreate={upsertNote}
-            onRecoverNew={input => {
-              drafts.recoverNew(editorNote.id, input)
-              if (input) showToast('创建失败，输入已保留在卡片草稿中')
+            onRecover={(input, previous, keepToast) => {
+              const backup = drafts.recover(input, previous)
+              if (backup) showToast('原文未写入，输入已保留在卡片草稿中')
               else {
                 clearError()
-                dismissToast()
+                if (!keepToast) dismissToast()
               }
+              return backup
             }}
             onCreated={saved => {
               setNewDocument(prev => prev?.id === saved.id ? null : prev)
@@ -869,15 +870,7 @@ export function App() {
             onOpenShortcuts={() => setShortcutsOpen(true)}
             allLabels={labels}
             onClose={() => setNewDocument(null)}
-            onPatch={async (note, changes) => {
-              const saved = await patchNote(note, changes)
-              if (!saved && (changes.title !== undefined || changes.content !== undefined)) {
-                const copy = { ...note, ...changes, id: undefined, path: undefined, revision: undefined, trashed: false }
-                drafts.activate(copy)
-                showToast('原文未写入，已将输入保留为独立草稿')
-              }
-              return saved
-            }}
+            onPatch={patchNote}
             onToggleArchive={toggleArchive}
             onMoveToTrash={moveToTrash}
             onRestore={restoreFromTrash}

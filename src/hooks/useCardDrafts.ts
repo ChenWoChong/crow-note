@@ -144,13 +144,18 @@ export function useCardDrafts(vaultPath: string | null, route: AppRoute) {
     activate(store.snapshot().cards.find(card => card.path === note.path) ?? note)
   }, [activate, store])
 
-  // A new list document already has a stable id, even before it gets a file path.
-  function recoverNew(id: string, draft: SaveNotePayload | null) {
+  // Track the exact backup object. Editing a card replaces it, so a late retry
+  // cannot delete a backup the user has already started changing independently.
+  function recover(input: SaveNotePayload | null, previous: Draft | null) {
+    const backup = previous && store.snapshot().cards.includes(previous) ? previous : null
+    if (!input && !backup) return null
     update(stack => {
-      const previous = stack.find(card => !card.path && card.id === id)
-      const rest = stack.filter(card => card !== previous)
-      return draft ? [{ ...draft, id, draftPosition: previous?.draftPosition }, ...rest.filter(hasCardContent)] : rest
+      const rest = stack.filter(card => card !== backup)
+      if (!input) return rest
+      const id = backup?.id ?? crypto.randomUUID?.() ?? 'recovery-' + Date.now()
+      return [{ ...input, id, draftPosition: backup?.draftPosition }, ...rest.filter(hasCardContent)]
     })
+    return input ? store.snapshot().cards[0] : null
   }
 
   function finish(index: number, nextBlank = false) {
@@ -175,5 +180,5 @@ export function useCardDrafts(vaultPath: string | null, route: AppRoute) {
     }))
   }
 
-  return { cards, current, places: store.places, editing, read, patch, activate, edit, recoverNew, finish, changeLabel, warning: error }
+  return { cards, current, places: store.places, editing, read, patch, activate, edit, recover, finish, changeLabel, warning: error }
 }
