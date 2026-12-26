@@ -1059,6 +1059,7 @@ body,
 /* Note Card */
 .cn-card {
   position: relative;
+  scroll-margin-block: 12px;
   border: 1px solid var(--cn-border);
   border-radius: 8px;
   transition: box-shadow 160ms ease, border-color 160ms ease, background-color 180ms ease;
@@ -1074,8 +1075,9 @@ body,
   z-index: 35;
 }
 
-.cn-card.is-keyboard-focused {
-  box-shadow: 0 0 0 2px var(--cn-link);
+.cn-card:focus-visible {
+  outline: 2px solid var(--cn-link);
+  outline-offset: 2px;
 }
 
 .cn-card.is-selected {
@@ -1102,7 +1104,7 @@ body,
   z-index: 5;
 }
 
-.cn-card:hover .cn-card-select,
+.cn-card:is(:hover, :focus-within) .cn-card-select,
 .cn-card-select.is-selected {
   opacity: 1;
 }
@@ -1115,7 +1117,7 @@ body,
   z-index: 4;
 }
 
-.cn-card:hover .cn-card-pin,
+.cn-card:is(:hover, :focus-within) .cn-card-pin,
 .cn-card-pin.is-pinned {
   opacity: 1;
 }
@@ -1357,7 +1359,7 @@ body,
   transition: opacity 140ms ease;
 }
 
-.cn-card:hover .cn-card-toolbar,
+.cn-card:is(:hover, :focus-within) .cn-card-toolbar,
 .cn-card.has-popover .cn-card-toolbar {
   opacity: 1;
 }

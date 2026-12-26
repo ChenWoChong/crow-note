@@ -1,5 +1,5 @@
 import { Archive, Bell, Search, Tag, Trash2, X } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { ConfirmDialog, ShortcutsModal } from './components/ConfirmDialog'
 import { EditLabelsModal } from './components/EditLabelsModal'
 import { NoteCard } from './components/NoteCard'
@@ -191,11 +191,16 @@ export function App() {
     orderedVisibleNotes.some((n) => n.id === focusedCard.id) ? focusedCard.id : null
   if (focusedCard && !focusedNoteId) setFocusedCard(null)
 
-  useEffect(() => {
-    if (!focusedNoteId) return
-    const el = mainRef.current?.querySelector<HTMLElement>(`[data-note-id="${CSS.escape(focusedNoteId)}"]`)
-    el?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
-  }, [focusedNoteId])
+  const focusNote = useCallback((id: string) => {
+    const card = mainRef.current?.querySelector<HTMLElement>(`[data-note-id="${CSS.escape(id)}"]`)
+    card?.focus({ preventScroll: true })
+    card?.scrollIntoView({ block: 'nearest' })
+  }, [])
+
+  useLayoutEffect(() => {
+    // Moving a card to another masonry column can remount its DOM node.
+    if (focusedNoteId && document.activeElement === document.body) focusNote(focusedNoteId)
+  }, [columnCount, focusedNoteId, focusNote, orderedVisibleNotes])
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -299,6 +304,7 @@ export function App() {
         if (selectedIds.length > 0) {
           clearSelection()
         } else if (focusedNoteId) {
+          if (event.target instanceof HTMLElement) event.target.blur()
           setFocusedCard(null)
         } else if (route.kind === 'search') {
           exitSearchMode()
@@ -306,9 +312,12 @@ export function App() {
         return
       }
 
-      if ((code === 'KeyJ' || code === 'KeyK') && orderedVisibleNotes.length > 0) {
+      const onCard = event.target instanceof HTMLElement && event.target.matches('.cn-card')
+      const arrow = !event.shiftKey && (onCard || event.target === document.body) &&
+        (key === 'ArrowDown' || key === 'ArrowUp')
+      if ((code === 'KeyJ' || code === 'KeyK' || arrow) && orderedVisibleNotes.length > 0) {
         event.preventDefault()
-        const delta: -1 | 1 = code === 'KeyJ' ? 1 : -1
+        const delta: -1 | 1 = code === 'KeyJ' || key === 'ArrowDown' ? 1 : -1
 
         // Shift + j / k: reorder focused note within its section
         if (event.shiftKey) {
@@ -332,11 +341,11 @@ export function App() {
               ? 0
               : orderedVisibleNotes.length - 1
             : (currentIdx + delta + orderedVisibleNotes.length) % orderedVisibleNotes.length
-        setFocusedCard({ id: orderedVisibleNotes[nextIdx].id, routeKey, vaultPath })
+        focusNote(orderedVisibleNotes[nextIdx].id)
         return
       }
 
-      if (key === 'Enter' && focusedNoteId) {
+      if (key === 'Enter' && onCard && focusedNoteId) {
         event.preventDefault()
         setActiveNoteId(focusedNoteId)
         return
@@ -400,6 +409,7 @@ export function App() {
     enterSearchMode,
     exitSearchMode,
     focusedNoteId,
+    focusNote,
     moveNoteOrder,
     moveToTrash,
     orderedVisibleNotes,
@@ -408,8 +418,6 @@ export function App() {
     pendingDeleteForever,
     pinnedNotes,
     route.kind,
-    routeKey,
-    vaultPath,
     selectedIds,
     setActiveNoteId,
     setViewMode,
@@ -456,7 +464,8 @@ export function App() {
                   note={note}
                   theme={theme}
                   selected={selectedIds.includes(note.id)}
-                  focused={focusedNoteId === note.id}
+                  onFocusCard={() => setFocusedCard({ id: note.id, routeKey, vaultPath })}
+                  onBlurCard={() => setFocusedCard(null)}
                   searchQuery={route.kind === 'search' ? searchQuery : ''}
                   allLabels={labels}
                   onSelectToggle={toggleSelectNote}

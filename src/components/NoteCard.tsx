@@ -40,7 +40,8 @@ interface NoteCardProps {
   note: Note
   theme: ThemeMode
   selected: boolean
-  focused?: boolean
+  onFocusCard: () => void
+  onBlurCard: () => void
   searchQuery?: string
   allLabels: string[]
   onSelectToggle: (id: string) => void
@@ -99,7 +100,8 @@ export function NoteCard({
   note,
   theme,
   selected,
-  focused = false,
+  onFocusCard,
+  onBlurCard,
   searchQuery = '',
   allLabels,
   onSelectToggle,
@@ -159,7 +161,16 @@ export function NoteCard({
     <article
       ref={cardRef}
       data-note-id={note.id}
-      className={`cn-card ${selected ? 'is-selected' : ''} ${focused ? 'is-keyboard-focused' : ''} ${popover ? 'has-popover' : ''}`}
+      tabIndex={0}
+      aria-label={note.title || plainBody.slice(0, 80) || '无标题记事'}
+      aria-haspopup="dialog"
+      onFocus={onFocusCard}
+      onBlur={(event) => {
+        const next = event.relatedTarget
+        if (event.currentTarget.contains(next) || next?.closest('[aria-modal="true"]')) return
+        onBlurCard()
+      }}
+      className={`cn-card ${selected ? 'is-selected' : ''} ${popover ? 'has-popover' : ''}`}
       style={{ backgroundColor: surface.background, borderColor: surface.borderColor }}
       onClick={() => onOpen(note.id)}
     >
@@ -177,6 +188,7 @@ export function NoteCard({
           className={`cn-card-select ${selected ? 'is-selected' : ''}`}
           title={selected ? '取消选择' : '选择记事'}
           aria-label="选择记事"
+          aria-pressed={selected}
           onClick={(event) => {
             event.stopPropagation()
             onSelectToggle(note.id)
@@ -192,6 +204,7 @@ export function NoteCard({
           className={`cn-card-pin cn-icon-btn ${note.pinned ? 'is-pinned' : ''}`}
           title={note.pinned ? '取消置顶' : '置顶记事'}
           aria-label={note.pinned ? '取消置顶' : '置顶记事'}
+          aria-pressed={note.pinned}
           onClick={(event) => {
             event.stopPropagation()
             void onPatch(note, { pinned: !note.pinned, archived: false })
