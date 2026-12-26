@@ -41,6 +41,7 @@ import {
   isReminderOverdue,
   markdownToChecklist,
 } from '../lib/notes'
+import { usePopover } from '../hooks/usePopover'
 import { focusToolbarFirstButton, hasPrimaryModifier, isComposing } from '../lib/shortcuts'
 import type { SaveNotePayload } from '../types/note'
 import { ChecklistEditor } from './ChecklistEditor'
@@ -94,13 +95,13 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
     const page = fullscreen || listPage
     const hasDraft = hasCardContent(draft)
     const draftCount = drafts.length + Number(hasDraft)
-    const [popover, setPopover] = useState<Popover | null>(null)
     const [format, setFormat] = useState<EditorFormat>()
     const [formatBarOpen, setFormatBarOpen] = useState(false)
     const [busy, setBusy] = useState(false)
     const [focusOnMount, setFocusOnMount] = useState(autoFocus)
     const scroll = useRef<HTMLDivElement>(null)
     const containerRef = useRef<HTMLDivElement>(null)
+    const [popover, setPopover] = usePopover<Popover>(containerRef)
     const imageInput = useRef<HTMLInputElement>(null)
     const fileInput = useRef<HTMLInputElement>(null)
     const editorRef = useRef<NoteEditorHandle>(null)
@@ -149,30 +150,7 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
         setFocusOnMount(false)
         setPopover(null)
       }
-    }, [compact, page])
-
-    useEffect(() => {
-      if (!popover) return
-      const closeOutside = (event: Event) => {
-        if (event.target instanceof Element && !event.target.closest('.cn-composer-wrap .cn-popover-anchor:has(.cn-popover)')) {
-          setPopover(null)
-        }
-      }
-      const closeOnEscape = (event: KeyboardEvent) => {
-        if (event.key !== 'Escape' || isComposing(event)) return
-        event.preventDefault()
-        event.stopPropagation()
-        setPopover(null)
-      }
-      document.addEventListener('mousedown', closeOutside)
-      document.addEventListener('focusin', closeOutside)
-      document.addEventListener('keydown', closeOnEscape, true)
-      return () => {
-        document.removeEventListener('mousedown', closeOutside)
-        document.removeEventListener('focusin', closeOutside)
-        document.removeEventListener('keydown', closeOnEscape, true)
-      }
-    }, [popover])
+    }, [compact, page, setPopover])
 
     const toggleChecklist = () => queueMicrotask(() => {
       const { content, isChecklist } = readDraft()

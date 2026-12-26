@@ -20,6 +20,7 @@ import {
   type ClipboardEvent as ReactClipboardEvent,
   type KeyboardEvent as ReactKeyboardEvent,
 } from 'react'
+import { usePopover } from '../hooks/usePopover'
 import { useDialogFocus } from '../hooks/useDialogFocus'
 import {
   checklistToMarkdown,
@@ -93,11 +94,11 @@ export function NoteModal({
   const [content, setContent] = useState(note.content)
   const draft = { ...note, title, content }
   const [format, setFormat] = useState<EditorFormat>()
-  const [popover, setPopover] = useState<NotePanel | null>(null)
-
-  const more = useRef<HTMLButtonElement>(null)
+  const menuTrigger = useRef<HTMLButtonElement>(null)
+  const [fromLabels, setFromLabels] = useState(false)
   const scroll = useRef<HTMLDivElement>(null)
   const modalRef = useRef<HTMLDivElement>(null)
+  const [popover, setPopover] = usePopover<NotePanel>(modalRef, menuTrigger)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const editorRef = useRef<NoteEditorHandle>(null)
   const latestNoteRef = useRef(note)
@@ -245,29 +246,13 @@ export function NoteModal({
   }, [])
 
   useEffect(() => {
-    if (!popover) return
-    const closeOutside = (event: PointerEvent) => {
-      if (!(event.target instanceof Element) || !event.target.closest('.cn-document-actions:has(.cn-popover)')) {
-        setPopover(null)
-      }
-    }
-    document.addEventListener('pointerdown', closeOutside)
-    return () => document.removeEventListener('pointerdown', closeOutside)
-  }, [popover])
-
-  useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape' && !isComposing(event) && !event.defaultPrevented) {
         const topModal = document.querySelectorAll('[aria-modal="true"]')
         if (topModal.length && topModal[topModal.length - 1] !== modalRef.current) return
-        if (embedded && !expanded && !popover && !modalRef.current?.contains(event.target as Node)) return
+        if (popover || (embedded && !expanded && !modalRef.current?.contains(event.target as Node))) return
         event.preventDefault()
-        if (popover) {
-          setPopover(null)
-          more.current?.focus({ preventScroll: true })
-        } else {
-          void handleCloseRef.current()
-        }
+        void handleCloseRef.current()
       }
     }
     window.addEventListener('keydown', onKeyDown)
@@ -451,13 +436,21 @@ export function NoteModal({
                   <Copy />
                 </Button>
                 <Button variant="ghost" size="icon" title="添加标签" aria-label="添加标签"
-                  aria-expanded={popover === 'labels'} onClick={() => setPopover(popover === 'labels' ? null : 'labels')}>
+                  aria-expanded={fromLabels && Boolean(popover)} onClick={event => {
+                    menuTrigger.current = event.currentTarget
+                    setFromLabels(true)
+                    setPopover(fromLabels && popover ? null : 'labels')
+                  }}>
                   <Tag />
                 </Button>
                 <div className="cn-popover-anchor">
-                  <Button variant="ghost" size="icon" title="更多" aria-label="更多" ref={more}
-                    aria-expanded={Boolean(popover)} aria-haspopup="menu"
-                    onClick={() => setPopover(popover ? null : 'more')}>
+                  <Button variant="ghost" size="icon" title="更多" aria-label="更多"
+                    aria-expanded={!fromLabels && Boolean(popover)} aria-haspopup="menu"
+                    onClick={event => {
+                      menuTrigger.current = event.currentTarget
+                      setFromLabels(false)
+                      setPopover(!fromLabels && popover ? null : 'more')
+                    }}>
                     <Ellipsis />
                   </Button>
                   {popover && (

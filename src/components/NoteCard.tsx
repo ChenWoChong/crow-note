@@ -1,4 +1,4 @@
-import { isComposing } from '../lib/shortcuts'
+import { usePopover } from '../hooks/usePopover'
 import { Attachment } from './ImagePreview'
 import {
   Check,
@@ -118,11 +118,11 @@ export const NoteCard = memo(function NoteCard({
   onCreateLabel,
   onAttachImage,
 }: NoteCardProps) {
-  const [popover, setPopover] = useState<NotePanel | null>(null)
   const [completedExpanded, setCompletedExpanded] = useState(true)
 
   const cardRef = useRef<HTMLElement>(null)
   const menuTrigger = useRef<HTMLElement>(null)
+  const [popover, setPopover] = usePopover<NotePanel>(cardRef, menuTrigger)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const previousExpanded = useRef(expanded)
 
@@ -177,29 +177,11 @@ export const NoteCard = memo(function NoteCard({
     observer.observe(menu)
     observer.observe(region)
     region.addEventListener('scroll', place)
-    const onOutside = (event: Event) => {
-      if (!cardRef.current?.contains(event.target as Node)) {
-        setPopover(null)
-      }
-    }
-    const onEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !isComposing(event)) {
-        event.stopPropagation()
-        setPopover(null)
-        trigger.focus({ preventScroll: true })
-      }
-    }
-    document.addEventListener('mousedown', onOutside)
-    document.addEventListener('focusin', onOutside)
-    document.addEventListener('keydown', onEscape)
     return () => {
       observer.disconnect()
       region.removeEventListener('scroll', place)
-      document.removeEventListener('mousedown', onOutside)
-      document.removeEventListener('focusin', onOutside)
-      document.removeEventListener('keydown', onEscape)
     }
-  }, [popover])
+  }, [popover, setPopover])
 
   const checklistItems = useMemo(
     () => (note.isChecklist ? parseChecklist(note.content) : []),

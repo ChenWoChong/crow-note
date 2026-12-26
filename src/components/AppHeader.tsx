@@ -23,7 +23,8 @@ import {
   Trash2,
   X,
 } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef } from 'react'
+import { usePopover } from '../hooks/usePopover'
 import type { WorkspaceView } from '../hooks/useNoteVault'
 import { routeTitle } from '../lib/notes'
 import type { AppRoute, SearchTypeFilter, ThemeMode } from '../types/note'
@@ -129,23 +130,15 @@ export function AppHeader({
   onBulkTrash,
   allLabels,
 }: AppHeaderProps) {
-  const [menu, setMenu] = useState<HeaderMenu | null>(null)
   const searchInputRef = useRef<HTMLInputElement>(null)
   const menuAnchor = useRef<HTMLDivElement>(null)
+  const [menu, setMenu] = usePopover<HeaderMenu>(menuAnchor)
   const toggleMenu = (next: HeaderMenu) => setMenu((prev) => prev === next ? null : next)
 
   useEffect(() => {
-    const closeOutside = (event: Event) => {
-      if (menuAnchor.current && !menuAnchor.current.contains(event.target as Node)) setMenu(null)
-    }
     const onKeyDown = (event: KeyboardEvent) => {
       if (isComposing(event)) return
-      if (event.key === 'Escape' && menuAnchor.current) {
-        event.preventDefault()
-        event.stopPropagation()
-        menuAnchor.current.querySelector('button')?.focus()
-        setMenu(null)
-      } else if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
         if (document.querySelector('[aria-modal="true"]')) return
         event.preventDefault()
         setMenu(null)
@@ -157,15 +150,11 @@ export function AppHeader({
         }
       }
     }
-    document.addEventListener('mousedown', closeOutside)
-    document.addEventListener('focusin', closeOutside)
     document.addEventListener('keydown', onKeyDown)
     return () => {
-      document.removeEventListener('mousedown', closeOutside)
-      document.removeEventListener('focusin', closeOutside)
       document.removeEventListener('keydown', onKeyDown)
     }
-  }, [selectedCount, onClearSelection, onEnterSearch])
+  }, [selectedCount, onClearSelection, onEnterSearch, setMenu])
 
   const filterCount = [typeFilter, colorFilter, labelFilter].filter(Boolean).length
   const dragRegion = windowDragRegion(onToggleWindowFullscreen)
@@ -201,6 +190,7 @@ export function AppHeader({
               size="icon-lg"
               onClick={() => toggleMenu('color')}
               title="背景选项"
+              aria-expanded={menu === 'color'}
             >
               <Palette size={19} />
             </Button>
@@ -220,6 +210,7 @@ export function AppHeader({
               size="icon-lg"
               onClick={() => toggleMenu('label')}
               title="添加标签"
+              aria-expanded={menu === 'label'}
             >
               <Tag size={19} />
             </Button>
@@ -371,6 +362,7 @@ export function AppHeader({
               <button
                 type="button"
                 className="cn-menu-item"
+                role="menuitem"
                 onClick={() => {
                   onToggleTheme()
                   setMenu(null)
@@ -382,6 +374,7 @@ export function AppHeader({
               <button
                 type="button"
                 className="cn-menu-item"
+                role="menuitem"
                 onClick={() => {
                   onOpenShortcuts()
                   setMenu(null)
@@ -390,7 +383,7 @@ export function AppHeader({
                 <Keyboard size={15} />
                 <span>键盘快捷键</span>
               </button>
-              <button type="button" className="cn-menu-item" onClick={() => {
+              <button type="button" role="menuitem" className="cn-menu-item" onClick={() => {
                 onOpenCloud()
                 setMenu(null)
               }}>
@@ -400,6 +393,7 @@ export function AppHeader({
               <button
                 type="button"
                 className="cn-menu-item"
+                role="menuitem"
                 onClick={() => {
                   onOpenVault()
                   setMenu(null)

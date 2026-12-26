@@ -671,6 +671,7 @@ export function App() {
       <link rel="icon" type="image/png" sizes="16x16" href={`/favicon-${theme}-16.png`} />
       <link rel="icon" type="image/png" sizes="32x32" href={`/favicon-${theme}-32.png`} />
       <AppHeader
+        key={scope + ':' + Boolean(selectedIds.length)}
         onLeaveHeader={sidebar.leavePreview}
         onToggleWindowFullscreen={toggleWindowFullscreen}
         route={route}
