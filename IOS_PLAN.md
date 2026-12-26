@@ -15,7 +15,7 @@
 | [x] M10.1 | 实拍复查首页底部，列表延伸到屏幕边缘，固定控件避让 Home 指示条 | 只调整手机列表和两个底栏的安全区分配 |
 | [x] M10.2 | 逐帧检查键盘收起与详情返回，核对状态栏和可视视口的位置 | 用独立模拟器录屏核对点完成、边缘右滑、重启回读 |
 | [x] M10.3 | 快速输入多行列表后逐项核对字序、序号、保存与重启 | 保留 Milkdown 的命令、解析和序列化，手机端避免新列表项延后恢复过期选区 |
-| [ ] M10.4 | 多机型完整回归、归档截图和双端构建 | 只使用独立测试库与模拟器演示库，保留现有桌面改动 |
+| [x] M10.4 | 多机型完整回归、归档截图和双端构建 | 只使用独立测试库与模拟器演示库，保留现有桌面改动 |
 
 每一项独立编译、验证后提交。参考画面里的语音、账号服务等功能超出现有 Crow Note 数据契约，不添加空按钮。原有底部记录入口和全文编辑与顶部输入卡共用草稿。
 
@@ -37,22 +37,65 @@
 
 - M10.3 · 核对 18 Pro 的速记截图和磁盘时发现，快速输入第三行 River 曾被重排为 iverR。原先只验证首行的测试漏过了这个问题。改为手机端原生列表标记和独立任务勾选，保留 Milkdown 的输入命令、历史和序列化。新增整行比对与重启回读。4 项专项测试通过，有序列表和混合待办再各跑 5 轮全部通过。逐份核对临时库中 6 份有序列表、6 份混合待办的 Markdown，字序、序号、勾选均正确。lint、前端和 iOS 编译通过。
 
+- M10.4 · 三款 iPhone 的 90 项回归全部通过，当前工作区另跑 30 项通过，归档 22 张实拍。iOS 模拟器、未签名真机架构及 macOS 应用打包均通过。
+
+### 第二轮验收结果（2026-12-27）
+
+为隔离同时进行的桌面编辑器开发，先按提交 `0b3e8c5` 在独立目录构建。核对 137 个构建输入后，用同一个模拟器安装包依次运行三套 UI 测试。每次都比对 9 个应用文件，检查测试名称与源码一一对应。并行冷启动曾超时，下面是改为逐台启动后的完整结果。
+
+| iOS 27.2 模拟器 | 通过 | 失败 / 跳过 | 运行时警告 | 重点复查 |
+| --- | ---: | ---: | ---: | --- |
+| iPhone 16 Pro | 30/30 | 0 / 0 | 0 | 中英文输入、键盘收起、返回位置与批量撤销 |
+| iPhone 18 Pro | 30/30 | 0 / 0 | 0 | 连续换行、混合待办、双图浏览与删除保护 |
+| iPhone SE（第三代） | 30/30 | 0 / 0 | 0 | 速记超过百字时的计数、长清单光标、横屏和触控尺寸 |
+
+本机 `ios/build/Acceptance-0b3e8c5-*.xcresult` 各保留 69 张截图，可用 Xcode 查看每个步骤。另读回三台临时设备的 Markdown，确认中文加粗、以 0 结尾的速记、有序列表与混合待办分别只保存一次。16 Pro 和 SE 切库后，本机库只有用例写入的一条记录，演示库没有混入该记录。两台的改名样本仍保留 `morning.md` 路径，选取的照片由附件目录读回。
+
+在含桌面编辑器并行改动的当前工作区，另执行 `npm run ios:test`，iPhone 16 Pro 30/30 通过。共 120 次通过，覆盖相同的 30 项用例。测试前后及随后执行 `npm run ios` 时，138 个构建输入的校验和一致。已在默认 iPhone 16 Pro 上复查浅色、深色和冷启动，恢复浅色。演示库 11 份 Markdown、2 张附图与测试前逐文件一致，本机库仍为空。
+
+本机另存了约 34 秒的模拟器实录 `ios/build/CrowNote-iPhone.mp4`，选取热力图和日历、中文速记与放大编辑、详情键盘、待办、筛选与翻图的操作片段。原始记录来自独立演示库。视频与 Xcode 结果包只留在本机，版本库中保留下面的 22 张 PNG 原图。
+
+### 双端构建与安装
+
+- Xcode 27.3 已编译 iOS Release，核对过 arm64、最低系统 17.0 及未包含演示内容。本机未签名构建产物保留在 `ios/build/Release-0b3e8c5-iphoneos/CrowNote.app`，安装到实体设备仍需在 Xcode 配置开发团队及签名。真机触觉、相机拍摄和中文输入法选词尚待实机体验。
+- 已对独立提交和当前工作区分别执行 `npm run lint && npm run build`、`node --test scripts/*.test.mjs`、`cargo test --manifest-path src-tauri/Cargo.toml` 及 `npm run tauri:build -- --bundles app`。前端通过，Node 测试分别为 8/8 和 12/12，Rust 均通过 13 项，默认跳过需要服务的 1 项。临时本地 Worker 的接口测试通过，包含双设备用例的 Rust 测试 14/14 通过。未连接个人同步服务。Vite 提示部分分块超过 500 kB。
+- 已确认原安装包来自本机非正式构建。旧测试版从启动起一直在等「文稿」权限，正常退出无响应。核实它仍停在首次读取目录、没有打开的 Markdown 文件后，用 TERM 退出该进程。给本次 macOS 构建补做本地临时签名并严格校验，执行 `npm run install:local` 更新 0.2.0 测试版。安装包逐文件一致，既有 32 个排版样本文件校验和不变，新版窗口为 1340 × 860。
+- iOS 开发和构建无阻塞项。macOS 的「文稿」访问需要用户在系统弹窗里授权，尚未核实桌面端打开真实默认库的结果。该权限与 iOS 模拟器及 flomo 只读对照无关。
+
 ## 在本机运行
 
-从仓库根目录执行 `npm run ios`，或在 Xcode 打开 [CrowNote.xcodeproj](ios/CrowNote.xcodeproj)，选择 **CrowNote** 和 iPhone 模拟器运行。首次搭建先按 [README](README.md) 安装依赖。脚本优先使用已有 iPhone 16 Pro，否则选择可用的新款 Pro。仅构建用 `npm run ios -- build`。标准尺寸和小屏隔离回归分别用 `npm run ios:test` 和 `npm run ios:test -- 'iPhone SE (3rd generation)'`。
+从仓库根目录执行 `npm run ios`，或在 Xcode 打开 [CrowNote.xcodeproj](ios/CrowNote.xcodeproj)，选择 **CrowNote** 和 iPhone 模拟器运行。首次搭建先按 [README](README.md) 安装依赖。脚本优先使用已有 iPhone 16 Pro，否则选择可用的新款 Pro。仅构建用 `npm run ios -- build`。
 
-模拟器先打开含 11 条记事的演示库。点左上角导航，再点齿轮进入「设置」切换到本机库。两套库的文件与草稿分别保存。真机默认直接使用本机库。
+本机默认体验设备为 iPhone 16 Pro。模拟器新装先打开含 11 条记事的演示库，首页 9 条，归档和回收站各 1 条。已有设备上的演示库不会被覆盖。点左上角导航，再点齿轮进入「设置」切换到本机库。两套库的文件与草稿分别保存。真机默认直接使用本机库。
+
+在首页点「晨跑时听见的城市」下方的「展开」查看长文。在搜索里输入「访谈」检查长标题，输入「周六」查看清单，输入「乌鸦」查看双图。演示内容为原创样本，未从 flomo 导入个人记录。
+
+### 重跑界面验收
+
+每条命令使用独立的临时模拟器，完成后只删除本次创建的设备。截图和断言结果保存在 `ios/build/Acceptance-*.xcresult`，可用 Xcode 打开。建议依次运行，避免设备同时冷启动造成超时。
+
+```sh
+npm run ios:test
+npm run ios:test -- 'iPhone SE (3rd generation)'
+npm run ios:test -- 'iPhone 18 Pro'
+```
 
 ### 模拟器实拍
 
 | 场景 | 截图 | 主要检查项 |
 | --- | --- | --- |
-| iPhone 18 Pro 首屏 | [浅色](assets/design/ios/home-light.png) · [深色](assets/design/ios/home-dark.png) | 安全区、单栏卡片、置顶、标签、清单和底部记录栏 |
-| iPhone 16 Pro 导航与筛选 | [分类导航](assets/design/ios/navigation.png) · [筛选](assets/design/ios/filters.png) | 底部面板、类别计数、按图片和标签组合查找 |
+| iPhone 16 Pro 首屏 | [浅色](assets/design/ios/home-light.png) · [深色](assets/design/ios/home-dark.png) | 安全区、单栏、速记卡、置顶、渐隐与标签 |
+| iPhone 16 Pro 列表末尾 | [底部记录栏](assets/design/ios/end-of-feed.png) | 末条标签可点，从详情和新建返回后保留位置 |
+| iPhone 16 Pro 记录与阅读 | [中文速记](assets/design/ios/quick-keyboard.png) · [长文展开](assets/design/ios/expanded.png) · [长按菜单](assets/design/ios/actions.png) · [多选](assets/design/ios/batch.png) | 加粗、键盘避让、原地收展与批量操作 |
+| iPhone 16 Pro 导航与筛选 | [记录热力图](assets/design/ios/navigation.png) · [日历](assets/design/ios/calendar.png) · [筛选](assets/design/ios/filters.png) | 底部面板、选日、按图片和标签组合查找 |
 | iPhone 16 Pro 编辑与偏好 | [键盘和格式栏](assets/design/ios/editor-keyboard.png) · [深色设置](assets/design/ios/settings-dark.png) | 工具栏在键盘上方、状态与外观、库选择 |
-| iPhone SE 第三代 | [长清单](assets/design/ios/checklist-se.png) | 中文长行、勾选和删除按钮、输入光标 |
+| iPhone 16 Pro 输入边界 | [长标题](assets/design/ios/long-title.png) · [横屏格式栏](assets/design/ios/landscape.png) | 末尾光标可见、横屏时正文与工具栏均避让键盘 |
+| iPhone 18 Pro 图片 | [双图卡片](assets/design/ios/filtered.png) · [全屏翻图](assets/design/ios/gallery.png) | 标签与日期条件联用、查看附件 |
+| iPhone 18 Pro 列表输入 | [连续换行](assets/design/ios/ordered-quick.png) · [普通列表与待办](assets/design/ios/mixed-tasks.png) | 检查每行字序、序号和单项待办的勾选操作 |
+| iPhone 18 Pro 数据保护 | [空白本机库](assets/design/ios/empty-device.png) · [永久删除确认](assets/design/ios/confirm-delete.png) | 样本不会写入本机库，回收站内只读，永久删除需再次确认 |
+| iPhone SE 第三代 | [长清单](assets/design/ios/checklist-se.png) · [长速记](assets/design/ios/quick-se.png) | 中文换行、勾选与删除、光标、三位数计数及键盘避让 |
 
-截图来自不同的测试库，筛选和设置页的条数会随测试中新建的记事变化。每次完整回归还会在本机的 `ios/build/Acceptance-*.xcresult` 保存原始截图和断言结果。
+截图来自不同的测试库，筛选和设置页的条数会随测试中新建的记事变化。
 
 ## 首轮盘点和取舍
 
@@ -104,6 +147,30 @@
 - iOS Debug、Release 通过未签名 arm64 设备编译。前端 lint、桌面 build、Rust 常规测试（13 通过、1 个需要服务的用例默认忽略）和 macOS 打包通过。临时同步服务下 14 项 Rust 测试全通过。Vite 仍提示部分分块大于 500 kB。
 - 本轮无阻塞项。实机签名和触觉、相机体验未在模拟器上验收。
 
+## 分阶段提交记录
+
+| 阶段 | 提交 | 完成内容 |
+| --- | --- | --- |
+| M1 | `f3f4d3e` | 建立离线 iOS Target、单栏导航和安全区。 |
+| M2 | `f735895` | 统一卡片、面板、浅深色与原生触觉反馈。 |
+| M3 | `fc12b52` | 接入隔离演示库、列表、组合搜索、手势与回收站保护。 |
+| M3 后合并 | `166cbdb` | 合入更新后的桌面工作区，保留独立的 iPhone 入口。 |
+| M4 | `71793c5` | 接入全文编辑、键盘工具栏、自动保存和边缘返回。 |
+| M5 | `574f0e4` | 打通快速记录、设置、库切换与草稿恢复。 |
+| M5 | `669e981` | 加入独立模拟器回归，补齐清单换行与刷新反馈。 |
+| M5 | `8bc9de0` | 改进启动、长标题光标跟随和中文输入。 |
+| M5 | `40f3255` | 保持清单连续输入焦点，勾选与文字逐行对齐。 |
+| M5 | `ecf6fa3` | 保存首轮实测结果和深浅色截图。 |
+| M6 | `6c320fd` | 对照本机 flomo 补齐标题排序、日期范围和组合搜索。 |
+| M7 | `f4d423c` | 首页直接输入，格式、标签和光标随草稿进入完整编辑器。 |
+| M8 | `55ec2f1` | 时间流保留常用 Markdown 排版，支持原地收展和全屏看图。 |
+| M9 | `371d458` | 增加多选、批量修改、移入回收站和撤销。 |
+| M9 | `6501e3e` | 加入热力图和按本地日期查看的月历。 |
+| M10 | `0ce453f` | 修正小屏字数和列表定位，增加速记与清单输入检查和机型参数。 |
+| M10 | `be7bc3a` | 列表延伸至屏幕边缘，保留底栏安全区，从详情或空白新建返回后保持阅读位置。 |
+| M10 | `7d29bfa` | 消除软键盘收起时整页回弹，补充编辑与返回后的顶栏位置断言。 |
+| M10 | `0b3e8c5` | 让连续换行保留最新光标，逐行核对有序列表和混合待办，覆盖保存和重启。 |
+
 ## 交付边界
 
 已从本机 Chrome 应用核对实际交互。保留 Crow Note 的标题、清单、配色、绿色主题与本地 Markdown。桌面悬停菜单改为可点按的底部面板，搜索条件按当前支持的内容类型设计。没有接入 flomo 账号、语音转写、AI 搜索或笔记来源服务。提醒为应用内到期提示。iPhone 暂不提供 macOS 的云同步、外部目录选择和多窗口。
@@ -112,4 +179,4 @@
 
 1. 在首页写中文、用 Aa 加粗，插入有序列表和标签。点放大接着写，从左边缘右滑，重启后继续草稿，点绿色箭头只保存一次。
 2. 展开置顶长文，点正文输入长标题后右滑返回。通过日历找回当天记录，再从筛选入口选择「图片」和「#设计」，打开缩略图，缩放并左右切换。
-3. 长按卡片进入多选，给两条记事批量加标签后撤销。移入回收站，检查只读、取消永久删除并还原。
+3. 滑到末条，打开详情或新建再返回，确认阅读位置没变。长按进入多选，批量加标签后撤销。移入回收站，检查只读、取消永久删除并还原。
