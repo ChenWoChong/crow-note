@@ -1,0 +1,53 @@
+import { useEffectEvent, useLayoutEffect, useRef } from 'react'
+
+const tabStops = 'button, input, select, textarea, a[href], [contenteditable="true"], [tabindex]'
+
+export function useModalFocus(onEscape: () => void) {
+  const ref = useRef<HTMLDivElement>(null)
+  const escape = useEffectEvent(onEscape)
+
+  useLayoutEffect(() => {
+    const dialog = ref.current
+    if (!dialog) return
+    const opener = document.activeElement
+    const isTop = () => Array.from(document.querySelectorAll('[aria-modal="true"]')).at(-1) === dialog
+    const focusInside = () => {
+      const initial = dialog.querySelector<HTMLElement>('[data-initial-focus]') ?? dialog
+      initial.focus({ preventScroll: true })
+    }
+
+    const onFocus = (event: FocusEvent) => {
+      if (isTop() && !dialog.contains(event.target as Node)) focusInside()
+    }
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!isTop() || event.isComposing) return
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        event.stopPropagation()
+        escape()
+        return
+      }
+      if (event.key !== 'Tab') return
+      const items = Array.from(dialog.querySelectorAll<HTMLElement>(tabStops)).filter(
+        (el) => el.tabIndex >= 0 && !el.matches(':disabled') && el.getClientRects().length > 0,
+      )
+      const active = document.activeElement
+      const atEnd = active === (event.shiftKey ? items[0] : items.at(-1))
+      if (!atEnd && active !== dialog && dialog.contains(active)) return
+      event.preventDefault()
+      const next = (event.shiftKey ? items.at(-1) : items[0]) ?? dialog
+      next.focus()
+    }
+
+    if (isTop()) focusInside()
+    document.addEventListener('focusin', onFocus)
+    document.addEventListener('keydown', onKeyDown, true)
+    return () => {
+      document.removeEventListener('focusin', onFocus)
+      document.removeEventListener('keydown', onKeyDown, true)
+      if (opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true })
+    }
+  }, [])
+
+  return ref
+}

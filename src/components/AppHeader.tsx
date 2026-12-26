@@ -110,6 +110,7 @@ export function AppHeader({
     }
     const onKeyDown = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+        if (document.querySelector('[aria-modal="true"]')) return
         event.preventDefault()
         onEnterSearch()
         window.requestAnimationFrame(() => searchInputRef.current?.focus())
@@ -406,6 +407,7 @@ export function AppHeader({
                 type="button"
                 className="cn-menu-item"
                 onClick={() => {
+                  settingsRef.current?.querySelector('button')?.focus()
                   onOpenShortcuts()
                   setSettingsOpen(false)
                 }}

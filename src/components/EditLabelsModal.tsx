@@ -1,5 +1,6 @@
 import { Check, Pencil, Plus, Tag, Trash2, X } from 'lucide-react'
 import { useState } from 'react'
+import { useModalFocus } from '../hooks/useModalFocus'
 import { ConfirmDialog } from './ConfirmDialog'
 
 interface EditLabelsModalProps {
@@ -22,6 +23,11 @@ export function EditLabelsModal({
   const [editingValue, setEditingValue] = useState('')
   const [pendingDelete, setPendingDelete] = useState<string | null>(null)
 
+  const dialogRef = useModalFocus(() => {
+    if (editingLabel !== null) setEditingLabel(null)
+    else onClose()
+  })
+
   const submitCreate = () => {
     const clean = newLabel.trim()
     if (!clean) return
@@ -40,6 +46,8 @@ export function EditLabelsModal({
   return (
     <div className="cn-modal-backdrop" onClick={onClose} role="presentation">
       <div
+        ref={dialogRef}
+        tabIndex={-1}
         className="cn-edit-labels-modal"
         onClick={(event) => event.stopPropagation()}
         role="dialog"
@@ -62,7 +70,7 @@ export function EditLabelsModal({
             className="cn-edit-labels-input"
             placeholder="创建新标签"
             value={newLabel}
-            autoFocus
+            data-initial-focus
             onChange={(event) => setNewLabel(event.target.value)}
             onKeyDown={(event) => {
               if (event.key === 'Enter') submitCreate()
@@ -102,7 +110,6 @@ export function EditLabelsModal({
                     onChange={(event) => setEditingValue(event.target.value)}
                     onKeyDown={(event) => {
                       if (event.key === 'Enter') submitRename(label)
-                      if (event.key === 'Escape') setEditingLabel(null)
                     }}
                   />
                 ) : (

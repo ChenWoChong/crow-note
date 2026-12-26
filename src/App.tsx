@@ -189,7 +189,10 @@ export function App() {
         return
       }
 
-      if (shortcutsOpen) return
+      if (shortcutsOpen) {
+        if (event.key === '?') setShortcutsOpen(false)
+        return
+      }
       if (activeNote || composerRef.current?.isExpanded()) return
 
       // ⌘ + g: toggle Grid <-> List view

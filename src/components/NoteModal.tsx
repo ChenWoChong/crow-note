@@ -32,6 +32,7 @@ import {
   markdownToChecklist,
   resolveImageSrc,
 } from '../lib/notes'
+import { useModalFocus } from '../hooks/useModalFocus'
 import { focusToolbarFirstButton, hasPrimaryModifier } from '../lib/shortcuts'
 import type { Note, SaveNotePayload, ThemeMode } from '../types/note'
 import { ChecklistEditor } from './ChecklistEditor'
@@ -84,7 +85,6 @@ export function NoteModal({
   const [popover, setPopover] = useState<'color' | 'reminder' | 'more' | 'labels' | null>(null)
   const [editorResetKey, setEditorResetKey] = useState(0)
 
-  const modalRef = useRef<HTMLDivElement>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const editorRef = useRef<NoteEditorHandle>(null)
   const latestNoteRef = useRef(note)
@@ -158,10 +158,8 @@ export function NoteModal({
     onClose()
   }
 
-  const handleCloseRef = useRef(handleClose)
   const flushDraftRef = useRef(flushDraft)
   useEffect(() => {
-    handleCloseRef.current = handleClose
     flushDraftRef.current = flushDraft
   })
 
@@ -171,21 +169,10 @@ export function NoteModal({
     }
   }, [])
 
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        if (popover) {
-          setPopover(null)
-        } else {
-          void handleCloseRef.current()
-        }
-      }
-    }
-    window.addEventListener('keydown', onKeyDown)
-    return () => {
-      window.removeEventListener('keydown', onKeyDown)
-    }
-  }, [popover])
+  const modalRef = useModalFocus(() => {
+    if (popover) setPopover(null)
+    else void handleClose()
+  })
 
   const toggleChecklistMode = async () => {
     if (note.trashed) return
@@ -277,6 +264,7 @@ export function NoteModal({
     >
       <div
         ref={modalRef}
+        tabIndex={-1}
         className="cn-modal"
         inert={closing}
         aria-busy={closing}
@@ -335,6 +323,7 @@ export function NoteModal({
               placeholder={note.trashed ? '' : '标题'}
               value={title}
               readOnly={note.trashed}
+              data-initial-focus={note.isChecklist && !note.trashed ? true : undefined}
               onChange={(event) => {
                 setTitle(event.target.value)
                 scheduleDraftSave()
@@ -596,6 +585,7 @@ export function NoteModal({
             className="cn-close-btn"
             onClick={() => void handleClose()}
             title="完成修改 (⌘Enter)"
+            data-initial-focus={note.trashed ? true : undefined}
           >
             关闭
           </button>
