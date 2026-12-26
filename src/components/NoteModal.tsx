@@ -51,6 +51,7 @@ interface NoteModalProps {
   onOpenShortcuts: () => void
   onCreate?: (payload: SaveNotePayload) => Promise<Note | null>
   onCreated?: (saved: Note) => void
+  onRecoverNew: (input: SaveNotePayload | null) => void
   onPatch: (note: Note, patch: Partial<SaveNotePayload>) => Promise<unknown>
   onToggleArchive: (note: Note) => Promise<Note | null>
   onMoveToTrash: (note: Note) => Promise<Note | null>
@@ -70,6 +71,7 @@ export function NoteModal({
   onOpenShortcuts,
   onCreate,
   onCreated,
+  onRecoverNew,
   onPatch: patchNote,
   onToggleArchive,
   onMoveToTrash,
@@ -84,6 +86,7 @@ export function NoteModal({
   const [pendingNote, setPendingNote] = useState(source)
   const note = source.path ? source : pendingNote
   const creating = useRef(false)
+  const recovered = useRef(false)
   const [expanded, setExpanded] = useState(false)
   const [moving, setMoving] = useState(false)
   const [title, setTitle] = useState(note.title)
@@ -125,7 +128,12 @@ export function NoteModal({
     }
     latestNoteRef.current = next
     setPendingNote(next)
-    if (!onCreate || creating.current || !hasCardContent(next)) return
+    if (!onCreate || creating.current) return
+    if (!hasCardContent(next)) {
+      if (recovered.current) onRecoverNew(null)
+      recovered.current = false
+      return
+    }
 
     // A blur or a second edit can arrive before the first write returns a path.
     creating.current = true
@@ -134,8 +142,13 @@ export function NoteModal({
     if (!saved) {
       lastSavedTitleRef.current = ''
       lastSavedContentRef.current = ''
+      const input = newDocumentFields(latestNoteRef.current)
+      recovered.current = hasCardContent(input)
+      onRecoverNew(recovered.current ? input : null)
       return
     }
+    if (recovered.current) onRecoverNew(null)
+    recovered.current = false
     const queued = latestNoteRef.current
     const changes = queued === next ? null : newDocumentFields(queued)
     const created = changes ? { ...saved, ...changes } : saved
@@ -158,7 +171,7 @@ export function NoteModal({
     if (target.trashed) return
     const nextTitle = latestTitleRef.current
     const nextContent = latestContentRef.current
-    if (nextTitle !== lastSavedTitleRef.current || nextContent !== lastSavedContentRef.current) {
+    if (recovered.current || nextTitle !== lastSavedTitleRef.current || nextContent !== lastSavedContentRef.current) {
       lastSavedTitleRef.current = nextTitle
       lastSavedContentRef.current = nextContent
       const saved = await onPatch(target, {
@@ -370,7 +383,7 @@ export function NoteModal({
     })()
   }
 
-  const changed = title !== note.title || content !== note.content
+  const changed = title !== note.title || content !== note.content || (!note.path && hasCardContent(draft))
   const saved = Boolean(note.path) && !changed && !note.trashed
   const status = note.trashed ? '回收站 · 只读' : changed ? '待保存' : !note.path ? null : (
     <time title={formatEditedTime(note.updatedAt)}>

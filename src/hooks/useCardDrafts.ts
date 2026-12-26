@@ -144,6 +144,15 @@ export function useCardDrafts(vaultPath: string | null, route: AppRoute) {
     activate(store.snapshot().cards.find(card => card.path === note.path) ?? note)
   }, [activate, store])
 
+  // A new list document already has a stable id, even before it gets a file path.
+  function recoverNew(id: string, draft: SaveNotePayload | null) {
+    update(stack => {
+      const previous = stack.find(card => !card.path && card.id === id)
+      const rest = stack.filter(card => card !== previous)
+      return draft ? [{ ...draft, id, draftPosition: previous?.draftPosition }, ...rest.filter(hasCardContent)] : rest
+    })
+  }
+
   function finish(index: number, nextBlank = false) {
     update(stack => {
       const remaining = stack.filter((_, i) => i !== index)
@@ -166,5 +175,5 @@ export function useCardDrafts(vaultPath: string | null, route: AppRoute) {
     }))
   }
 
-  return { cards, current, places: store.places, editing, read, patch, activate, edit, finish, changeLabel, warning: error }
+  return { cards, current, places: store.places, editing, read, patch, activate, edit, recoverNew, finish, changeLabel, warning: error }
 }

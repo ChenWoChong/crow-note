@@ -626,7 +626,7 @@ export function App() {
 
   const composer = showComposer && (
     <NoteComposer
-      key={vaultPath + ':' + session.id + ':' + (draft.path ?? '')}
+      key={vaultPath + ':' + session.id + ':' + (draft.path ?? draft.id ?? '')}
       ref={composerRef}
       draft={draft}
       readDraft={readDraft}
@@ -832,6 +832,14 @@ export function App() {
             key={[vaultPath, editorNote.id, readerVersion, externalEdits.get(editorNote.id)].join(':')}
             embedded
             onCreate={upsertNote}
+            onRecoverNew={input => {
+              drafts.recoverNew(editorNote.id, input)
+              if (input) showToast('创建失败，输入已保留在卡片草稿中')
+              else {
+                clearError()
+                dismissToast()
+              }
+            }}
             onCreated={saved => {
               setNewDocument(prev => prev?.id === saved.id ? null : prev)
               setReadingPath(prev => newDocument?.id === saved.id ? saved.path : prev)
