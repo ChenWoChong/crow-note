@@ -19,6 +19,7 @@ import {
   wrapInOrderedListCommand,
 } from '@milkdown/kit/preset/commonmark'
 import { toggleStrikethroughCommand } from '@milkdown/kit/preset/gfm'
+import type { Node as ProseNode } from '@milkdown/kit/prose/model'
 import { toggleMark } from '@milkdown/kit/prose/commands'
 import { $command, $markSchema, $remark, callCommand } from '@milkdown/kit/utils'
 import {
@@ -51,6 +52,7 @@ export interface NoteEditorHandle {
   undo: () => void
   redo: () => void
   focus: () => void
+  readMarkdown: () => string
 }
 
 interface NoteMilkdownProps {
@@ -144,6 +146,7 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
     const crepeRef = useRef<Crepe | null>(null)
     const onChangeRef = useRef(onChange)
     const initialValueRef = useRef(initialValue)
+    const initialDocRef = useRef<ProseNode | null>(null)
 
     useEffect(() => {
       onChangeRef.current = onChange
@@ -284,6 +287,7 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
           void crepe.destroy()
           return
         }
+        initialDocRef.current = crepe.editor.action((ctx) => ctx.get(editorViewCtx).state.doc)
         if (autoFocus && !readOnly) {
           const editable = root.querySelector<HTMLElement>('.ProseMirror')
           editable?.focus()
@@ -293,12 +297,21 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
       return () => {
         disposed = true
         crepeRef.current = null
+        initialDocRef.current = null
         void crepe.destroy()
       }
     }, [autoFocus, placeholder, readOnly])
 
     useImperativeHandle(ref, () => ({
       exec: runAction,
+      readMarkdown() {
+        // Milkdown delays markdownUpdated by 200 ms. Read the live document at commit boundaries.
+        const crepe = crepeRef.current
+        const initial = initialDocRef.current
+        if (!crepe || !initial) return initialValueRef.current
+        const doc = crepe.editor.action((ctx) => ctx.get(editorViewCtx).state.doc)
+        return doc.eq(initial) ? initialValueRef.current : crepe.getMarkdown()
+      },
       undo() {
         const crepe = crepeRef.current
         if (!crepe) return

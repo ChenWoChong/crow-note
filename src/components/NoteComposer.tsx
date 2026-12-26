@@ -125,15 +125,16 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
     }))
 
     const commitAndClose = async (forceArchived = false) => {
+      const body = editorRef.current?.readMarkdown() ?? content
       const hasContent =
         title.trim().length > 0 ||
-        content.trim().length > 0 ||
+        body.trim().length > 0 ||
         images.length > 0
 
       if (hasContent) {
         await onSaveNewNote({
           title: title.trim(),
-          content,
+          content: body,
           color,
           pinned: forceArchived ? false : pinned,
           archived: forceArchived,
@@ -178,9 +179,8 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
     }, [expanded, openPopover])
 
     const toggleChecklistMode = () => {
-      setContent((curr) =>
-        isChecklist ? checklistToMarkdown(curr) : markdownToChecklist(curr),
-      )
+      const body = editorRef.current?.readMarkdown() ?? content
+      setContent(isChecklist ? checklistToMarkdown(body) : markdownToChecklist(body))
       setIsChecklist((prev) => !prev)
       setEditorInstanceKey((k) => k + 1)
       setOpenPopover(null)
@@ -190,7 +190,7 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
       if (hasPrimaryModifier(event.nativeEvent) && !event.altKey && !event.shiftKey && event.key === 'Enter') {
         event.preventDefault()
         event.stopPropagation()
-        void commitAndClose(false)
+        queueMicrotask(() => void commitAndClose(false))
         return
       }
 
@@ -202,7 +202,7 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
       ) {
         event.preventDefault()
         event.stopPropagation()
-        toggleChecklistMode()
+        queueMicrotask(toggleChecklistMode)
         return
       }
 

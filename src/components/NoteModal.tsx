@@ -16,6 +16,7 @@ import {
 } from 'lucide-react'
 import {
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type ChangeEvent,
@@ -112,7 +113,7 @@ export function NoteModal({
     const target = latestNoteRef.current
     if (target.trashed) return
     const nextTitle = latestTitleRef.current
-    const nextContent = latestContentRef.current
+    const nextContent = editorRef.current?.readMarkdown() ?? latestContentRef.current
     if (nextTitle !== lastSavedTitleRef.current || nextContent !== lastSavedContentRef.current) {
       lastSavedTitleRef.current = nextTitle
       lastSavedContentRef.current = nextContent
@@ -145,7 +146,7 @@ export function NoteModal({
     flushDraftRef.current = flushDraft
   })
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     return () => {
       void flushDraftRef.current()
     }
@@ -171,7 +172,7 @@ export function NoteModal({
     if (note.trashed) return
     const nextContent = note.isChecklist
       ? checklistToMarkdown(content)
-      : markdownToChecklist(content)
+      : markdownToChecklist(editorRef.current?.readMarkdown() ?? content)
     setContent(nextContent)
     setEditorResetKey((k) => k + 1)
     void onPatch(note, {
@@ -186,7 +187,7 @@ export function NoteModal({
     if (hasPrimaryModifier(event.nativeEvent) && !event.altKey && !event.shiftKey && event.key === 'Enter') {
       event.preventDefault()
       event.stopPropagation()
-      void handleClose()
+      queueMicrotask(() => void handleClose())
       return
     }
 
@@ -199,7 +200,7 @@ export function NoteModal({
     ) {
       event.preventDefault()
       event.stopPropagation()
-      toggleChecklistMode()
+      queueMicrotask(toggleChecklistMode)
       return
     }
 
