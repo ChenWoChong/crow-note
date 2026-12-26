@@ -1,3 +1,4 @@
+import { isComposing } from '../lib/shortcuts'
 import { useLayoutEffect, useRef, type KeyboardEvent, type WheelEvent } from 'react'
 import type { SaveNotePayload } from '../types/note'
 
@@ -46,7 +47,7 @@ export function DraftRail({ cards, onSwitch }: DraftRailProps) {
     const destination: Record<string, number> = {
       ArrowUp: active - 1, ArrowDown: active + 1, Home: 0, End: ordered.length - 1,
     }
-    if (destination[event.key] == null || event.nativeEvent.isComposing) return
+    if (destination[event.key] == null || isComposing(event.nativeEvent)) return
     event.preventDefault()
     select(destination[event.key], true)
   }

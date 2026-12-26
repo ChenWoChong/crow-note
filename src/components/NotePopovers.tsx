@@ -1,3 +1,4 @@
+import { isComposing } from '../lib/shortcuts'
 import {
   Archive, ArchiveRestore, ArrowLeft, Bell, Check, CheckSquare, ChevronRight, Copy,
   DropletOff, Files, Image as ImageIcon, Palette, Plus, Search, Tag, Trash2, X,
@@ -133,7 +134,7 @@ export function LabelPickerPopover({
             setError('')
           }}
           onKeyDown={(event) => {
-            if (event.nativeEvent.isComposing || event.key !== 'Enter' || event.repeat) return
+            if (isComposing(event.nativeEvent) || event.key !== 'Enter' || event.repeat) return
             event.preventDefault()
             event.stopPropagation()
             void chooseLabel()
@@ -236,7 +237,7 @@ export function ReminderPopover({
           value={customValue}
           onChange={(event) => setCustomValue(event.target.value)}
           onKeyDown={(event) => {
-            if (event.key === 'Enter' && !event.nativeEvent.isComposing && customValue) {
+            if (event.key === 'Enter' && !isComposing(event.nativeEvent) && customValue) {
               event.preventDefault()
               applyReminder(customValue.replace('T', ' '))
             }

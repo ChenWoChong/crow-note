@@ -6,7 +6,7 @@ import {
 } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { getColorLabel, getNoteSurface } from '../lib/notes'
-import { hasPrimaryModifier } from '../lib/shortcuts'
+import { hasPrimaryModifier, isComposing } from '../lib/shortcuts'
 import type { EditorFormat, NoteEditorHandle, NoteFormatAction } from './NoteMilkdown'
 import { Button } from './ui/button'
 
@@ -43,7 +43,7 @@ export function DocumentTitle({ title, readOnly, onChange, onEnter }: {
         value={title} readOnly={readOnly}
         onChange={event => onChange(event.target.value.replace(/[\r\n]+/g, ' '))}
         onKeyDown={event => {
-          if (readOnly || event.key !== 'Enter' || event.nativeEvent.isComposing || hasPrimaryModifier(event.nativeEvent)) return
+          if (readOnly || event.key !== 'Enter' || isComposing(event.nativeEvent) || hasPrimaryModifier(event.nativeEvent)) return
           event.preventDefault()
           onEnter()
         }} />
@@ -139,7 +139,7 @@ export function DocumentToolbar({ editor, format, checklist, onChecklist, onImag
       if (!toolbar.current?.contains(event.target as Node)) setMenu(null)
     }
     const escape = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.isComposing) return
+      if (event.key !== 'Escape' || isComposing(event)) return
       event.preventDefault()
       event.stopPropagation()
       setMenu(null)

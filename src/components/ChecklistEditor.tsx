@@ -10,7 +10,7 @@ import {
   type KeyboardEvent,
 } from 'react'
 import { parseChecklist, serializeChecklist } from '../lib/notes'
-import { hasPrimaryModifier } from '../lib/shortcuts'
+import { hasPrimaryModifier, isComposing } from '../lib/shortcuts'
 import type { ChecklistItem } from '../types/note'
 import { Checkbox } from './ui/checkbox'
 
@@ -114,7 +114,7 @@ export function ChecklistEditor({
   }
 
   const handleNavigation = (event: KeyboardEvent<HTMLInputElement>, pos: number) => {
-    if (event.nativeEvent.isComposing || event.altKey) return
+    if (isComposing(event.nativeEvent) || event.altKey) return
     if (hasPrimaryModifier(event.nativeEvent)) {
       if (event.code !== 'KeyO' && event.code !== 'KeyP') return
       event.preventDefault()
@@ -137,7 +137,7 @@ export function ChecklistEditor({
     uncheckedPos: number,
   ) => {
     handleNavigation(event, uncheckedPos)
-    if (readOnly || event.nativeEvent.isComposing) return
+    if (readOnly || isComposing(event.nativeEvent)) return
 
     if (event.key === 'Enter' && !hasPrimaryModifier(event.nativeEvent)) {
       event.preventDefault()

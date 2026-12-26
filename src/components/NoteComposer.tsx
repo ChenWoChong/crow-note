@@ -41,7 +41,7 @@ import {
   isReminderOverdue,
   markdownToChecklist,
 } from '../lib/notes'
-import { focusToolbarFirstButton, hasPrimaryModifier } from '../lib/shortcuts'
+import { focusToolbarFirstButton, hasPrimaryModifier, isComposing } from '../lib/shortcuts'
 import type { SaveNotePayload } from '../types/note'
 import { ChecklistEditor } from './ChecklistEditor'
 import { FormatBar } from './FormatBar'
@@ -159,7 +159,7 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
         }
       }
       const closeOnEscape = (event: KeyboardEvent) => {
-        if (event.key !== 'Escape' || event.isComposing) return
+        if (event.key !== 'Escape' || isComposing(event)) return
         event.preventDefault()
         event.stopPropagation()
         setPopover(null)
@@ -185,7 +185,7 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
     })
 
     const handleKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
-      if (event.nativeEvent.isComposing) return
+      if (isComposing(event.nativeEvent)) return
       if (event.key === 'Escape' && !popover) {
         if (event.target instanceof Element && event.target.closest('.cn-outline')) return
         event.preventDefault()

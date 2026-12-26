@@ -1,3 +1,4 @@
+import { isComposing } from '../lib/shortcuts'
 import { useEffectEvent, useLayoutEffect, type RefObject } from 'react'
 
 const focusable = 'button, input, textarea, select, a[href], [contenteditable="true"], [tabindex]'
@@ -20,7 +21,7 @@ export function useDialogFocus(ref: RefObject<HTMLElement | null>, enabled = tru
     initial?.focus({ preventScroll: true })
 
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.isComposing || (event.key !== 'Tab' && event.key !== 'Escape')) return
+      if (event.defaultPrevented || isComposing(event) || (event.key !== 'Tab' && event.key !== 'Escape')) return
       // A confirmation can sit above the label editor or the document reader.
       const dialogs = document.querySelectorAll('[aria-modal="true"]')
       if (dialogs[dialogs.length - 1] !== dialog) return

@@ -1,3 +1,4 @@
+import { isComposing } from '../lib/shortcuts'
 import type { useSidebar } from '../hooks/useSidebar'
 import { Check, Circle, Pin } from 'lucide-react'
 import { stripMarkdownSyntax } from '../lib/notes'
@@ -37,7 +38,7 @@ export function NoteIndex({
           <div key={note.path} data-note-id={note.id} className="cn-entry"
             onFocus={() => onFocusNote(note.id)}
             onKeyDown={(event) => {
-              if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.nativeEvent.isComposing) return
+              if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || isComposing(event.nativeEvent)) return
               const destinations: Record<string, number> = {
                 ArrowUp: index - 1, k: index - 1,
                 ArrowDown: index + 1, j: index + 1,

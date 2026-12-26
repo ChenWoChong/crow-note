@@ -1,3 +1,4 @@
+import { isComposing } from '../lib/shortcuts'
 import { Attachment } from './ImagePreview'
 import {
   Check,
@@ -182,7 +183,7 @@ export const NoteCard = memo(function NoteCard({
       }
     }
     const onEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !event.isComposing) {
+      if (event.key === 'Escape' && !isComposing(event)) {
         event.stopPropagation()
         setPopover(null)
         trigger.focus({ preventScroll: true })

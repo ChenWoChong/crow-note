@@ -1,3 +1,4 @@
+import { isComposing } from '../lib/shortcuts'
 import {
   Archive,
   ArchiveRestore,
@@ -138,7 +139,7 @@ export function AppHeader({
       if (menuAnchor.current && !menuAnchor.current.contains(event.target as Node)) setMenu(null)
     }
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.isComposing) return
+      if (isComposing(event)) return
       if (event.key === 'Escape' && menuAnchor.current) {
         event.preventDefault()
         event.stopPropagation()
@@ -284,7 +285,7 @@ export function AppHeader({
             value={searchQuery}
             onChange={(event) => onSearchChange(event.target.value)}
             onKeyDown={(event) => {
-              if (event.key === 'Escape' && !event.nativeEvent.isComposing) {
+              if (event.key === 'Escape' && !isComposing(event.nativeEvent)) {
                 event.stopPropagation()
                 onExitSearch()
                 searchInputRef.current?.blur()

@@ -1,3 +1,4 @@
+import { isComposing } from '../lib/shortcuts'
 import { Check, Pencil, Plus, Tag, Trash2, X } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { useDialogFocus } from '../hooks/useDialogFocus'
@@ -114,7 +115,7 @@ export function EditLabelsModal({
               setError('')
             }}
             onKeyDown={(event) => {
-              if (event.nativeEvent.isComposing || event.key !== 'Enter') return
+              if (isComposing(event.nativeEvent) || event.key !== 'Enter') return
               event.preventDefault()
               if (newLabel.trim()) submit(null)
             }}
@@ -159,7 +160,7 @@ export function EditLabelsModal({
                       setError('')
                     }}
                     onKeyDown={(event) => {
-                      if (event.nativeEvent.isComposing || event.key !== 'Enter') return
+                      if (isComposing(event.nativeEvent) || event.key !== 'Enter') return
                       event.preventDefault()
                       submit(label)
                     }}

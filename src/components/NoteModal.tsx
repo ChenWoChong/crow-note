@@ -29,7 +29,7 @@ import {
   isReminderOverdue,
   markdownToChecklist,
 } from '../lib/notes'
-import { focusToolbarFirstButton, hasPrimaryModifier } from '../lib/shortcuts'
+import { focusToolbarFirstButton, hasPrimaryModifier, isComposing } from '../lib/shortcuts'
 import type { Note, SaveNotePayload } from '../types/note'
 import { ChecklistEditor } from './ChecklistEditor'
 import { DocumentInfo, DocumentStatus, DocumentTitle, DocumentToolbar } from './DocumentToolbar'
@@ -257,7 +257,7 @@ export function NoteModal({
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !event.isComposing && !event.defaultPrevented) {
+      if (event.key === 'Escape' && !isComposing(event) && !event.defaultPrevented) {
         const topModal = document.querySelectorAll('[aria-modal="true"]')
         if (topModal.length && topModal[topModal.length - 1] !== modalRef.current) return
         if (embedded && !expanded && !popover && !modalRef.current?.contains(event.target as Node)) return
@@ -293,7 +293,7 @@ export function NoteModal({
   }
 
   const handleModalKeyDownCapture = (event: ReactKeyboardEvent<HTMLDivElement>) => {
-    if (event.nativeEvent.isComposing || (event.target as Element).closest('.cn-format-popover')) return
+    if (isComposing(event.nativeEvent) || (event.target as Element).closest('.cn-format-popover')) return
     if (event.key === 'Escape' && !popover) {
       if (event.target instanceof Element && event.target.closest('.cn-outline')) return
       event.preventDefault()

@@ -18,7 +18,7 @@ import { blankCard } from './hooks/useCardDrafts'
 import { hasCardContent, isReminderOverdue } from './lib/notes'
 import { useNoteVault, type WorkspaceView } from './hooks/useNoteVault'
 import { APP_NAME } from './lib/brand'
-import { hasPrimaryModifier, isEditableTarget } from './lib/shortcuts'
+import { hasPrimaryModifier, isComposing, isEditableTarget } from './lib/shortcuts'
 import type { Note } from './types/note'
 
 export function App() {
@@ -300,7 +300,7 @@ export function App() {
     if (!showComposer || discard || cloudOpen || editLabelsOpen || shortcutsOpen || pendingDeleteForever || confirmEmptyTrash) return
     const handleSave = (event: KeyboardEvent) => {
       if (document.querySelector('dialog[open]')) return
-      if (event.isComposing || !hasPrimaryModifier(event) || event.shiftKey || event.altKey) return
+      if (isComposing(event) || !hasPrimaryModifier(event) || event.shiftKey || event.altKey) return
       if (event.target instanceof Element && event.target.closest('.cn-popover, [aria-modal="true"], .cn-header-search') && event.code !== 'KeyN') return
       if (event.code === 'KeyS' || event.key === 'Enter' || (!split && event.code === 'KeyN')) {
         event.preventDefault()
@@ -338,7 +338,7 @@ export function App() {
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.isComposing || event.defaultPrevented || discard || cloudOpen || editLabelsOpen || confirmEmptyTrash || pendingDeleteForever ||
+      if (isComposing(event) || event.defaultPrevented || discard || cloudOpen || editLabelsOpen || confirmEmptyTrash || pendingDeleteForever ||
         document.querySelector('.cn-modal[aria-modal="true"]')) {
         return
       }
