@@ -36,6 +36,7 @@
   --cn-image-icon: #fff;
 
   --cn-bg: #ffffff;
+  --cn-card-canvas: #f1f4f5;
   --cn-side: #f6f7f8;
   --cn-surface: #fff;
   --cn-search-bg: #f3f4f5;
@@ -127,6 +128,7 @@
   --cn-shadow-divider: 0 1px 0 var(--cn-edge), 0 4px 7px -3px var(--cn-scrim);
 
   --cn-bg: #1c1e22;
+  --cn-card-canvas: #191c20;
   --cn-side: #17191c;
   --cn-surface: #23262b;
   --cn-search-bg: #2c2f35;
@@ -744,10 +746,14 @@ body,
   min-height: 0;
 }
 
+.cn-app[data-split='false'] .cn-workspace[data-page='false'] {
+  background: var(--cn-card-canvas);
+}
+
 .cn-composer-frame {
   position: relative;
   padding: 16px 32px 22px;
-  background: var(--cn-bg);
+  background: inherit;
 }
 
 .cn-workspace[data-page='true'] .cn-composer-frame {
@@ -920,6 +926,37 @@ body,
   min-width: 0;
   overflow-y: auto;
   padding: 28px 24px 80px;
+}
+
+.cn-card-marquee {
+  display: none;
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 10;
+  pointer-events: none;
+  border: 1px solid var(--cn-primary);
+  border-radius: var(--cn-radius-tool);
+  background: var(--cn-focus);
+}
+
+.cn-main[data-selecting] {
+  cursor: crosshair;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.cn-main[data-selecting] .cn-card-marquee {
+  display: block;
+}
+
+.cn-main[data-selecting] .cn-card,
+.cn-main[data-selecting] .cn-card-select {
+  transition: none;
+}
+
+.cn-main[data-selecting] .cn-card-side-actions {
+  visibility: hidden;
 }
 
 /* Keep the sticky editor controls flush with the edges of the scrollport. */

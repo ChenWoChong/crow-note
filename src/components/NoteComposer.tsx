@@ -1,5 +1,5 @@
 import { Attachment } from './ImagePreview'
-import { CardLinks, type CardEditTarget } from './NoteCard'
+import { CardLinks } from './NoteCard'
 import type { useCardDrafts } from '../hooks/useCardDrafts'
 import { DocumentRail } from './DocumentRail'
 import { DocumentInfo, DocumentStatus, DocumentTitle, DocumentToolbar } from './DocumentToolbar'
@@ -67,7 +67,6 @@ interface NoteComposerProps {
   onOpenShortcuts: () => void
   onDiscard: () => void
   onCloseInline?: () => void
-  inlineTarget?: CardEditTarget
   onSave: (nextBlank?: boolean, archive?: boolean) => void
   pending: 'save' | 'upload' | 'blocked' | null
   compact: boolean
@@ -89,7 +88,7 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
   function NoteComposer(
     {
       draftPosition, places, draft, readDraft, drafts, onChange, onSwitch, onDiscard, onSave, pending,
-      onOpenShortcuts, onCloseInline, inlineTarget, compact, onExpand, fullscreen, onFullscreen, listPage, autoFocus,
+      onOpenShortcuts, onCloseInline, compact, onExpand, fullscreen, onFullscreen, listPage, autoFocus,
       allLabels, onCreateLabel, onAttachImage, onAttachFile, onUploadChange,
     },
     ref,
@@ -110,24 +109,13 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
     const fileInput = useRef<HTMLInputElement>(null)
     const editorRef = useRef<NoteEditorHandle>(null)
 
-    const [resume] = useState(() => {
-      if (inlineTarget?.field === 'task') {
-        const { offset, row } = inlineTarget
-        return { scroll: 0, row, selection: { anchor: offset, head: offset }, completedOpen: true }
-      }
-      return draftPosition == null ? undefined : places.read(draftPosition)
-    })
+    const [resume] = useState(() => draftPosition == null ? undefined : places.read(draftPosition))
     const row = useRef(resume?.row)
     const rememberPlace = useRef<() => void>(undefined)
     useLayoutEffect(() => {
       const editor = containerRef.current
       const history = editor?.closest('.cn-main')
       if (!inline || !editor || !history) return
-      if (inlineTarget?.field === 'title') {
-        const title = editor.querySelector<HTMLTextAreaElement>('.cn-note-title-input')
-        title?.focus({ preventScroll: true })
-        title?.setSelectionRange(inlineTarget.offset, inlineTarget.offset)
-      }
       // Reflow can move a card to another row. Don't scroll away from a
       // paragraph in view when the editor grows or Markdown finishes mounting.
       const observer = new ResizeObserver(() => {
@@ -141,7 +129,7 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
       observer.observe(history)
       observer.observe(editor)
       return () => observer.disconnect()
-    }, [inline, inlineTarget])
+    }, [inline])
 
     useLayoutEffect(() => {
       const body = scroll.current
@@ -575,7 +563,7 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
               {page && chips}
               {!inline && attachments}
               {isChecklist ? (
-                <ChecklistEditor value={content} autoFocusNew={focusOnMount && inlineTarget?.field !== 'title'} resume={resume}
+                <ChecklistEditor value={content} autoFocusNew={focusOnMount} resume={resume}
                   onChange={(value) => onChange({ content: value })} />
               ) : (
                 <NoteMilkdown
@@ -583,7 +571,6 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
                   onFormatChange={setFormat}
                   notePath={draft.path}
                   initialValue={content}
-                  initialTextOffset={inlineTarget?.field === 'body' ? inlineTarget.offset : undefined}
                   placeholder="记录此刻的想法…"
                   autoFocus={focusOnMount}
                   resume={resume}

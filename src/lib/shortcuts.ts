@@ -39,11 +39,12 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
   {
     title: '操作',
     items: [
-      { keys: 'F2', desc: '原地编辑聚焦的卡片，也可双击正文' },
+      { keys: 'F2', desc: '原地编辑聚焦的卡片，与铅笔按钮相同' },
       { keys: 'e', desc: '归档或取消归档，支持多选' },
       { keys: '#, Delete, Backspace', desc: '将记事移到回收站' },
       { keys: 'f', desc: '置顶或取消置顶，支持多选' },
       { keys: 'x', desc: '选中或取消选中当前笔记' },
+      { keys: 'Shift + 拖动', desc: '保留已选卡片，继续框选' },
       { keys: '⌘ + g', desc: '切换卡片与列表' },
       { keys: 'Esc', desc: '依次退出多选、卡片聚焦和搜索' },
     ],

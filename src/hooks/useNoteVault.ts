@@ -722,6 +722,12 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
     setSelectedIds(visibleNotes.filter(note => !note.trashed).map(note => note.id))
   }, [visibleNotes])
 
+  function selectCards(ids: ReadonlySet<string>) {
+    setSelectedIds(visibleNotes
+      .filter(note => ids.has(note.id) && !note.trashed && !drafts.editing.has(note.path))
+      .map(note => note.id))
+  }
+
   const availableSearchColors = useMemo(() => {
     const set = new Set<string>()
     notes.forEach((n) => {
@@ -757,6 +763,7 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
     hasSearchCriteria,
     availableSearchColors,
     selectedIds,
+    selectCards,
     selectVisibleNotes,
     toggleSelectNote,
     clearSelection,

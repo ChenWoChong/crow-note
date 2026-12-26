@@ -52,6 +52,8 @@
 | `src/hooks/useNoteVault.ts` | 笔记库状态与业务编排（加载、筛选、排序、CRUD、批量、Undo、路由、主题） | 唯一允许调用 `src/lib/tauri.ts` 的业务层 |
 | `src/hooks/useCloudSync.ts` | 每个打开的库独立调度文件通知、轮询、重试和刷新 | 由 useNoteVault 注入云端接口，切换库时取消监听 |
 | `src/hooks/useCardDrafts.ts` | 按库读写本机草稿，管理切换、去重和恢复 | 不写正式文件，提交复用 useNoteVault |
+| `src/hooks/useCardMarquee.ts` | 桌面网格框选、边缘滚动和指针捕获 | 仅管理拖动过程，命中的 ID 交给 useNoteVault 更新现有选择，不写笔记 |
+| `src/lib/cardMarquee.ts` | 计算选框范围、卡片相交和边缘滚动距离 | 纯函数，命中范围包含滚出视口的部分 |
 | `src/lib/brand.ts` | 前端品牌名称和工程标识 | 统一定义存储键前缀 |
 | `src/lib/tauri.ts` | 运行环境适配层（Tauri `invoke` / 浏览器 `localStorage` 模拟实现） | 只做协议转发与浏览器回退，不包含 React 状态 |
 | `src/lib/notes.ts` | 无状态领域纯函数（调色板映射、Hash 路由解析、清单序列化、链接提取、空卡判定、图片 URL 转换） | 除 `convertFileSrc`/`isTauri` 外保持纯函数 |

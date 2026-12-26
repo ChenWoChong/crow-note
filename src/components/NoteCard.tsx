@@ -13,7 +13,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react'
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type MouseEvent, type ReactNode } from 'react'
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from 'react'
 import {
   checklistToMarkdown,
   extractLinks,
@@ -25,48 +25,17 @@ import {
 } from '../lib/notes'
 import type { Note, SaveNotePayload } from '../types/note'
 import { NoteMoreMenu, type NotePanel } from './NotePopovers'
-import { NoteMilkdown, type NoteEditorHandle } from './NoteMilkdown'
+import { NoteMilkdown } from './NoteMilkdown'
 import { Badge } from './ui/badge'
 import { Button } from './ui/button'
 import { Checkbox } from './ui/checkbox'
-
-export type CardEditTarget = { field: 'title' | 'body', offset: number } | { field: 'task', row: number, offset: number }
-
-function editTarget(event: MouseEvent, uncheckedCount: number, editor: NoteEditorHandle | null): CardEditTarget | undefined {
-  const field = (event.target as Element).closest('.cn-card-title, .cn-card-body, .cn-card-check-text, .ProseMirror')
-  if (!field) return
-  if (field.matches('.ProseMirror')) {
-    const offset = editor?.textOffsetAt(event.clientX, event.clientY)
-    return offset == null ? undefined : { field: 'body', offset }
-  }
-  const caret = document.caretPositionFromPoint?.(event.clientX, event.clientY)
-  const range = caret ? null : document.caretRangeFromPoint?.(event.clientX, event.clientY)
-  const node = caret?.offsetNode ?? range?.startContainer
-  if (!node || !field.contains(node)) return
-  const prefix = document.createRange()
-  prefix.selectNodeContents(field)
-  prefix.setEnd(node, caret?.offset ?? range?.startOffset ?? 0)
-  const text = prefix.toString()
-  if (field.matches('.cn-card-title')) return { field: 'title', offset: text.length }
-  if (field.matches('.cn-card-check-text')) {
-    const completed = field.closest('.cn-card-completed')
-    const rows = (completed ?? event.currentTarget).querySelectorAll('.cn-card-check-text')
-    // The editor inserts a new-task input between the two groups.
-    const row = Array.from(rows).indexOf(field) + (completed ? uncheckedCount + 1 : 0)
-    return { field: 'task', row, offset: text.length }
-  }
-  // The plain preview includes paragraph breaks and list markers. ProseMirror
-  // represents those structurally, outside the text of each paragraph.
-  const body = text.replace(/^\s*(?:[-*+>]|\d+\.)\s+/gm, '').replaceAll('\n', '')
-  return { field: 'body', offset: body.length }
-}
 
 interface NoteCardProps {
   note: Note
   selected: boolean
   expanded: boolean
   editing: boolean
-  onEdit: (note: Note, target?: CardEditTarget) => void
+  onEdit: (note: Note) => void
   onFocusNote: (id: string) => void
   searchQuery?: string
   allLabels: string[]
@@ -85,6 +54,8 @@ interface NoteCardProps {
   onCreateLabel: (label: string) => Promise<void>
   onAttachImage: (file: File) => Promise<string | null>
 }
+
+const cardControls = 'a, button, input, img, [role="checkbox"], .cn-chip, .cn-popover, .cn-card-action-rail, .cn-card-links'
 
 function highlightText(text: string, query: string): ReactNode {
   const needle = query.trim()
@@ -176,12 +147,10 @@ export const NoteCard = memo(function NoteCard({
   const [clipped, setClipped] = useState(false)
 
   const cardRef = useRef<HTMLElement>(null)
-  const previewEditor = useRef<NoteEditorHandle>(null)
   const menuTrigger = useRef<HTMLElement>(null)
   const [popover, setPopover] = useCardPopover<NotePanel>(cardRef, menuTrigger)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const previousExpanded = useRef(expanded)
-  const pendingOpen = useRef<number | undefined>(undefined)
 
   const togglePopover = (trigger: HTMLElement, panel: NotePanel) => {
     const open = popover && menuTrigger.current === trigger
@@ -229,8 +198,6 @@ export const NoteCard = memo(function NoteCard({
     return () => observer.disconnect()
   }, [expanded, note.title, note.isChecklist, plainBody, editing, searchQuery])
 
-  useEffect(() => () => window.clearTimeout(pendingOpen.current), [expanded, note.path])
-
   const showToggleLabel = expanded || clipped || unchecked.length > 10 || (completedExpanded && checked.length > 6)
   const canModify = !note.trashed && !editing
 
@@ -251,33 +218,24 @@ export const NoteCard = memo(function NoteCard({
       onFocus={() => onFocusNote(note.id)}
       data-note-id={note.id}
       data-expanded={expanded}
+      data-selectable={canModify || undefined}
       className={`cn-card ${selected ? 'is-selected' : ''} ${popover ? 'has-popover' : ''}`}
       style={{ backgroundColor: getNoteSurface(note.color) }}
-      onMouseDown={() => window.clearTimeout(pendingOpen.current)}
+      onMouseDown={(event) => {
+        // A rapid second click should fold the card, even over a word.
+        if (event.button === 0 && event.detail > 1 && !(event.target as Element).closest(cardControls)) {
+          event.preventDefault()
+        }
+      }}
       onClick={(event) => {
-        const target = event.target as Element
-        if (target.closest('a, button, input, img, [role="checkbox"], .cn-chip, .cn-popover')) return
+        if ((event.target as Element).closest(cardControls)) return
         if (popover) {
           setPopover(null)
           return
         }
         const selection = window.getSelection()
         if (selection && !selection.isCollapsed && selection.containsNode(event.currentTarget, true)) return
-        if (!note.trashed && target.closest('.cn-card-inner')) {
-          // Keep the same text under the pointer until a possible double-click.
-          if (event.detail > 1) return
-          const position = expanded ? editTarget(event, unchecked.length, previewEditor.current) : undefined
-          const activate = () => expanded ? onEdit(note, position) : onOpen(note.path)
-          if (event.detail) pendingOpen.current = window.setTimeout(activate, 260)
-          else activate()
-        } else onOpen(note.path)
-      }}
-      onDoubleClick={event => {
-        const target = event.target as Element
-        if (note.trashed || popover || !target.closest('.cn-card-inner') ||
-          target.closest('a, button, input, img, [role="checkbox"], .cn-chip, .cn-popover')) return
-        window.clearTimeout(pendingOpen.current)
-        onEdit(note, editTarget(event, unchecked.length, previewEditor.current))
+        onOpen(note.path)
       }}
     >
       <input
@@ -444,7 +402,6 @@ export const NoteCard = memo(function NoteCard({
           </div>
         ) : expanded && note.content ? (
           <NoteMilkdown
-            ref={previewEditor}
             key={note.content}
             initialValue={note.content}
             notePath={note.path}
@@ -506,7 +463,7 @@ export const NoteCard = memo(function NoteCard({
 
       <CardLinks title={note.title} content={note.content} />
 
-      <div className="cn-card-toolbar" onClick={(event) => event.stopPropagation()}>
+      <div className="cn-card-toolbar">
         {note.trashed ? (
           <div className="cn-card-toolbar-actions">
             <Button

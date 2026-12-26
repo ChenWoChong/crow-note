@@ -8,13 +8,14 @@ import { ConfirmDialog, ShortcutsModal } from './components/ConfirmDialog'
 import { EditLabelsModal } from './components/EditLabelsModal'
 import { NoteIndex } from './components/NoteIndex'
 import { DraftRail } from './components/DraftRail'
-import { NoteCard, type CardEditTarget } from './components/NoteCard'
+import { NoteCard } from './components/NoteCard'
 import { NoteComposer, type NoteComposerHandle } from './components/NoteComposer'
 import { AppHeader } from './components/AppHeader'
 import { NoteModal } from './components/NoteModal'
 import { useSidebar } from './hooks/useSidebar'
 import { AppSidebar } from './components/AppSidebar'
 import { CardGrid } from './components/CardGrid'
+import { useCardMarquee } from './hooks/useCardMarquee'
 import { blankCard } from './hooks/useCardDrafts'
 import { hasCardContent, isReminderOverdue } from './lib/notes'
 import { useNoteVault, type WorkspaceView } from './hooks/useNoteVault'
@@ -64,6 +65,7 @@ export function App() {
     hasSearchCriteria,
     availableSearchColors,
     selectedIds,
+    selectCards,
     toggleSelectNote,
     clearSelection,
     bulkUpdate,
@@ -96,7 +98,7 @@ export function App() {
   const [expandedPaths, setExpandedPaths] = useState(new Set<string>())
   const [fullscreen, setFullscreen] = useState(false)
   const [compact, setCompact] = useState(false)
-  const [inlineEdit, setInlineEdit] = useState<{ path: string, target?: CardEditTarget, focusTop?: boolean } | null>(null)
+  const [inlineEdit, setInlineEdit] = useState<{ path: string, focusTop?: boolean } | null>(null)
   const [discard, setDiscard] = useState<number | null>(null)
   // Both composers share one draft stack. Lock it until the owner's write finishes.
   const [operation, setOperation] = useState<{ index: number, type: 'save' | 'upload' } | null>(null)
@@ -181,10 +183,16 @@ export function App() {
     [archivedSearchNotes, otherNotes, pinnedNotes],
   )
 
-  const selection = useMemo(() => {
-    const ids = new Set(selectedIds)
-    return notes.filter(note => ids.has(note.id))
-  }, [notes, selectedIds])
+  const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds])
+  const selection = useMemo(() => notes.filter(note => selectedSet.has(note.id)), [notes, selectedSet])
+  const { boxRef: marqueeRef, onPointerDown: startMarquee, onClickCapture: preventDragClick } = useCardMarquee(
+    split || fullscreen || busy || loading || route.kind === 'trash' ? null : orderedVisibleNotes,
+    selectedSet,
+    ids => {
+      setFocusedNoteId(null)
+      selectCards(ids)
+    },
+  )
   const allPinned = selection.every(note => note.pinned)
   const allArchived = selection.every(note => note.archived)
   const commonColor = selection.length && selection.every(note => note.color === selection[0].color)
@@ -232,11 +240,11 @@ export function App() {
     if (!inlineEdit) closeInline()
   }, [inlineEdit, closeInline])
 
-  const editCard = useCallback((note: Note, target?: CardEditTarget) => {
+  const editCard = useCallback((note: Note) => {
     if (busy || note.trashed) return
     setExpandedPaths(paths => paths.has(note.path) ? paths : new Set(paths).add(note.path))
     editInline(note)
-    setInlineEdit({ path: note.path, target })
+    setInlineEdit({ path: note.path })
     setFocusedNoteId(null)
     clearSelection()
   }, [busy, editInline, clearSelection])
@@ -438,12 +446,8 @@ export function App() {
         if (route.kind !== 'trash' && orderedVisibleNotes.length > 0) {
           event.preventDefault()
           const allIds = orderedVisibleNotes.filter(n => !drafts.editing.has(n.path)).map(n => n.id)
-          const missing = allIds.filter((id) => !selectedIds.includes(id))
-          if (missing.length === 0) {
-            clearSelection()
-          } else {
-            missing.forEach((id) => toggleSelectNote(id))
-          }
+          if (allIds.every(id => selectedSet.has(id))) clearSelection()
+          else selectCards(new Set(allIds))
         }
         return
       }
@@ -629,7 +633,7 @@ export function App() {
           <NoteCard
             key={note.id}
             note={note}
-            selected={selectedIds.includes(note.id)}
+            selected={selectedSet.has(note.id)}
             onFocusNote={setFocusedNoteId}
             searchQuery={searchQuery}
             allLabels={labels}
@@ -710,7 +714,6 @@ export function App() {
           startSession()
         }}
         onCloseInline={inline ? leaveInline : undefined}
-        inlineTarget={inline ? inlineEdit?.target : undefined}
         onDiscard={() => setDiscard(index)}
         onOpenShortcuts={() => setShortcutsOpen(true)}
         onSave={(blank, archive) => saveCard(blank, archive, index)}
@@ -821,8 +824,11 @@ export function App() {
 
         <div className="cn-workspace" data-page={fullscreen}
           data-index-collapsed={indexPane.collapsed} data-index-preview={indexPane.preview}
+          onPointerDown={startMarquee}
+          onClickCapture={preventDragClick}
           onMouseLeave={event => indexPane.leavePreview(event.relatedTarget)}
           onWheel={event => {
+            if (mainRef.current?.hasAttribute('data-selecting')) return
             if (split || hasDraft || fullscreen || busy || event.ctrlKey || (event.target as Element).closest('.cn-popover, .is-inline')) return
             if (event.deltaY > 0) setCompact(true)
             if (event.deltaY < 0 && !mainRef.current?.scrollTop && !hasSearchCriteria) setCompact(false)
@@ -842,6 +848,7 @@ export function App() {
           <main className="cn-main" ref={mainRef} inert={fullscreen}
             onScroll={event => {
               event.currentTarget.toggleAttribute('data-scrolled', event.currentTarget.scrollTop > 0)
+              if (event.currentTarget.hasAttribute('data-selecting')) return
               // Replacing a long article can reset scrollTop without a user gesture.
               if (split || hasDraft || fullscreen || busy || inlineNote) return
               const { scrollTop, scrollHeight, clientHeight } = event.currentTarget
@@ -905,6 +912,7 @@ export function App() {
                 {renderSection(otherNotes, showSectionHeaders ? '其他' : undefined)}
               </div>
             )}
+            {!split && <div className="cn-card-marquee" ref={marqueeRef} aria-hidden="true" />}
           </main>
           {readingNote && !loading && <PaneEdge pane={indexPane} />}
         </div>
