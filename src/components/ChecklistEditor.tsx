@@ -9,7 +9,7 @@ import {
   type KeyboardEvent,
 } from 'react'
 import { parseChecklist, serializeChecklist } from '../lib/notes'
-import { hasPrimaryModifier } from '../lib/shortcuts'
+import { hasPrimaryModifier, isComposing } from '../lib/shortcuts'
 import type { ChecklistItem } from '../types/note'
 
 interface ChecklistEditorProps {
@@ -32,6 +32,7 @@ export function ChecklistEditor({
   const pendingFocusIdxRef = useRef<number | null>(null)
   const rowInputRefs = useRef<(HTMLInputElement | null)[]>([])
   const checkedInputRefs = useRef<(HTMLInputElement | null)[]>([])
+  const composingNewItem = useRef(false)
   const newInputRef = useRef<HTMLInputElement>(null)
 
   const items = useMemo(() => parseChecklist(value), [value])
@@ -112,7 +113,7 @@ export function ChecklistEditor({
     itemIdx: number,
     uncheckedPos: number,
   ) => {
-    if (readOnly) return
+    if (readOnly || isComposing(event.nativeEvent)) return
 
     if (hasPrimaryModifier(event.nativeEvent) && !event.altKey) {
       const code = event.code
@@ -268,9 +269,18 @@ export function ChecklistEditor({
             className="cn-checklist-input"
             value={newDraft}
             placeholder="清单项"
-            onChange={(event) => handleNewInputChange(event.target.value)}
+            onCompositionStart={() => { composingNewItem.current = true }}
+            onCompositionEnd={(event) => {
+              composingNewItem.current = false
+              handleNewInputChange(event.currentTarget.value)
+            }}
+            onChange={(event) => {
+              if (composingNewItem.current) setNewDraft(event.target.value)
+              else handleNewInputChange(event.target.value)
+            }}
             onPaste={(event) => handlePasteLines(event)}
             onKeyDown={(event) => {
+              if (isComposing(event.nativeEvent)) return
               if (hasPrimaryModifier(event.nativeEvent) && !event.altKey) {
                 if (event.code === 'KeyO' || event.code === 'KeyP') {
                   event.preventDefault()
@@ -319,6 +329,7 @@ export function ChecklistEditor({
                     readOnly={readOnly}
                     onChange={(event) => updateItem(idx, { text: event.target.value })}
                     onKeyDown={(event) => {
+                      if (isComposing(event.nativeEvent)) return
                       if (hasPrimaryModifier(event.nativeEvent) && !event.altKey) {
                         if (event.code === 'KeyO' || event.code === 'KeyP') {
                           event.preventDefault()

@@ -1,6 +1,7 @@
 import { Check, Pencil, Plus, Tag, Trash2, X } from 'lucide-react'
 import { useState } from 'react'
 import { useModalFocus } from '../hooks/useModalFocus'
+import { isComposing } from '../lib/shortcuts'
 import { ConfirmDialog } from './ConfirmDialog'
 
 interface EditLabelsModalProps {
@@ -73,7 +74,7 @@ export function EditLabelsModal({
             data-initial-focus
             onChange={(event) => setNewLabel(event.target.value)}
             onKeyDown={(event) => {
-              if (event.key === 'Enter') submitCreate()
+              if (!isComposing(event.nativeEvent) && event.key === 'Enter') submitCreate()
             }}
           />
           <button
@@ -109,7 +110,7 @@ export function EditLabelsModal({
                     autoFocus
                     onChange={(event) => setEditingValue(event.target.value)}
                     onKeyDown={(event) => {
-                      if (event.key === 'Enter') submitRename(label)
+                      if (!isComposing(event.nativeEvent) && event.key === 'Enter') submitRename(label)
                     }}
                   />
                 ) : (

@@ -29,7 +29,7 @@ import {
   useRef,
   type KeyboardEvent as ReactKeyboardEvent,
 } from 'react'
-import { hasPrimaryModifier } from '../lib/shortcuts'
+import { hasPrimaryModifier, isComposing } from '../lib/shortcuts'
 
 export type NoteFormatAction =
   | 'h1'
@@ -337,7 +337,7 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
     }))
 
     const handleKeyDownCapture = (event: ReactKeyboardEvent<HTMLDivElement>) => {
-      if (readOnly || !hasPrimaryModifier(event.nativeEvent)) return
+      if (readOnly || isComposing(event.nativeEvent) || !hasPrimaryModifier(event.nativeEvent)) return
 
       const code = event.code
       if (event.altKey && !event.shiftKey) {

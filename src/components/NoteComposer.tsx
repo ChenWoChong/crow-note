@@ -33,7 +33,7 @@ import {
   toHashRoute,
 } from '../lib/notes'
 import { useImageUpload } from '../hooks/useImageUpload'
-import { focusToolbarFirstButton, hasPrimaryModifier } from '../lib/shortcuts'
+import { focusToolbarFirstButton, hasPrimaryModifier, isComposing } from '../lib/shortcuts'
 import type { AppRoute, Note, SaveNotePayload, ThemeMode } from '../types/note'
 import { ChecklistEditor } from './ChecklistEditor'
 import { FormatBar } from './FormatBar'
@@ -208,6 +208,7 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
         }
       }
       const handleKeyDown = (event: KeyboardEvent) => {
+        if (isComposing(event)) return
         if (event.key === 'Escape') {
           if (openPopover) {
             setOpenPopover(null)
@@ -233,6 +234,7 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
     }
 
     const handleExpandedKeyDownCapture = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+      if (isComposing(event.nativeEvent)) return
       if (hasPrimaryModifier(event.nativeEvent) && !event.altKey && !event.shiftKey && event.key === 'Enter') {
         event.preventDefault()
         event.stopPropagation()
@@ -356,7 +358,7 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
                 value={title}
                 onChange={(event) => setTitle(event.target.value)}
                 onKeyDown={(event) => {
-                  if (event.key === 'Enter' && !hasPrimaryModifier(event.nativeEvent)) {
+                  if (!isComposing(event.nativeEvent) && event.key === 'Enter' && !hasPrimaryModifier(event.nativeEvent)) {
                     event.preventDefault()
                     editorRef.current?.focus()
                   }

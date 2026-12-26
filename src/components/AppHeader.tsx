@@ -18,6 +18,7 @@ import {
   X,
 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
+import { isComposing } from '../lib/shortcuts'
 import { getColorLabel, NOTE_COLORS, routeTitle } from '../lib/notes'
 import type { AppRoute, SearchTypeFilter, ThemeMode, ViewMode } from '../types/note'
 import { ColorPalettePopover, LabelPickerPopover } from './NotePopovers'
@@ -109,6 +110,7 @@ export function AppHeader({
       }
     }
     const onKeyDown = (event: KeyboardEvent) => {
+      if (isComposing(event)) return
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
         if (document.querySelector('[aria-modal="true"]')) return
         event.preventDefault()
@@ -332,7 +334,7 @@ export function AppHeader({
               onSearchChange(event.target.value)
             }}
             onKeyDown={(event) => {
-              if (event.key === 'Escape') {
+              if (!isComposing(event.nativeEvent) && event.key === 'Escape') {
                 onExitSearch()
                 searchInputRef.current?.blur()
               }

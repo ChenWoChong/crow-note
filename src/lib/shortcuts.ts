@@ -58,6 +58,11 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
   },
 ]
 
+export function isComposing(event: KeyboardEvent): boolean {
+  // WebKit can clear isComposing before the keydown that commits the candidate.
+  return event.isComposing || event.keyCode === 229
+}
+
 export function hasPrimaryModifier(event: KeyboardEvent): boolean {
   return event.metaKey || event.ctrlKey
 }

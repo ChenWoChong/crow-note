@@ -1,5 +1,7 @@
 import { useEffectEvent, useLayoutEffect, useRef } from 'react'
 
+import { isComposing } from '../lib/shortcuts'
+
 const tabStops = 'button, input, select, textarea, a[href], [contenteditable="true"], [tabindex]'
 
 export function useModalFocus(onEscape: () => void) {
@@ -20,7 +22,7 @@ export function useModalFocus(onEscape: () => void) {
       if (isTop() && !dialog.contains(event.target as Node)) focusInside()
     }
     const onKeyDown = (event: KeyboardEvent) => {
-      if (!isTop() || event.isComposing) return
+      if (!isTop() || isComposing(event)) return
       if (event.key === 'Escape') {
         event.preventDefault()
         event.stopPropagation()

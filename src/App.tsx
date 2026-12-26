@@ -11,7 +11,7 @@ import { SearchExploreView } from './components/SearchExploreView'
 import { useNoteVault } from './hooks/useNoteVault'
 import { APP_NAME } from './lib/brand'
 import { estimateNoteHeight, toHashRoute } from './lib/notes'
-import { hasPrimaryModifier, isEditableTarget } from './lib/shortcuts'
+import { hasPrimaryModifier, isComposing, isEditableTarget } from './lib/shortcuts'
 import type { Note } from './types/note'
 
 function useMasonryColumnCount(
@@ -173,6 +173,7 @@ export function App() {
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      if (isComposing(event)) return
       if (editLabelsOpen || confirmEmptyTrash || pendingDeleteForever) {
         return
       }

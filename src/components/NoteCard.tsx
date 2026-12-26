@@ -27,6 +27,7 @@ import {
   resolveImageSrc,
   stripMarkdownSyntax,
 } from '../lib/notes'
+import { isComposing } from '../lib/shortcuts'
 import type { Note, SaveNotePayload, ThemeMode } from '../types/note'
 import {
   ColorPalettePopover,
@@ -129,7 +130,7 @@ export function NoteCard({
       }
     }
     const onEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
+      if (!isComposing(event) && event.key === 'Escape') {
         setPopover(null)
       }
     }

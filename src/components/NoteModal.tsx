@@ -33,7 +33,7 @@ import {
 } from '../lib/notes'
 import { useImageUpload } from '../hooks/useImageUpload'
 import { useModalFocus } from '../hooks/useModalFocus'
-import { focusToolbarFirstButton, hasPrimaryModifier } from '../lib/shortcuts'
+import { focusToolbarFirstButton, hasPrimaryModifier, isComposing } from '../lib/shortcuts'
 import type { Note, SaveNotePayload, ThemeMode } from '../types/note'
 import { ChecklistEditor } from './ChecklistEditor'
 import { FormatBar } from './FormatBar'
@@ -192,6 +192,7 @@ export function NoteModal({
   }
 
   const handleModalKeyDownCapture = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (isComposing(event.nativeEvent)) return
     if (hasPrimaryModifier(event.nativeEvent) && !event.altKey && !event.shiftKey && event.key === 'Enter') {
       event.preventDefault()
       event.stopPropagation()
