@@ -34,7 +34,7 @@ export function SearchExploreView({
     <div className="cn-search-explore">
       <section className="cn-search-section">
         <div className="cn-search-section-header">类型</div>
-        <div className="cn-search-tile-grid">
+        <div className="cn-search-tile-grid cn-search-types">
           {TYPE_ITEMS.map(({ id, label, icon: Icon }) => (
             <button
               key={id}
@@ -43,7 +43,7 @@ export function SearchExploreView({
               onClick={() => onSelectType(id)}
             >
               <span className="cn-search-tile-icon">
-                <Icon size={24} />
+                <Icon size={20} />
               </span>
               <span className="cn-search-tile-label">{label}</span>
             </button>
@@ -60,10 +60,11 @@ export function SearchExploreView({
                 key={label}
                 type="button"
                 className="cn-search-tile"
+                title={label}
                 onClick={() => onSelectLabel(label)}
               >
                 <span className="cn-search-tile-icon">
-                  <Tag size={22} />
+                  <Tag size={16} />
                 </span>
                 <span className="cn-search-tile-label">{label}</span>
               </button>

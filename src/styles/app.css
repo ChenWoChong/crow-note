@@ -298,7 +298,8 @@ body,
   width: 11px;
   height: 11px;
   border-radius: 50%;
-  border: 1px solid rgba(0, 0, 0, 0.2);
+  border: 1px solid var(--cn-border);
+  flex-shrink: 0;
 }
 
 .cn-header-right {
@@ -564,26 +565,15 @@ body,
 
 /* Search Explore View (#search) */
 .cn-search-explore {
-  max-width: 660px;
-  margin: 12px auto 0;
+  max-width: var(--cn-composer-width);
+  margin: 0 auto;
   display: flex;
   flex-direction: column;
   gap: 28px;
 }
 
-.cn-search-section {
-  background: var(--cn-surface);
-  border-radius: 8px;
-  box-shadow: 0 1px 2px 0 rgba(60, 64, 67, 0.25), 0 1px 3px 1px rgba(60, 64, 67, 0.1);
-  overflow: hidden;
-}
-
-:root[data-theme='dark'] .cn-search-section {
-  border: 1px solid var(--cn-divider);
-}
-
 .cn-search-section-header {
-  padding: 14px 16px 8px;
+  padding-bottom: 12px;
   font-size: 12px;
   font-weight: 500;
   letter-spacing: 0.04em;
@@ -592,50 +582,44 @@ body,
 
 .cn-search-tile-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-  gap: 4px;
-  padding: 0 4px 4px;
+  grid-template-columns: repeat(auto-fill, minmax(min(148px, 100%), 1fr));
+  gap: 8px;
+}
+
+.cn-search-types {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
 .cn-search-tile {
-  height: 112px;
+  min-width: 0;
+  height: 44px;
+  padding: 0 12px;
   border: none;
-  background: rgba(0, 0, 0, 0.03);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--cn-hover) 60%, transparent);
   color: var(--cn-text);
   font: inherit;
   display: flex;
-  flex-direction: column;
   align-items: center;
-  justify-content: center;
-  gap: 12px;
+  gap: 8px;
   cursor: pointer;
   transition: background 120ms ease;
 }
 
-:root[data-theme='dark'] .cn-search-tile {
-  background: rgba(255, 255, 255, 0.04);
-}
-
 .cn-search-tile:hover {
-  background: var(--cn-hover);
+  background: var(--cn-chip-bg);
 }
 
 .cn-search-tile--type {
-  background: #e8f0fe;
-  color: #1967d2;
-}
-
-:root[data-theme='dark'] .cn-search-tile--type {
-  background: rgba(138, 180, 248, 0.14);
-  color: #8ab4f8;
+  height: 88px;
+  flex-direction: column;
+  justify-content: center;
+  background: var(--cn-pill-active);
+  color: var(--cn-pill-active-text);
 }
 
 .cn-search-tile--type:hover {
-  background: #d2e3fc;
-}
-
-:root[data-theme='dark'] .cn-search-tile--type:hover {
-  background: rgba(138, 180, 248, 0.22);
+  background: color-mix(in srgb, var(--cn-pill-active-text) 10%, var(--cn-pill-active));
 }
 
 .cn-search-tile-icon {
@@ -645,7 +629,7 @@ body,
 .cn-search-tile-label {
   font-size: 13px;
   font-weight: 500;
-  max-width: 130px;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -654,8 +638,8 @@ body,
 .cn-search-colors-wrap {
   display: flex;
   flex-wrap: wrap;
-  gap: 14px;
-  padding: 10px 18px 18px;
+  gap: 16px;
+  padding: 4px;
 }
 
 .cn-search-color-circle {
@@ -673,10 +657,9 @@ body,
 }
 
 .cn-search-highlight {
-  background: rgba(251, 188, 4, 0.42);
+  background: var(--cn-text-selection);
   color: inherit;
   border-radius: 2px;
-  padding: 0 1px;
 }
 
 /* Composer */
@@ -1949,8 +1932,12 @@ body,
 }
 
 /* Empty State */
+.cn-composer-wrap:has(.cn-composer-expanded) + .cn-empty-state {
+  display: none;
+}
+
 .cn-empty-state {
-  margin-top: 96px;
+  margin-top: clamp(40px, 12vh, 96px);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -1958,7 +1945,38 @@ body,
   color: var(--cn-text-muted);
 }
 
+.cn-empty-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.cn-empty-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--cn-pill-active-text);
+  font: 500 14px var(--cn-font);
+  cursor: pointer;
+}
+
+.cn-empty-action:hover {
+  background: var(--cn-pill-active);
+}
+
+.cn-empty-action kbd {
+  padding: 2px 5px;
+  border: 1px solid var(--cn-divider);
+  border-radius: 4px;
+  color: var(--cn-text-secondary);
+  font: 12px var(--cn-mono);
+}
+
 .cn-empty-icon {
+  display: flex;
   opacity: 0.35;
 }
 

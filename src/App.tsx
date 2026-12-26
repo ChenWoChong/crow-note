@@ -519,7 +519,7 @@ export function App() {
       case 'label':
         return `尚无带有“${route.label}”标签的记事`
       default:
-        return '您添加的记事会显示在这里'
+        return '还没有记事'
     }
   }
 
@@ -638,8 +638,29 @@ export function App() {
             />
           ) : visibleNotes.length === 0 ? (
             <div className="cn-empty-state">
-              <div className="cn-empty-icon">{emptyIcon()}</div>
-              <div className="cn-empty-text">{emptyText()}</div>
+              <div className="cn-empty-icon" aria-hidden="true">{emptyIcon()}</div>
+              <div className="cn-empty-text" role="status">{emptyText()}</div>
+              {route.kind === 'search' ? (
+                <button
+                  type="button"
+                  className="cn-empty-action"
+                  onClick={() => {
+                    clearSearch()
+                    document.getElementById('cn-global-search-input')?.focus()
+                  }}
+                >
+                  清除搜索条件
+                </button>
+              ) : route.kind !== 'archive' && route.kind !== 'trash' ? (
+                <div className="cn-empty-actions">
+                  <button type="button" className="cn-empty-action" onClick={() => composerRef.current?.openNote()}>
+                    新建记事 <kbd>C</kbd>
+                  </button>
+                  <button type="button" className="cn-empty-action" onClick={() => composerRef.current?.openChecklist()}>
+                    新建清单 <kbd>L</kbd>
+                  </button>
+                </div>
+              ) : null}
             </div>
           ) : route.kind === 'search' ? (
             <div className="cn-notes-container">

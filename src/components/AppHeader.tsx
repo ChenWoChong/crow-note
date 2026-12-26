@@ -22,7 +22,7 @@ import {
 import { useEffect, useRef } from 'react'
 import { usePopover } from '../hooks/usePopover'
 import { isComposing } from '../lib/shortcuts'
-import { getColorLabel, NOTE_COLORS, routeTitle } from '../lib/notes'
+import { getColorLabel, getNoteSurface, routeTitle } from '../lib/notes'
 import type { AppRoute, SearchTypeFilter, ThemeMode, ViewMode } from '../types/note'
 import { ColorPalettePopover, LabelPickerPopover } from './NotePopovers'
 
@@ -288,7 +288,7 @@ export function AppHeader({
 
           {labelFilter ? (
             <span className="cn-search-chip">
-              <span>{labelFilter}</span>
+              <span title={labelFilter}>{labelFilter}</span>
               <button
                 type="button"
                 className="cn-search-chip-x"
@@ -304,12 +304,7 @@ export function AppHeader({
             <span className="cn-search-chip">
               <span
                 className="cn-search-color-dot"
-                style={{
-                  backgroundColor:
-                    NOTE_COLORS.find((c) => c.id === colorFilter)?.[
-                      theme === 'dark' ? 'darkBg' : 'lightBg'
-                    ] ?? '#fff',
-                }}
+                style={{ backgroundColor: getNoteSurface(colorFilter, theme).background }}
               />
               <span>{getColorLabel(colorFilter)}</span>
               <button

@@ -40,7 +40,7 @@
 | `--cn-shadow-popover` | `0 1px 2px 0 rgba(60,64,67,.3), 0 2px 6px 2px rgba(60,64,67,.15)` | `0 1px 2px 0 rgba(0,0,0,.6), 0 2px 6px 2px rgba(0,0,0,.3)` | 弹出菜单/调色板阴影 |
 | `--cn-shadow-modal` | `0 1px 3px 0 rgba(60,64,67,.3), 0 4px 8px 3px rgba(60,64,67,.15)` | `0 4px 16px rgba(0,0,0,.55)` | 弹窗对话框阴影 |
 | `--cn-code-bg` | `var(--cn-search-bg)` | `var(--cn-surface)` | 编辑器代码块与行号底色 |
-| `--cn-text-selection` | 链接色 22% | 链接色 32% | 文字选区 |
+| `--cn-text-selection` | 链接色 22% | 链接色 32% | 文字选区与搜索命中词 |
 
 > Milkdown Crepe 编辑器在 `.cn-milkdown-host .milkdown` 内同步维护了 `--crepe-color-*` 与 `--crepe-font-*` 覆盖 Token。`--crepe-color-secondary` 和 `--crepe-color-on-secondary` 直接引用导航选中态的背景与文字 Token。
 
@@ -61,10 +61,9 @@
 | `chalk` | 粉笔灰 | `#efeff1` | `#232427` |
 
 ### 2.3 现状硬编码色值清单（历史遗留，后续修改建议逐步抽为 Token）
-- Snackbar 撤销强调黄：`#fbbc04`、搜索高亮 `rgba(251, 188, 4, 0.42)`
+- Snackbar 撤销强调黄：`#fbbc04`
 - 危险/错误红：`#d93025`（危险操作按钮）、`#b31412` + `rgba(217, 48, 37, 0.1)`（顶部错误横幅）
 - Snackbar 底色：`#323232` / 文字 `#ffffff`
-- 搜索类型磁贴蓝：浅色 `#e8f0fe`（hover `#d2e3fc`）/ 文字 `#1967d2`；深色 `rgba(138, 180, 248, 0.14)`（hover `0.22`）/ 文字 `#8ab4f8`
 
 ---
 
