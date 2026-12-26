@@ -5,6 +5,7 @@ import WebKit
 final class PhoneFeedback: NSObject, WKScriptMessageHandler {
     private weak var webView: WKWebView?
     private weak var launchCover: UIView?
+    private var scrollObservation: NSKeyValueObservation?
 
     // Keep the system launch mark visible until the local page has mounted.
     private func showLaunchMark(in web: WKWebView) {
@@ -37,6 +38,13 @@ final class PhoneFeedback: NSObject, WKScriptMessageHandler {
             webView = web
             showLaunchMark(in: web)
             web.scrollView.bounces = false
+            // WebKit pans the whole page to reveal the caret, then animates it back
+            // after visualViewport has reset. Only the inner editor should scroll.
+            scrollObservation = web.scrollView.observe(\.contentOffset, options: .new) { scroll, _ in
+                guard scroll.zoomScale == 1, !scroll.isZooming, scroll.contentOffset.y > 0,
+                      scroll.contentSize.height <= scroll.bounds.height else { return }
+                scroll.contentOffset.y = 0
+            }
             web.configuration.userContentController.add(self, name: "crowUI")
             web.evaluateJavaScript("window.dispatchEvent(new Event('crow-ui-ready'))")
             return

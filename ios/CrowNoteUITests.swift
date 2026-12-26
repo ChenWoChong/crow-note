@@ -835,6 +835,7 @@ final class CrowNoteUITests: XCTestCase {
 
     func testEditorKeyboard() throws {
         XCTAssertTrue(app.buttons["新建记事"].waitForExistence(timeout: 10))
+        let headerY = app.buttons["打开导航"].frame.midY
         for label in ["打开导航", "打开筛选", "搜索", "新建记事", "新建清单", "从图片新建"] {
             let frame = app.buttons[label].frame
             XCTAssertGreaterThanOrEqual(min(frame.width, frame.height), 44, label)
@@ -857,9 +858,11 @@ final class CrowNoteUITests: XCTestCase {
         bar.tap()
         XCTAssertTrue(app.buttons["撤销输入"].waitForExistence(timeout: 3))
         XCTAssertTrue(keys.exists)
+        XCTAssertEqual(app.buttons["返回列表"].frame.midY, headerY, accuracy: 1)
         capture("Format")
         app.buttons["完成"].tap()
         XCTAssertTrue(app.buttons["打开导航"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.buttons["打开导航"].frame.midY, headerY, accuracy: 1)
     }
 
     func testEditSwipeAndRelaunch() {
