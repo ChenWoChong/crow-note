@@ -51,7 +51,7 @@
   - 触发入口：卡片悬停工具栏 / 创建栏 / 弹窗 / 批量操作栏的调色板按钮（`Palette`）。
   - 预期行为：在 12 种预设色（`default`、`coral`、`peach`、`sand`、`mint`、`sage`、`fog`、`storm`、`dusk`、`blossom`、`clay`、`chalk`）中切换，自动适配浅/深色背景与边框。
 - **图片附件添加、粘贴与孤儿清理**
-  - 触发入口：创建栏 / 卡片 / 弹窗的「添加图片」按钮（`<input type="file" accept="image/*">`），或在创建栏 / 弹窗中直接粘贴剪贴板图片。
+  - 触发入口：创建栏 / 卡片 / 弹窗的「添加图片」按钮（`<input type="file" accept="image/*">`），或在创建栏 / 弹窗中直接粘贴剪贴板图片。关闭时等待当前图片写入，读取失败提示重新添加。
   - 预期行为：桌面端将二进制写入 `<vault>/.crow-note/assets/<slug>-<timestamp>.<ext>` 并通过 `convertFileSrc` 渲染；浏览器端转为 Data URL；路径数组记录在 Frontmatter `images`。在创建栏/弹窗移除图片、永久删除记事或清空回收站时，后端自动清理 `.crow-note/assets/` 下不再被任何记事引用的孤儿图片（不误删副本共享图片及库外文件）。
 - **链接自动识别与预览条**
   - 触发入口：普通记事或清单项中包含 `http://` 或 `https://` URL。

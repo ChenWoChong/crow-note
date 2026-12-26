@@ -20,7 +20,6 @@ import {
   useRef,
   useState,
   type ChangeEvent,
-  type ClipboardEvent as ReactClipboardEvent,
   type KeyboardEvent as ReactKeyboardEvent,
 } from 'react'
 import {
@@ -33,6 +32,7 @@ import {
   resolveImageSrc,
   toHashRoute,
 } from '../lib/notes'
+import { useImageUpload } from '../hooks/useImageUpload'
 import { focusToolbarFirstButton, hasPrimaryModifier } from '../lib/shortcuts'
 import type { AppRoute, Note, SaveNotePayload, ThemeMode } from '../types/note'
 import { ChecklistEditor } from './ChecklistEditor'
@@ -86,10 +86,20 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
     const [labels, setLabels] = useState<string[]>([])
     const [reminder, setReminder] = useState<string | null>(null)
     const [images, setImages] = useState<string[]>([])
+    const imagesRef = useRef<string[]>([])
+    const updateImages = (next: string[]) => {
+      imagesRef.current = next
+      setImages(next)
+    }
+    const { upload, onPaste, uploading, waitForImages } = useImageUpload(onAttachImage, (paths) => {
+      updateImages([...imagesRef.current, ...paths])
+      return true
+    })
     const [openPopover, setOpenPopover] = useState<'color' | 'reminder' | 'more' | 'labels' | null>(null)
 
     const draftRouteRef = useRef(route)
     const savingRef = useRef(false)
+    const retryRef = useRef(false)
     const routeKey = toHashRoute(route)
     const canCreate = route.kind === 'home' || route.kind === 'reminders' || route.kind === 'label'
 
@@ -106,7 +116,7 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
       setFormatBarOpen(false)
       setLabels([])
       setReminder(null)
-      setImages([])
+      updateImages([])
       setOpenPopover(null)
       setEditorInstanceKey((k) => k + 1)
     }
@@ -138,14 +148,14 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
     const commitAndClose = async (forceArchived = false) => {
       if (savingRef.current) return
       const body = editorRef.current?.readMarkdown() ?? content
-      const hasContent =
-        title.trim().length > 0 ||
-        body.trim().length > 0 ||
-        images.length > 0
+      savingRef.current = true
+      setSaving(true)
+      const ready = await waitForImages()
+      const attachments = imagesRef.current
+      const hasContent = title.trim().length > 0 || body.trim().length > 0 || attachments.length > 0
 
-      if (hasContent) {
-        savingRef.current = true
-        setSaving(true)
+      let success = ready
+      if (ready && hasContent) {
         const saved = await onSaveNewNote({
           title: title.trim(),
           content: body,
@@ -156,21 +166,27 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
           isChecklist,
           labels,
           reminder,
-          images,
+          images: attachments,
         })
-        savingRef.current = false
-        setSaving(false)
-        if (!saved) {
-          onSaveFailed(draftRouteRef.current)
-          window.requestAnimationFrame(() => {
-            containerRef.current?.querySelector<HTMLElement>('.cn-note-title-input')?.focus()
-          })
-          return
-        }
+        success = Boolean(saved)
+      }
+      savingRef.current = false
+      setSaving(false)
+      if (!success) {
+        retryRef.current = true
+        onSaveFailed(draftRouteRef.current)
+        return
       }
       setExpanded(false)
       resetDraft()
     }
+
+    useEffect(() => {
+      if (!saving && retryRef.current) {
+        retryRef.current = false
+        containerRef.current?.querySelector<HTMLElement>('.cn-note-title-input')?.focus()
+      }
+    })
 
     const commitRef = useRef(commitAndClose)
     useEffect(() => {
@@ -246,41 +262,12 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
       }
     }
 
-    const handleImagePick = async (event: ChangeEvent<HTMLInputElement>) => {
+    const handleImagePick = (event: ChangeEvent<HTMLInputElement>) => {
       const file = event.target.files?.[0]
       event.target.value = ''
       if (!file) return
-      const saved = await onAttachImage(file)
-      if (saved) {
-        if (!expanded) {
-          openComposer()
-        }
-        setImages((prev) => [...prev, saved])
-      }
-    }
-
-    const handlePasteCapture = (event: ReactClipboardEvent<HTMLDivElement>) => {
-      const items = event.clipboardData?.items
-      if (!items) return
-      const imageFiles: File[] = []
-      for (const item of Array.from(items)) {
-        if (item.kind === 'file' && item.type.startsWith('image/')) {
-          const file = item.getAsFile()
-          if (file) imageFiles.push(file)
-        }
-      }
-      if (imageFiles.length === 0) return
-      event.preventDefault()
-      void (async () => {
-        const uploaded: string[] = []
-        for (const file of imageFiles) {
-          const saved = await onAttachImage(file)
-          if (saved) uploaded.push(saved)
-        }
-        if (uploaded.length > 0) {
-          setImages((prev) => [...prev, ...uploaded])
-        }
-      })()
+      if (!expanded) openComposer()
+      upload([file])
     }
 
     if (!canCreate && !expanded) return null
@@ -337,11 +324,11 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
         ) : (
           <div
             className="cn-composer-expanded"
-            aria-busy={saving}
+            aria-busy={saving || uploading}
             inert={saving}
             style={{ backgroundColor: surface.background, borderColor: surface.borderColor }}
             onKeyDownCapture={handleExpandedKeyDownCapture}
-            onPasteCapture={handlePasteCapture}
+            onPasteCapture={onPaste}
           >
             {images.length > 0 ? (
               <div className="cn-note-images">
@@ -351,7 +338,7 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
                     <button
                       type="button"
                       className="cn-image-remove"
-                      onClick={() => setImages((prev) => prev.filter((_, i) => i !== idx))}
+                      onClick={() => updateImages(images.filter((_, i) => i !== idx))}
                       title="移除图片"
                     >
                       <X size={13} />

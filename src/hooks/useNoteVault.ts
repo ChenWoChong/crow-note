@@ -551,9 +551,17 @@ export function useNoteVault() {
 
   const attachImageFromFile = useCallback(
     async (file: File): Promise<string | null> => {
-      if (!vaultPath) return null
-      const buffer = await file.arrayBuffer()
-      return saveNoteImage(vaultPath, file.name, new Uint8Array(buffer))
+      if (!vaultPath) {
+        setError('笔记库尚未就绪，请稍后重新添加图片')
+        return null
+      }
+      try {
+        const buffer = await file.arrayBuffer()
+        return await saveNoteImage(vaultPath, file.name, new Uint8Array(buffer))
+      } catch {
+        setError('图片添加失败，请重新选择或粘贴图片')
+        return null
+      }
     },
     [vaultPath],
   )

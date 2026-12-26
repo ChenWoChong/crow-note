@@ -20,7 +20,6 @@ import {
   useRef,
   useState,
   type ChangeEvent,
-  type ClipboardEvent as ReactClipboardEvent,
   type KeyboardEvent as ReactKeyboardEvent,
 } from 'react'
 import {
@@ -32,6 +31,7 @@ import {
   markdownToChecklist,
   resolveImageSrc,
 } from '../lib/notes'
+import { useImageUpload } from '../hooks/useImageUpload'
 import { useModalFocus } from '../hooks/useModalFocus'
 import { focusToolbarFirstButton, hasPrimaryModifier } from '../lib/shortcuts'
 import type { Note, SaveNotePayload, ThemeMode } from '../types/note'
@@ -135,6 +135,11 @@ export function NoteModal({
     return result
   }
 
+  const { upload, onPaste, uploading, waitForImages } = useImageUpload(onAttachImage, async (paths) => {
+    const images = [...latestNoteRef.current.images, ...paths]
+    return Boolean(await flushDraft({ images }))
+  })
+
   const scheduleDraftSave = () => {
     if (note.trashed || closingRef.current) return
     if (saveTimerRef.current !== null) {
@@ -149,7 +154,7 @@ export function NoteModal({
     if (closingRef.current) return
     closingRef.current = true
     setClosing(true)
-    const saved = await flushDraft()
+    const saved = await waitForImages() && await flushDraft()
     if (!saved || (action && !(await action(saved)))) {
       closingRef.current = false
       setClosing(false)
@@ -218,40 +223,10 @@ export function NoteModal({
     }
   }
 
-  const handleImagePick = async (event: ChangeEvent<HTMLInputElement>) => {
+  const handleImagePick = (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0]
     event.target.value = ''
-    if (!file) return
-    const saved = await onAttachImage(file)
-    if (saved) {
-      await flushDraft({ images: [...note.images, saved] })
-    }
-  }
-
-  const handlePasteCapture = (event: ReactClipboardEvent<HTMLDivElement>) => {
-    if (note.trashed) return
-    const items = event.clipboardData?.items
-    if (!items) return
-    const imageFiles: File[] = []
-    for (const item of Array.from(items)) {
-      if (item.kind === 'file' && item.type.startsWith('image/')) {
-        const file = item.getAsFile()
-        if (file) imageFiles.push(file)
-      }
-    }
-    if (imageFiles.length === 0) return
-    event.preventDefault()
-    void (async () => {
-      const uploaded: string[] = []
-      for (const file of imageFiles) {
-        const saved = await onAttachImage(file)
-        if (saved) uploaded.push(saved)
-      }
-      if (uploaded.length > 0) {
-        const target = latestNoteRef.current
-        await flushDraft({ images: [...target.images, ...uploaded] })
-      }
-    })()
+    if (file && !note.trashed) upload([file])
   }
 
   const surface = getNoteSurface(note.color, theme)
@@ -267,14 +242,14 @@ export function NoteModal({
         tabIndex={-1}
         className="cn-modal"
         inert={closing}
-        aria-busy={closing}
+        aria-busy={closing || uploading}
         style={{ backgroundColor: surface.background, borderColor: surface.borderColor }}
         onClick={(event) => {
           event.stopPropagation()
           if (popover) setPopover(null)
         }}
         onKeyDownCapture={handleModalKeyDownCapture}
-        onPasteCapture={handlePasteCapture}
+        onPasteCapture={note.trashed ? undefined : onPaste}
         role="dialog"
         aria-modal="true"
         aria-label={title || '编辑记事'}
@@ -587,7 +562,7 @@ export function NoteModal({
             title="完成修改 (⌘Enter)"
             data-initial-focus={note.trashed ? true : undefined}
           >
-            关闭
+            {closing ? '保存中…' : '关闭'}
           </button>
         </div>
       </div>
