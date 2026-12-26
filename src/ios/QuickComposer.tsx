@@ -110,15 +110,17 @@ export function QuickComposer({ vault, open, reset }: CaptureProps & { reset: ()
             </div>
           )}
           <div className="cn-ios-quick-bar" role="group" aria-label="速记工具">
-            <IconButton icon={Hash} label="速记标签" onClick={() => setLabels(true)} />
-            <IconButton icon={ImagePlus} label={hasContent ? '速记添加图片' : '从图片新建'}
-              disabled={busy} onClick={() => file.current?.click()} />
-            <button className="cn-ios-aa" aria-label="速记格式" aria-pressed={format}
-              onClick={() => setFormat(!format)}>Aa</button>
-            <IconButton icon={List} label="无序列表" aria-pressed={!!selection?.marks.includes('bullet_list')} onClick={() => apply('bullet')} />
-            <IconButton icon={ListOrdered} label="有序列表" aria-pressed={!!selection?.marks.includes('ordered_list')} onClick={() => apply('ordered')} />
-            <IconButton className="cn-ios-quick-check" icon={ListChecks} label="新建清单" disabled={busy} onClick={() => create(true)} />
-            <IconButton className="cn-ios-enlarge" icon={Maximize2} label="放大编辑" disabled={busy} onClick={extend} />
+            <div className="cn-ios-quick-actions">
+              <IconButton icon={Hash} label="速记标签" onClick={() => setLabels(true)} />
+              <IconButton icon={ImagePlus} label={hasContent ? '速记添加图片' : '从图片新建'}
+                disabled={busy} onClick={() => file.current?.click()} />
+              <button className="cn-ios-aa" aria-label="速记格式" aria-pressed={format}
+                onClick={() => setFormat(!format)}>Aa</button>
+              <IconButton icon={List} label="无序列表" aria-pressed={!!selection?.marks.includes('bullet_list')} onClick={() => apply('bullet')} />
+              <IconButton icon={ListOrdered} label="有序列表" aria-pressed={!!selection?.marks.includes('ordered_list')} onClick={() => apply('ordered')} />
+              <IconButton className="cn-ios-quick-check" icon={ListChecks} label="新建清单" disabled={busy} onClick={() => create(true)} />
+              <IconButton className="cn-ios-enlarge" icon={Maximize2} label="放大编辑" disabled={busy} onClick={extend} />
+            </div>
             <span className="cn-ios-count">{count || ''}</span>
             <IconButton icon={busy ? LoaderCircle : SendHorizontal} className="cn-ios-send"
               label={status === 'failed' ? '重试保存速记' : '保存速记'} disabled={busy || !canSend}

@@ -11,6 +11,12 @@ final class CrowNoteUITests: XCTestCase {
         // The simulator can block the main thread mirroring system logs into XCTest's pipe.
         app.launchEnvironment["OS_ACTIVITY_MODE"] = "disable"
         app.launchEnvironment["OS_ACTIVITY_DT_MODE"] = "NO"
+        launchWorkspace()
+    }
+
+    // A cold WKWebView can take longer to populate its accessibility tree than
+    // an in-app transition. Wait for the workspace before querying its drafts.
+    func launchWorkspace() {
         app.launch()
         XCTAssertTrue(app.buttons["打开导航"].waitForExistence(timeout: 30))
     }
@@ -66,15 +72,17 @@ final class CrowNoteUITests: XCTestCase {
     }
 
     func testInlineCapture() {
-        let text = "Notebook" + String(Int.random(in: 10000...99999))
+        let text = "Notebook" + String(Int.random(in: 1000...9999)) + "0"
         let field = app.textViews.firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["保存速记"].isEnabled)
         field.tap()
         _ = keyboard()
-        app.typeText(text)
         let send = app.buttons["保存速记"]
         waitForKeyboardLayout(send)
+        app.typeText(text)
+        waitForKeyboardLayout(send)
+        XCTAssertEqual((field.value as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), text)
         for label in ["速记标签", "速记添加图片", "速记格式", "无序列表", "有序列表", "保存速记"] {
             let item = control(label)
             XCTAssertTrue(item.isHittable, label)
@@ -84,6 +92,7 @@ final class CrowNoteUITests: XCTestCase {
         tap("粗体")
         app.typeText("Today")
         waitForKeyboardLayout(send)
+        XCTAssertTrue((field.value as? String)?.contains(text + "Today") == true)
         XCTAssertTrue(app.keyboards.firstMatch.exists)
         capture("QuickKeyboard")
         tap("速记格式")
@@ -93,11 +102,11 @@ final class CrowNoteUITests: XCTestCase {
         tap("完成")
         capture("QuickDraft")
         app.terminate()
-        app.launch()
+        launchWorkspace()
         tap("继续草稿")
         let body = app.textViews.element(boundBy: 1)
         XCTAssertTrue(body.waitForExistence(timeout: 6))
-        XCTAssertTrue((body.value as? String)?.contains(text) == true)
+        XCTAssertTrue((body.value as? String)?.contains(text + "Today") == true)
         XCTAssertTrue(control("#写作").exists)
         tap("返回列表")
         tap("保存速记")
@@ -144,6 +153,11 @@ final class CrowNoteUITests: XCTestCase {
         let send = app.buttons["保存速记"]
         waitForKeyboardLayout(send)
         XCTAssertTrue(send.isHittable)
+        let count = app.staticTexts["154"]
+        XCTAssertTrue(count.waitForExistence(timeout: 4))
+        XCTAssertLessThanOrEqual(count.frame.height, 24)
+        XCTAssertLessThanOrEqual(count.frame.maxX, send.frame.minX + 1)
+        XCTAssertGreaterThanOrEqual(control("放大编辑").frame.minX, 0)
         capture("LongQuick")
         tap("放大编辑")
         XCTAssertTrue(app.buttons["返回列表"].waitForExistence(timeout: 5))
@@ -176,7 +190,7 @@ final class CrowNoteUITests: XCTestCase {
         tap("返回列表")
         XCTAssertTrue(app.buttons["继续草稿"].waitForExistence(timeout: 5))
         app.terminate()
-        app.launch()
+        launchWorkspace()
         tap("继续草稿")
         XCTAssertTrue(app.buttons["保存"].waitForExistence(timeout: 5))
         XCTAssertTrue((app.textViews.element(boundBy: 1).value as? String)?.contains(text) == true)
@@ -368,9 +382,14 @@ final class CrowNoteUITests: XCTestCase {
     }
 
     func testFeedSortingAndFilters() {
+        XCTAssertTrue(app.buttons["保存速记"].waitForExistence(timeout: 10))
+        point(0.5, 0.78).press(forDuration: 0.05, thenDragTo: point(0.5, 0.24))
+        XCTAssertTrue(app.buttons["保存速记"].waitForNonExistence(timeout: 5))
         tap("全部笔记，排序与操作")
         capture("Sort")
         tap("最近创建")
+        XCTAssertTrue(app.buttons["保存速记"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["保存速记"].isHittable)
         tap("全部笔记，排序与操作")
         XCTAssertTrue(control("最近创建").isSelected || control("最近创建").value as? String == "1")
         tap("刷新")
@@ -479,13 +498,18 @@ final class CrowNoteUITests: XCTestCase {
         let row = app.buttons[first]
         XCTAssertTrue(row.waitForExistence(timeout: 5))
         row.tap()
+        XCTAssertTrue(app.buttons["返回列表"].waitForExistence(timeout: 5))
         tap("转为清单")
-        _ = keyboard()
         let tasks = app.textViews["清单内容"]
+        XCTAssertTrue(tasks.waitForExistence(timeout: 5))
+        _ = keyboard()
         XCTAssertEqual(tasks.value as? String, first)
         app.typeText("\nMilk")
+        waitForKeyboardLayout(control("转为正文"))
         XCTAssertEqual(tasks.value as? String, first + "\nMilk")
         tap("转为正文")
+        XCTAssertTrue(tasks.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(control("转为清单").waitForExistence(timeout: 5))
         _ = keyboard()
         let body = app.textViews.element(boundBy: 1)
         XCTAssertTrue(body.waitForExistence(timeout: 4))
@@ -742,6 +766,34 @@ final class CrowNoteUITests: XCTestCase {
         tap("保存")
         let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", title, body)).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 5))
+    }
+
+    func testChineseQuickEntry() {
+        let first = "傍晚坐在桥边，终于读完了最后一页。"
+        let last = "明天带一本新书去。"
+        let field = app.textViews.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        field.tap()
+        _ = keyboard()
+        let send = app.buttons["保存速记"]
+        waitForKeyboardLayout(send)
+        app.typeText(first)
+        waitForKeyboardLayout(send)
+        tap("速记格式")
+        tap("粗体")
+        app.typeText(last)
+        waitForKeyboardLayout(send)
+        XCTAssertTrue((field.value as? String)?.contains(first + last) == true)
+        capture("ChineseQuick")
+        tap("放大编辑")
+        XCTAssertTrue(app.buttons["返回列表"].waitForExistence(timeout: 5))
+        _ = keyboard()
+        let body = app.textViews.element(boundBy: 1)
+        XCTAssertTrue((body.value as? String)?.contains(first + last) == true)
+        tap("保存")
+        let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", first, last))
+        XCTAssertTrue(row.firstMatch.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["继续草稿"].exists)
     }
 
     func testEditorKeyboard() throws {

@@ -47,7 +47,9 @@ npm run tauri:build
 
 模拟器首次打开独立的演示库。通过左上角导航 → 设置 → 本机库切换到空白库。真机仅使用本机库，可在「文件」中查看 Markdown。应用内置前端资源，启动无需 Vite 服务。安装到真机需在 Xcode 选择签名团队。
 
-用 `npm run ios -- build` 仅构建，`npm run ios:test` 在临时 iPhone 16 Pro 上执行界面测试并在 `ios/build/` 保留带截图的测试结果。详见 [iPhone 开发和验收账本](IOS_PLAN.md)。
+在首页直接输入，点绿色箭头保存，或点放大进入完整编辑器。向下浏览时底部记录栏会接续草稿。点左上角导航中的热力图可按天回看，在「全部笔记」下拉菜单里可切换排序或多选。左滑、长按和卡片上的「…」都有快捷操作。
+
+用 `npm run ios -- build` 仅构建。`npm run ios:test` 在临时 iPhone 16 Pro 上执行界面测试。也可以用 `npm run ios:test -- 'iPhone SE (3rd generation)'` 复测小屏。测试只创建和清理专用模拟器，`ios/build/` 中会保留带截图的测试结果。详见 [iPhone 开发和验收账本](IOS_PLAN.md)。
 
 ### 本机测试安装
 

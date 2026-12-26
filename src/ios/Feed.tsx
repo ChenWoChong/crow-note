@@ -1,5 +1,5 @@
 import { Archive, ArrowDown, Bell, Hash, LoaderCircle, Search, Trash2 } from 'lucide-react'
-import { useRef, useState, type ReactNode, type TouchEvent } from 'react'
+import { useLayoutEffect, useRef, useState, type ReactNode, type TouchEvent } from 'react'
 import type { Note } from '../types/note'
 import { Empty } from './Controls'
 import { feedback, type Vault } from './device'
@@ -73,6 +73,12 @@ export function Feed({ vault, children }: { vault: Vault; children?: ReactNode }
   const [actions, setActions] = useState<string | null>(null)
   const [confirmation, setConfirmation] = useState<Note | 'all' | null>(null)
   const { indicator, handlers } = usePullToRefresh(vault)
+  const list = useRef<HTMLElement>(null)
+  // Sorting and filtering start a new result set. Editing a note or returning
+  // from a sheet without changing criteria keeps the reader's position.
+  useLayoutEffect(() => {
+    if (list.current) list.current.scrollTop = 0
+  }, [vault.sort, vault.oldestFirst, vault.searchQuery, vault.dateFilter, vault.typeFilter, vault.labelFilter, vault.colorFilter])
   const searching = vault.route.kind === 'search'
   const notes = vault.visibleNotes
   const active = notes.find((note) => note.id === actions)
@@ -82,7 +88,7 @@ export function Feed({ vault, children }: { vault: Vault; children?: ReactNode }
 
   return (
     <>
-      <main className="cn-ios-scroll" {...handlers} onPointerDown={(event) => {
+      <main ref={list} className="cn-ios-scroll" {...handlers} onPointerDown={(event) => {
         if (revealed && !(event.target as Element).closest('[data-revealed=true]')) setRevealed(null)
       }}>
         {indicator}

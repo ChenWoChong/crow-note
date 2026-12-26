@@ -4,15 +4,18 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
 # These tests edit, archive and trash files. Never install them on the user's simulator.
-runtime=$(xcrun simctl list runtimes available -j | node -e '
+target=$(xcrun simctl list runtimes available -j | node -e '
   const { runtimes } = JSON.parse(require("node:fs").readFileSync(0, "utf8"))
+  const name = process.argv[1]
+  const matches = d => d.name === name && name.startsWith("iPhone ")
   const runtime = runtimes
-    .filter(r => r.platform === "iOS" && r.supportedDeviceTypes?.some(d => d.name === "iPhone 16 Pro"))
+    .filter(r => r.platform === "iOS" && r.supportedDeviceTypes?.some(matches))
     .sort((a, b) => b.version.localeCompare(a.version, "en", { numeric: true }))[0]
-  if (!runtime) throw Error("请在 Xcode 中安装支持 iPhone 16 Pro 的 iOS 模拟器运行时")
-  console.log(runtime.identifier)
-')
-device=$(xcrun simctl create "Crow Note QA $$" com.apple.CoreSimulator.SimDeviceType.iPhone-16-Pro "$runtime")
+  if (!runtime) throw Error("请在 Xcode 中安装支持 " + name + " 的 iOS 模拟器运行时")
+  console.log(runtime.supportedDeviceTypes.find(matches).identifier, runtime.identifier)
+' -- "${1:-iPhone 16 Pro}")
+read -r model runtime <<< "$target"
+device=$(xcrun simctl create "Crow Note QA $$" "$model" "$runtime")
 cleanup() {
   xcrun simctl shutdown "$device" >/dev/null 2>&1 || true
   xcrun simctl delete "$device"

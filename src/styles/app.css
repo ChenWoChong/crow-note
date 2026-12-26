@@ -4723,8 +4723,13 @@ body,
 .cn-ios-quick-bar {
   display: flex;
   align-items: center;
-  gap: 0;
-  padding: 0 8px 5px;
+  padding: 0 clamp(4px, 50vw - 184px, 8px) 5px;
+}
+
+.cn-ios-quick-actions {
+  display: flex;
+  overflow-x: auto;
+  scrollbar-width: none;
 }
 
 .cn-ios .cn-ios-aa {
@@ -4737,14 +4742,12 @@ body,
 }
 
 .cn-ios-count {
-  flex: 1;
-  min-width: 0;
+  flex: 1 0 auto;
   text-align: right;
-  padding-right: 6px;
+  white-space: nowrap;
+  padding-right: 4px;
   font-size: 13px;
   font-variant-numeric: tabular-nums;
-  text-overflow: ellipsis;
-  overflow: hidden;
 }
 
 .cn-ios .cn-ios-quick .cn-ios-send {
