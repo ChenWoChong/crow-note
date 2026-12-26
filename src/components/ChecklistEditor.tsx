@@ -30,8 +30,7 @@ export function ChecklistEditor({
   const [dragIndex, setDragIndex] = useState<number | null>(null)
 
   const pendingFocusIdxRef = useRef<number | null>(null)
-  const rowInputRefs = useRef<(HTMLInputElement | null)[]>([])
-  const checkedInputRefs = useRef<(HTMLInputElement | null)[]>([])
+  const listRef = useRef<HTMLDivElement>(null)
   const composingNewItem = useRef(false)
   const newInputRef = useRef<HTMLInputElement>(null)
 
@@ -55,7 +54,8 @@ export function ChecklistEditor({
     const idx = pendingFocusIdxRef.current
     if (idx === null) return
     pendingFocusIdxRef.current = null
-    const target = rowInputRefs.current[idx]
+    const inputs = listRef.current?.querySelectorAll<HTMLInputElement>('.cn-checklist-input')
+    const target = inputs?.[Math.min(idx, inputs.length - 1)]
     if (target) {
       target.focus()
       const len = target.value.length
@@ -73,15 +73,15 @@ export function ChecklistEditor({
     )
   }
 
-  const removeItem = (targetIdx: number, focusUncheckedPos?: number) => {
-    if (typeof focusUncheckedPos === 'number') {
-      if (focusUncheckedPos >= 0) {
-        pendingFocusIdxRef.current = focusUncheckedPos
-      } else {
-        window.requestAnimationFrame(() => newInputRef.current?.focus())
-      }
-    }
+  const removeItem = (targetIdx: number, nextFocus: number) => {
+    pendingFocusIdxRef.current = nextFocus
     commitItems(items.filter((_, idx) => idx !== targetIdx))
+  }
+
+  const toggleItem = (targetIdx: number) => {
+    // The next incomplete row (or the restored row) occupies this same visible position.
+    pendingFocusIdxRef.current = uncheckedItems.filter(({ idx }) => idx < targetIdx).length
+    updateItem(targetIdx, { checked: !items[targetIdx].checked })
   }
 
   const moveUncheckedItem = (uncheckedPos: number, direction: -1 | 1) => {
@@ -97,39 +97,32 @@ export function ChecklistEditor({
     commitItems(next)
   }
 
-  const focusChecklistAtOffset = (currentPos: number, delta: -1 | 1) => {
-    const allTargets: Array<HTMLInputElement | null> = [
-      ...uncheckedItems.map((_, i) => rowInputRefs.current[i] ?? null),
-      newInputRef.current,
-      ...(completedOpen ? checkedItems.map((_, i) => checkedInputRefs.current[i] ?? null) : []),
-    ].filter(Boolean)
-    if (allTargets.length === 0) return
-    const nextIdx = (currentPos + delta + allTargets.length) % allTargets.length
-    allTargets[nextIdx]?.focus()
-  }
-
   const handleRowKeyDown = (
     event: KeyboardEvent<HTMLInputElement>,
-    itemIdx: number,
-    uncheckedPos: number,
+    uncheckedPos?: number,
   ) => {
-    if (readOnly || isComposing(event.nativeEvent)) return
-
-    if (hasPrimaryModifier(event.nativeEvent) && !event.altKey) {
-      const code = event.code
-      if (code === 'KeyO' || code === 'KeyP') {
-        event.preventDefault()
-        event.stopPropagation()
-        const delta: -1 | 1 = code === 'KeyO' ? 1 : -1
-        if (event.shiftKey) {
-          moveUncheckedItem(uncheckedPos, delta)
-        } else {
-          focusChecklistAtOffset(uncheckedPos, delta)
-        }
+    if (isComposing(event.nativeEvent) || event.altKey) return
+    const primary = hasPrimaryModifier(event.nativeEvent)
+    const next = primary ? event.code === 'KeyO' : event.key === 'ArrowDown'
+    const previous = primary ? event.code === 'KeyP' : event.key === 'ArrowUp'
+    if (next || previous) {
+      if (event.shiftKey && !primary) return
+      event.preventDefault()
+      event.stopPropagation()
+      const delta = next ? 1 : -1
+      if (event.shiftKey) {
+        if (!readOnly && uncheckedPos !== undefined) moveUncheckedItem(uncheckedPos, delta)
         return
       }
+      const inputs = Array.from(listRef.current?.querySelectorAll<HTMLInputElement>('.cn-checklist-input') ?? [])
+      const index = inputs.indexOf(event.currentTarget) + delta
+      const target = primary ? (index + inputs.length) % inputs.length : index
+      inputs[target]?.focus()
+      return
     }
 
+    if (readOnly || uncheckedPos === undefined) return
+    const itemIdx = uncheckedItems[uncheckedPos].idx
     if (event.key === 'Enter' && !hasPrimaryModifier(event.nativeEvent)) {
       event.preventDefault()
       const next = [...items]
@@ -143,16 +136,6 @@ export function ChecklistEditor({
     } else if (event.key === 'Backspace' && items[itemIdx].text === '') {
       event.preventDefault()
       removeItem(itemIdx, Math.max(0, uncheckedPos - 1))
-    } else if (event.key === 'ArrowUp' && uncheckedPos > 0) {
-      event.preventDefault()
-      rowInputRefs.current[uncheckedPos - 1]?.focus()
-    } else if (event.key === 'ArrowDown') {
-      event.preventDefault()
-      if (uncheckedPos + 1 < uncheckedItems.length) {
-        rowInputRefs.current[uncheckedPos + 1]?.focus()
-      } else {
-        newInputRef.current?.focus()
-      }
     }
   }
 
@@ -206,12 +189,13 @@ export function ChecklistEditor({
     const next = [...items]
     const [moved] = next.splice(fromGlobal, 1)
     next.splice(toGlobal, 0, moved)
+    pendingFocusIdxRef.current = targetUncheckedPos
     commitItems(next)
     setDragIndex(null)
   }
 
   return (
-    <div className="cn-checklist-editor">
+    <div ref={listRef} className="cn-checklist-editor">
       {uncheckedItems.map(({ item, idx }, uncheckedPos) => (
         <div
           key={`${item.id}-${idx}`}
@@ -232,26 +216,24 @@ export function ChecklistEditor({
             className="cn-checkbox"
             checked={false}
             disabled={readOnly}
-            onChange={() => updateItem(idx, { checked: true })}
+            aria-label={`完成 ${item.text || '清单项'}`}
+            onChange={() => toggleItem(idx)}
           />
           <input
-            ref={(el) => {
-              rowInputRefs.current[uncheckedPos] = el
-            }}
             type="text"
             className="cn-checklist-input"
             value={item.text}
             readOnly={readOnly}
             placeholder="清单项"
             onChange={(event) => updateItem(idx, { text: event.target.value })}
-            onKeyDown={(event) => handleRowKeyDown(event, idx, uncheckedPos)}
+            onKeyDown={(event) => handleRowKeyDown(event, uncheckedPos)}
             onPaste={(event) => handlePasteLines(event, idx)}
           />
           {!readOnly ? (
             <button
               type="button"
               className="cn-checklist-remove"
-              onClick={() => removeItem(idx, uncheckedPos - 1)}
+              onClick={() => removeItem(idx, uncheckedPos)}
               aria-label="删除清单项"
             >
               <X size={14} />
@@ -268,6 +250,7 @@ export function ChecklistEditor({
             type="text"
             className="cn-checklist-input"
             value={newDraft}
+            aria-label="添加清单项"
             placeholder="清单项"
             onCompositionStart={() => { composingNewItem.current = true }}
             onCompositionEnd={(event) => {
@@ -279,21 +262,7 @@ export function ChecklistEditor({
               else handleNewInputChange(event.target.value)
             }}
             onPaste={(event) => handlePasteLines(event)}
-            onKeyDown={(event) => {
-              if (isComposing(event.nativeEvent)) return
-              if (hasPrimaryModifier(event.nativeEvent) && !event.altKey) {
-                if (event.code === 'KeyO' || event.code === 'KeyP') {
-                  event.preventDefault()
-                  event.stopPropagation()
-                  focusChecklistAtOffset(uncheckedItems.length, event.code === 'KeyO' ? 1 : -1)
-                  return
-                }
-              }
-              if (event.key === 'ArrowUp' && uncheckedItems.length > 0) {
-                event.preventDefault()
-                rowInputRefs.current[uncheckedItems.length - 1]?.focus()
-              }
-            }}
+            onKeyDown={(event) => handleRowKeyDown(event)}
           />
         </div>
       ) : null}
@@ -303,6 +272,7 @@ export function ChecklistEditor({
           <button
             type="button"
             className="cn-checklist-completed-toggle"
+            aria-expanded={completedOpen}
             onClick={() => setCompletedOpen((prev) => !prev)}
           >
             {completedOpen ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
@@ -317,36 +287,23 @@ export function ChecklistEditor({
                     className="cn-checkbox"
                     checked
                     disabled={readOnly}
-                    onChange={() => updateItem(idx, { checked: false })}
+                    aria-label={`取消完成 ${item.text || '清单项'}`}
+                    onChange={() => toggleItem(idx)}
                   />
                   <input
-                    ref={(el) => {
-                      checkedInputRefs.current[checkedPos] = el
-                    }}
                     type="text"
                     className="cn-checklist-input"
                     value={item.text}
+                    aria-label="已完成的清单项"
                     readOnly={readOnly}
                     onChange={(event) => updateItem(idx, { text: event.target.value })}
-                    onKeyDown={(event) => {
-                      if (isComposing(event.nativeEvent)) return
-                      if (hasPrimaryModifier(event.nativeEvent) && !event.altKey) {
-                        if (event.code === 'KeyO' || event.code === 'KeyP') {
-                          event.preventDefault()
-                          event.stopPropagation()
-                          focusChecklistAtOffset(
-                            uncheckedItems.length + 1 + checkedPos,
-                            event.code === 'KeyO' ? 1 : -1,
-                          )
-                        }
-                      }
-                    }}
+                    onKeyDown={(event) => handleRowKeyDown(event)}
                   />
                   {!readOnly ? (
                     <button
                       type="button"
                       className="cn-checklist-remove"
-                      onClick={() => removeItem(idx)}
+                      onClick={() => removeItem(idx, uncheckedItems.length + 1 + checkedPos)}
                       aria-label="删除清单项"
                     >
                       <X size={14} />
