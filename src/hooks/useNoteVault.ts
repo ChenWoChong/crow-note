@@ -90,9 +90,7 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
   const [labels, setLabels] = useState<string[]>([])
   const [route, setRouteState] = useState<AppRoute>(() => parseHashRoute(window.location.hash))
   const lastNonSearchRouteRef = useRef<AppRoute>(
-    parseHashRoute(window.location.hash).kind === 'search'
-      ? { kind: 'home' }
-      : parseHashRoute(window.location.hash),
+    route.kind === 'search' ? { kind: 'home' } : route,
   )
 
   const drafts = useCardDrafts(vaultPath, route)
