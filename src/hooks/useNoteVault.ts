@@ -12,6 +12,7 @@ import {
   toggleChecklistMarkdown,
 } from '../lib/notes'
 import {
+  canPickVaultFolder,
   cloudApi,
   deleteNoteForever,
   deleteLabel as deleteLabelApi,
@@ -342,12 +343,20 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
   }, [loadWorkspace, vaultPath])
 
   const openVault = useCallback(async () => {
-    const selected = await pickVaultFolder()
-    if (selected) {
-      setLoading(true)
-      await loadWorkspace(selected)
+    if (!canPickVaultFolder) {
+      showToast('浏览器预览仅保存在本机。请在桌面应用中切换笔记库目录。')
+      return
     }
-  }, [loadWorkspace])
+    try {
+      const selected = await pickVaultFolder()
+      if (selected) {
+        setLoading(true)
+        await loadWorkspace(selected)
+      }
+    } catch {
+      showToast('无法打开目录选择器，请重试')
+    }
+  }, [loadWorkspace, showToast])
 
   const upsertNote = useCallback(
     async (payload: SaveNotePayload): Promise<Note | null> => {

@@ -66,8 +66,10 @@ export async function getPhoneVault(library: 'demo' | 'device'): Promise<string>
   return `${(await appDataDir()).replace(/\/+$/, '')}/Demo`
 }
 
+export const canPickVaultFolder = isTauri()
+
 export async function pickVaultFolder(): Promise<string | null> {
-  if (!isTauri()) {
+  if (!canPickVaultFolder) {
     return readBrowserWorkspace().vaultPath
   }
   const selected = await open({
