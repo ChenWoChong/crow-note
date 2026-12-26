@@ -1,6 +1,7 @@
 import { ArrowLeft, Check, DropletOff, Plus, Search, X } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { getReminderPresets, NOTE_COLORS, toDateTimeLocalValue } from '../lib/notes'
+import { isComposing } from '../lib/shortcuts'
 import type { ThemeMode } from '../types/note'
 
 interface ColorPalettePopoverProps {
@@ -72,7 +73,28 @@ export function LabelPickerPopover({
   const filtered = allLabels.filter((label) =>
     label.toLowerCase().includes(trimmed.toLowerCase()),
   )
-  const exactExists = allLabels.some((l) => l.toLowerCase() === trimmed.toLowerCase())
+  const exact = allLabels.find((label) => label.toLowerCase() === trimmed.toLowerCase())
+  const [creating, setCreating] = useState(false)
+  const [failed, setFailed] = useState(false)
+
+  const submit = async () => {
+    if (!trimmed || creating) return
+    if (exact) {
+      onToggleLabel(exact)
+      setQuery('')
+      return
+    }
+    setCreating(true)
+    setFailed(false)
+    try {
+      await onCreateAndAddLabel(trimmed)
+      setQuery('')
+    } catch {
+      setFailed(true)
+    } finally {
+      setCreating(false)
+    }
+  }
 
   return (
     <div
@@ -101,8 +123,17 @@ export function LabelPickerPopover({
           className="cn-label-search-input"
           placeholder="输入标签名称"
           value={query}
-          autoFocus
-          onChange={(event) => setQuery(event.target.value)}
+          aria-label="输入标签名称"
+          readOnly={creating}
+          onChange={(event) => {
+            setFailed(false)
+            setQuery(event.target.value)
+          }}
+          onKeyDown={(event) => {
+            if (event.key !== 'Enter' || isComposing(event.nativeEvent)) return
+            event.preventDefault()
+            void submit()
+          }}
         />
         <Search size={14} className="cn-label-search-icon" />
       </div>
@@ -123,14 +154,13 @@ export function LabelPickerPopover({
         })}
       </div>
 
-      {trimmed && !exactExists ? (
+      {failed ? <div className="cn-popover-title cn-danger-text" role="alert">标签创建失败，请重试</div> : null}
+      {trimmed && !exact ? (
         <button
           type="button"
           className="cn-label-create-btn"
-          onClick={() => {
-            void onCreateAndAddLabel(trimmed)
-            setQuery('')
-          }}
+          disabled={creating}
+          onClick={() => void submit()}
         >
           <Plus size={14} />
           <span title={trimmed}>

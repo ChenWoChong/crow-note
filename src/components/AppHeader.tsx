@@ -177,7 +177,11 @@ export function AppHeader({
                   onBulkToggleLabel(label)
                   setPopover(null)
                 }}
-                onCreateAndAddLabel={onBulkCreateLabel}
+                onCreateAndAddLabel={async (label) => {
+                  await onBulkCreateLabel(label)
+                  onBulkToggleLabel(label)
+                  setPopover(null)
+                }}
               />
             ) : null}
           </div>
