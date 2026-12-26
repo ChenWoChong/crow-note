@@ -342,7 +342,9 @@ export function AppHeader({
           size="icon-lg"
           className={syncing ? 'is-spinning' : ''}
           onClick={onRefresh}
-          title="刷新"
+          disabled={syncing}
+          aria-busy={syncing}
+          title={syncing ? '正在刷新…' : '刷新'}
           aria-label="刷新"
         >
           <RefreshCw size={19} />

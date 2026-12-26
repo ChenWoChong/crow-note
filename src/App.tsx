@@ -555,12 +555,18 @@ export function App() {
     return () => window.removeEventListener('keydown', onKeyDown)
   })
 
-  const handleCopyNoteText = useCallback((note: Note) => {
+  const handleCopyNoteText = useCallback(async (note: Note) => {
     const text = note.title ? `${note.title}\n\n${note.content}` : note.content
-    void navigator.clipboard
-      ?.writeText(text)
-      .then(() => showToast('已复制记事内容'))
-      .catch(() => showToast('复制失败，请检查剪贴板权限'))
+    if (!navigator.clipboard?.writeText) {
+      showToast('当前环境无法访问剪贴板，请选中文字后手动复制')
+      return
+    }
+    try {
+      await navigator.clipboard.writeText(text)
+      showToast('已复制记事内容')
+    } catch {
+      showToast('复制失败，请检查剪贴板权限')
+    }
   }, [showToast])
 
   const showSectionHeaders = pinnedNotes.length > 0 && otherNotes.length > 0
@@ -759,16 +765,6 @@ export function App() {
             if (event.deltaY > 0) setCompact(true)
             if (event.deltaY < 0 && !mainRef.current?.scrollTop && !hasSearchCriteria) setCompact(false)
           }}>
-          {drafts.warning && <div className="cn-error-banner" role="alert">{drafts.warning}</div>}
-          {error ? (
-            <div className="cn-error-banner" role="alert">
-              <span>{error}</span>
-              <button type="button" onClick={clearError}>
-                <X size={14} />
-              </button>
-            </div>
-          ) : null}
-
           {!split && composer && (
             <div className="cn-composer-frame">
               {composer}
@@ -944,33 +940,44 @@ export function App() {
         />
       ) : null}
 
-      {toast ? (
-        <div className="cn-snackbar" role="status">
-          <span>{toast.message}</span>
-          <div className="cn-snackbar-actions">
-            {toast.undo ? (
+      <div className="cn-feedback">
+        {drafts.warning && <div className="cn-error-banner" role="alert"><span>{drafts.warning}</span></div>}
+        {error && (
+          <div className="cn-error-banner" role="alert">
+            <span>{error}</span>
+            <Button variant="ghost" size="icon-sm" aria-label="关闭错误提示" onClick={clearError}>
+              <X size={14} />
+            </Button>
+          </div>
+        )}
+        {toast ? (
+          <div className="cn-snackbar" role="status">
+            <span>{toast.message}</span>
+            <div className="cn-snackbar-actions">
+              {toast.undo ? (
+                <button
+                  type="button"
+                  className="cn-snackbar-undo"
+                  onClick={() => {
+                    toast.undo?.()
+                    dismissToast()
+                  }}
+                >
+                  {toastAction}
+                </button>
+              ) : null}
               <button
                 type="button"
-                className="cn-snackbar-undo"
-                onClick={() => {
-                  toast.undo?.()
-                  dismissToast()
-                }}
+                className="cn-snackbar-close"
+                onClick={dismissToast}
+                aria-label="关闭通知"
               >
-                {toastAction}
+                <X size={15} />
               </button>
-            ) : null}
-            <button
-              type="button"
-              className="cn-snackbar-close"
-              onClick={dismissToast}
-              aria-label="关闭通知"
-            >
-              <X size={15} />
-            </button>
+            </div>
           </div>
-        </div>
-      ) : null}
+        ) : null}
+      </div>
     </div>
   )
 }

@@ -133,7 +133,7 @@
 - `45`：折叠侧边栏悬停浮层（`.cn-sidebar-panel.is-hover-overlay`）
 - `80`：Popover 浮层（`.cn-popover`）
 - `100`：常规弹窗遮罩（`.cn-modal-backdrop`）
-- `120`：左下角 Snackbar（`.cn-snackbar`）
+- `120`：左下角错误与 Snackbar 反馈区（`.cn-feedback`），长消息内部滚动，关闭和撤销按钮固定
 - `140`：二次确认弹窗遮罩（`.cn-modal-backdrop--confirm`）
 
 ---

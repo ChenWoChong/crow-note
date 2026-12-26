@@ -382,7 +382,8 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
         return saved
       } catch (err) {
         console.error(err)
-        setError(String(err))
+        setError(err instanceof DOMException && err.name === 'QuotaExceededError'
+          ? '存储空间不足，请释放空间后重试' : String(err))
         return null
       }
     },
