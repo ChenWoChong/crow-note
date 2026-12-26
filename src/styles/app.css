@@ -3871,6 +3871,67 @@ body,
   filter: brightness(0.97);
 }
 
+.cn-ios-select-header {
+  justify-content: space-between;
+  padding-inline: 14px;
+}
+
+.cn-ios-select-header h1 {
+  text-align: center;
+  font-size: 17px;
+}
+
+.cn-ios-select-header button {
+  color: var(--cn-ios-accent);
+  width: 72px;
+  justify-content: flex-start;
+}
+
+.cn-ios-select-header button:last-child {
+  justify-content: flex-end;
+}
+
+.cn-ios-card[inert] .cn-ios-card-meta {
+  min-height: 44px;
+  padding-right: 44px;
+}
+
+.cn-ios .cn-ios-select-note {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  justify-content: flex-end;
+  align-items: flex-start;
+  padding: 14px;
+  border-radius: inherit;
+  color: var(--cn-text-muted);
+}
+
+.cn-ios .cn-ios-select-note[aria-pressed='true'] {
+  color: var(--cn-ios-accent);
+  box-shadow: inset 0 0 0 2px currentColor;
+  background: color-mix(in srgb, var(--cn-ios-accent) 5%, transparent);
+}
+
+.cn-ios-batch {
+  flex: none;
+  background: var(--cn-surface);
+}
+
+.cn-ios-batch button {
+  flex: 1;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 13px;
+  min-height: 62px;
+  color: var(--cn-text-secondary);
+}
+
+.cn-ios-batch button:last-child {
+  color: var(--cn-danger);
+}
+
 .cn-ios-card-meta {
   display: flex;
   align-items: center;
@@ -4463,7 +4524,7 @@ body,
   display: none;
 }
 
-.cn-ios-stack:has(.cn-ios-quick[aria-busy='true'])::after {
+.cn-ios-stack:has(:is(.cn-ios-quick, .cn-ios-batch)[aria-busy='true'])::after {
   content: '';
   position: absolute;
   inset: 0;

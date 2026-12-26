@@ -1,5 +1,5 @@
 import {
-  Archive, ArchiveRestore, Bell, Copy, CopyPlus, Hash, Palette, Pencil, Pin, PinOff, RotateCcw, Trash2,
+  Archive, ArchiveRestore, Bell, CircleCheck, Copy, CopyPlus, Hash, Palette, Pencil, Pin, PinOff, RotateCcw, Trash2,
 } from 'lucide-react'
 import { useState } from 'react'
 import { ConfirmDialog } from '../components/ConfirmDialog'
@@ -63,6 +63,7 @@ export function NoteActions({ vault, note, close, detail = false }: {
         ) : (
           <>
             {!detail && <Row icon={Pencil} onClick={() => edit('edit')}>编辑</Row>}
+            {!detail && <Row icon={CircleCheck} onClick={() => { close(); vault.beginSelection(note.id) }}>多选笔记</Row>}
             <Row icon={Copy} onClick={() => run(copy)}>复制 Markdown</Row>
             <Row icon={CopyPlus} onClick={() => run(() => vault.duplicateNote(note))}>制作副本</Row>
             {!detail && <Row icon={note.pinned ? PinOff : Pin}

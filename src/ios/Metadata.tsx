@@ -78,14 +78,22 @@ function ReminderPicker({ draft, change, close }: Props) {
 export function Metadata({ panel, ...props }: Props & { panel: 'labels' | 'reminder' | 'color' }) {
   if (panel === 'labels') return <LabelPicker {...props} />
   if (panel === 'reminder') return <ReminderPicker {...props} />
+  return <ColorPicker color={props.draft.color} choose={color => props.change({ color })} close={props.close} />
+}
+
+export function ColorPicker({ color, choose, close }: {
+  color?: string
+  choose: (color: string) => void
+  close: () => void
+}) {
   return (
-    <Sheet title="记事颜色" close={props.close}>
+    <Sheet title="记事颜色" close={close}>
       <div className="cn-ios-swatches cn-ios-palette">
         {NOTE_COLORS.map(({ id, label }) => (
-          <button key={id} aria-label={label} aria-pressed={props.draft.color === id}
-            onClick={() => { props.change({ color: id }); props.close() }}>
+          <button key={id} aria-label={label} aria-pressed={color === id}
+            onClick={() => { choose(id); close() }}>
             <span style={{ backgroundColor: getNoteSurface(id) }}>
-              {props.draft.color === id && <Check size={18} />}
+              {color === id && <Check size={18} />}
             </span>
             {label}
           </button>

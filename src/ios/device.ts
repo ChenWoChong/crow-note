@@ -7,6 +7,9 @@ export type OpenMode = 'edit' | 'color' | 'labels' | 'reminder'
 
 export type Vault = ReturnType<typeof useNoteVault> & {
   setActiveNoteId: (id: string | null, mode?: OpenMode) => void
+  selecting: boolean
+  beginSelection: (id?: string) => void
+  finishSelection: (keepFailed?: boolean) => void
 }
 
 type Feedback = 'tap' | 'impact' | 'success' | ThemeMode | 'system'

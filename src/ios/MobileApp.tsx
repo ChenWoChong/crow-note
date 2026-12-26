@@ -9,6 +9,7 @@ import { feedback, usePhoneAppearance, type OpenMode } from './device'
 import { Feed } from './Feed'
 import { Navigation } from './Navigation'
 import { FeedHeader, SearchHeader } from './Search'
+import { SelectionBar, SelectionHeader } from './Selection'
 import { Settings } from './Settings'
 import { useViewport } from './useViewport'
 
@@ -34,7 +35,21 @@ function PhoneWorkspace({ preferences, editor }: { preferences: PhonePreferences
   const workspace = useNoteVault(preferences.library)
   const [detail, setDetail] = useState<{ id: string; mode?: OpenMode } | null>(null)
   const setActiveNoteId = (id: string | null, mode?: OpenMode) => setDetail(id ? { id, mode } : null)
-  const vault = { ...workspace, setActiveNoteId }
+  const [picking, setPicking] = useState(false)
+  const selecting = workspace.route.kind !== 'trash' && (picking || workspace.selectedIds.length > 0)
+  const vault = {
+    ...workspace, setActiveNoteId, selecting,
+    beginSelection(id?: string) {
+      if (workspace.route.kind === 'trash') return
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
+      setPicking(true)
+      if (id) workspace.toggleSelectNote(id)
+    },
+    finishSelection(keepFailed = false) {
+      setPicking(false)
+      if (!keepFailed) workspace.clearSelection()
+    },
+  }
   const [page, setPage] = useState<'navigation' | 'settings' | null>(null)
   const [creation, setCreation] = useState<Creation | null>(null)
   const [composerKey, setComposerKey] = useState(0)
@@ -45,7 +60,7 @@ function PhoneWorkspace({ preferences, editor }: { preferences: PhonePreferences
   if (detail && !activeNote) setActiveNoteId(null)
   const home = route.kind === 'home'
   const root = useViewport()
-  const canCreate = vault.vaultPath && (home || route.kind === 'label' || route.kind === 'reminders')
+  const canCreate = !selecting && vault.vaultPath && (home || route.kind === 'label' || route.kind === 'reminders')
   usePhoneAppearance(preferences.appearance, vault.setTheme)
 
   const closeCreation = (id?: string) => {
@@ -62,7 +77,7 @@ function PhoneWorkspace({ preferences, editor }: { preferences: PhonePreferences
       if ((event.target as Element).closest('button:enabled')) feedback('tap')
     }}>
       <div className="cn-ios-stack" inert={Boolean(activeNote || creation || page)}>
-        {route.kind === 'search' ? <SearchHeader vault={vault} /> : (
+        {selecting ? <SelectionHeader vault={vault} /> : route.kind === 'search' ? <SearchHeader vault={vault} /> : (
           <FeedHeader vault={vault} navigate={() => setPage('navigation')} />
         )}
         <Feed key={toHashRoute(route)} vault={vault}>
@@ -70,6 +85,7 @@ function PhoneWorkspace({ preferences, editor }: { preferences: PhonePreferences
             <QuickComposer key={composerKey} vault={vault} open={setCreation} reset={resetComposer} />}
         </Feed>
         {canCreate && Editor && <Capture vault={vault} open={setCreation} />}
+        {selecting && <SelectionBar vault={vault} />}
       </div>
       {page === 'navigation' && <Navigation vault={vault} preferences={preferences}
         settings={() => setPage('settings')} close={() => setPage(null)} />}

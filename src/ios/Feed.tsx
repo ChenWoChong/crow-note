@@ -13,7 +13,7 @@ function usePullToRefresh(vault: Vault) {
   const ready = pull >= 60
   const reset = () => { start.current = null; setPull(0) }
   const onTouchStart = (event: TouchEvent<HTMLElement>) => {
-    if (vault.syncing || event.currentTarget.scrollTop > 0 || event.touches.length !== 1
+    if (vault.selecting || vault.syncing || event.currentTarget.scrollTop > 0 || event.touches.length !== 1
       || (event.target as Element).closest('.cn-ios-quick')) return reset()
     const touch = event.touches[0]
     start.current = { x: touch.clientX, y: touch.clientY, ready: false }
@@ -87,7 +87,7 @@ export function Feed({ vault, children }: { vault: Vault; children?: ReactNode }
       }}>
         {indicator}
         {children}
-        {(searching || vault.hasSearchCriteria) && <SearchTools vault={vault} />}
+        {!vault.selecting && (searching || vault.hasSearchCriteria) && <SearchTools vault={vault} />}
         {vault.route.kind === 'trash' && notes.length > 0 && (
           <div className="cn-ios-trash-tools">
             <span>回收站内的记事只读</span>
@@ -99,7 +99,7 @@ export function Feed({ vault, children }: { vault: Vault; children?: ReactNode }
           <section key={title} className="cn-ios-feed">
             {title && <h2 className="cn-ios-section">{title}</h2>}
             {group.map((note) => (
-              <NoteRow key={note.id} vault={vault} note={note} revealed={revealed === note.id}
+              <NoteRow key={note.id} vault={vault} note={note} revealed={!vault.selecting && revealed === note.id}
                 reveal={(open) => setRevealed(open ? note.id : null)}
                 more={() => { setRevealed(null); setActions(note.id) }}
                 confirmDelete={() => setConfirmation(note)} />

@@ -718,6 +718,10 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
     return filtered
   }, [sort, oldestFirst, dateFilter, colorFilter, hasSearchCriteria, labelFilter, notes, route, searchQuery, typeFilter])
 
+  const selectVisibleNotes = useCallback(() => {
+    setSelectedIds(visibleNotes.filter(note => !note.trashed).map(note => note.id))
+  }, [visibleNotes])
+
   const availableSearchColors = useMemo(() => {
     const set = new Set<string>()
     notes.forEach((n) => {
@@ -753,6 +757,7 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
     hasSearchCriteria,
     availableSearchColors,
     selectedIds,
+    selectVisibleNotes,
     toggleSelectNote,
     clearSelection,
     bulkUpdate,

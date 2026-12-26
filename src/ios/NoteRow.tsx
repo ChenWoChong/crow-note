@@ -1,5 +1,5 @@
 import {
-  Archive, ArchiveRestore, Bell, CheckSquare, Ellipsis, RotateCcw, Square, Trash2,
+  Archive, ArchiveRestore, Bell, CheckSquare, Circle, CircleCheck, Ellipsis, RotateCcw, Square, Trash2,
 } from 'lucide-react'
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type TouchEvent } from 'react'
 import {
@@ -108,6 +108,7 @@ function useReveal(revealed: boolean, reveal: RowProps['reveal'], more: () => vo
 export function NoteRow({ vault, note, revealed, reveal, more, confirmDelete }: RowProps) {
   const swipe = useReveal(revealed, reveal, more)
   const { searchQuery } = vault
+  const selected = vault.selectedIds.includes(note.id)
   const [busy, setBusy] = useState(false)
   const [expanded, setExpanded] = useState(false)
   const [clipped, setClipped] = useState<'body' | 'other' | null>(null)
@@ -167,13 +168,13 @@ export function NoteRow({ vault, note, revealed, reveal, more, confirmDelete }: 
           <Trash2 size={20} />{note.trashed ? '永久删除' : '回收站'}
         </button>
       </div>
-      <div ref={card} className="cn-ios-card" data-expanded={expanded} data-clipped={clipped}
+      <div ref={card} className="cn-ios-card" data-expanded={expanded} data-clipped={clipped} inert={vault.selecting}
         {...swipe} style={{ backgroundColor: surface, ...swipe.style }}>
         <div className="cn-ios-card-meta">
           {note.pinned && <span>置顶 ·</span>}
           <time>{Number.isFinite(new Date(note.createdAt).getTime()) ? noteTime(note.createdAt) : '时间未知'}</time>
           {note.archived && !note.trashed && <span>已归档</span>}
-          <IconButton label="更多操作" icon={Ellipsis} onClick={more} />
+          {!vault.selecting && <IconButton label="更多操作" icon={Ellipsis} onClick={more} />}
         </div>
         <div className="cn-ios-preview" role="button" tabIndex={0}
           aria-label={[note.title, plain].filter(Boolean).join(' ') || (tasks.length ? '清单' : '无标题记事')}
@@ -217,6 +218,11 @@ export function NoteRow({ vault, note, revealed, reveal, more, confirmDelete }: 
           </div>
         )}
       </div>
+      {vault.selecting && <button className="cn-ios-select-note" aria-pressed={selected}
+        aria-label={`选择 ${(note.title || plain || '图片记事').slice(0, 60)}`}
+        onClick={() => vault.toggleSelectNote(note.id)}>
+        {selected ? <CircleCheck size={23} /> : <Circle size={23} />}
+      </button>}
     </article>
   )
 }

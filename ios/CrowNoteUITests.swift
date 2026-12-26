@@ -222,6 +222,76 @@ final class CrowNoteUITests: XCTestCase {
         tap("返回首页")
     }
 
+    func testBatchEditsAndUndo() {
+        let work = app.buttons.matching(NSPredicate(format: "label == '#工作'"))
+        XCTAssertTrue(work.firstMatch.waitForExistence(timeout: 6))
+        let count = work.count
+        pinned().press(forDuration: 0.72)
+        tap("多选笔记")
+        XCTAssertTrue(app.staticTexts["已选 1 条笔记"].waitForExistence(timeout: 5))
+        tap("选择 周六去山里走走")
+        XCTAssertTrue(app.staticTexts["已选 2 条笔记"].waitForExistence(timeout: 4))
+        capture("Batch")
+        for label in ["置顶", "标签", "颜色", "归档", "回收站"] {
+            let frame = control(label).frame
+            XCTAssertGreaterThanOrEqual(min(frame.width, frame.height), 44, label)
+        }
+        tap("标签")
+        tap("工作")
+        capture("BatchLabels")
+        tap("应用")
+        XCTAssertTrue(control("撤销").waitForExistence(timeout: 5))
+        XCTAssertEqual(work.count, count + 2)
+        tap("撤销")
+        let restored = NSPredicate { _, _ in work.count == count }
+        wait(for: [expectation(for: restored, evaluatedWith: app)], timeout: 5)
+        tap("全部笔记，排序与操作")
+        tap("多选笔记")
+        tap("全选")
+        XCTAssertTrue(app.buttons["取消全选"].waitForExistence(timeout: 4))
+        tap("取消全选")
+        XCTAssertFalse(control("归档").isEnabled)
+        tap("选择 周六去山里走走")
+        tap("颜色")
+        tap("薄荷绿")
+        tap("撤销")
+        XCTAssertTrue(app.buttons["打开导航"].waitForExistence(timeout: 5))
+    }
+
+    func testBatchFilteredTrashAndArchive() {
+        tap("搜索")
+        tap("图片")
+        tap("筛选")
+        tap("#设计")
+        tap("查看 1 条结果")
+        tap("多选笔记")
+        tap("全选")
+        XCTAssertTrue(app.staticTexts["已选 1 条笔记"].waitForExistence(timeout: 5))
+        tap("回收站")
+        capture("BatchTrash")
+        tap("取消")
+        XCTAssertTrue(app.staticTexts["已选 1 条笔记"].exists)
+        tap("回收站")
+        tap("移至回收站")
+        XCTAssertTrue(app.buttons["清除搜索条件"].waitForExistence(timeout: 5))
+        tap("撤销")
+        XCTAssertTrue(control("预览图片 1").waitForExistence(timeout: 5))
+        for label in ["归档", "置顶"] {
+            tap("多选笔记")
+            tap("全选")
+            tap(label)
+            tap("撤销")
+            XCTAssertTrue(control("预览图片 1").waitForExistence(timeout: 5))
+        }
+        tap("返回")
+        tap("打开导航")
+        tap("回收站")
+        tap("回收站，排序与操作")
+        XCTAssertFalse(control("多选笔记").exists)
+        tap("关闭")
+        tap("返回全部记事")
+    }
+
     func testCardExpansionAndMenu() {
         XCTAssertTrue(app.buttons["展开"].firstMatch.waitForExistence(timeout: 10))
         capture("ReadingHome")

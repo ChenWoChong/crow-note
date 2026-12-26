@@ -1,5 +1,5 @@
 import {
-  ArrowDownAZ, Bell, CalendarPlus, Check, ChevronDown, ChevronLeft, Clock, Image, Link,
+  ArrowDownAZ, Bell, CalendarPlus, Check, ChevronDown, ChevronLeft, CircleCheck, Clock, Image, Link,
   ListChecks, ListFilter, Menu, PanelsTopLeft, RefreshCw, Search, SlidersHorizontal, X, type LucideIcon,
 } from 'lucide-react'
 import { useRef, useState } from 'react'
@@ -56,6 +56,8 @@ export function FeedHeader({ vault, navigate }: { vault: Vault; navigate: () => 
       </header>
       {panel === 'sort' && (
         <Sheet title={title} close={close}>
+          {vault.route.kind !== 'trash' && vault.visibleNotes.length > 0 &&
+            <Row icon={CircleCheck} onClick={() => { close(); vault.beginSelection() }}>多选笔记</Row>}
           <h3 className="cn-ios-section">排序方式</h3>
           {orders.map(([key, label, icon, oldest = false]) => {
             const selected = vault.sort === key && vault.oldestFirst === oldest
@@ -93,6 +95,8 @@ export function SearchHeader({ vault }: { vault: Vault }) {
             onClick={() => { vault.setSearchQuery(''); ref.current?.focus() }} />
         )}
       </div>
+      {vault.hasSearchCriteria && vault.visibleNotes.length > 0 &&
+        <IconButton icon={CircleCheck} label="多选笔记" onClick={() => vault.beginSelection()} />}
     </header>
   )
 }
