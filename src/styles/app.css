@@ -3188,7 +3188,7 @@ body,
   inset: 0;
   display: flex;
   flex-direction: column;
-  padding: var(--cn-ios-safe-top) env(safe-area-inset-right) var(--cn-ios-safe-bottom) env(safe-area-inset-left);
+  padding: var(--cn-ios-safe-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
   background: var(--cn-ios-canvas);
   color: var(--cn-text);
   font: 16px/1.55 var(--cn-font);
@@ -3317,6 +3317,13 @@ body,
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: 0 14px 24px;
+}
+
+/* Let the feed paint behind the home indicator while its final row and
+   fixed actions can still come fully into the safe area. */
+.cn-ios-stack > .cn-ios-scroll {
+  padding-bottom: calc(24px + var(--cn-ios-safe-bottom));
+  scroll-padding-bottom: var(--cn-ios-safe-bottom);
 }
 
 .cn-ios-backdrop {
@@ -4047,6 +4054,7 @@ body,
 
 .cn-ios-batch {
   flex: none;
+  padding-bottom: var(--cn-ios-safe-bottom);
   background: var(--cn-surface);
 }
 
@@ -4811,7 +4819,7 @@ body,
   gap: 2px;
   align-items: center;
   padding: 6px 8px;
-  margin: 6px 14px 8px;
+  margin: 6px 14px calc(8px + var(--cn-ios-safe-bottom));
   border-radius: 28px;
   background: var(--cn-surface);
   box-shadow: var(--cn-ios-shadow);

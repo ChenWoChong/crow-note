@@ -14,13 +14,24 @@ import { Photos } from './Photos'
 import { useDraft } from './useDraft'
 import { useCaretScroll } from './useViewport'
 
-export function QuickComposer({ vault, open, reset }: CaptureProps & { reset: () => void }) {
+type QuickProps = CaptureProps & { reset: () => void }
+
+export function QuickComposer({ editorKey, ...props }: QuickProps & { editorKey: number }) {
+  // Resetting a draft must not remove the bottom bar even for one layout pass.
+  // At the end of the feed WebKit would clamp scrollTop to the shorter content.
+  const [hidden, setHidden] = useState(false)
+  return <QuickEditor key={editorKey} {...props} hidden={hidden} setHidden={setHidden} />
+}
+
+function QuickEditor({ vault, open, reset, hidden, setHidden }: QuickProps & {
+  hidden: boolean
+  setHidden: (value: boolean) => void
+}) {
   const { create, edit, resume } = captureActions({ vault, open })
   const { draft, editor, change, images, status, hasContent, save } = useDraft(vault, vault.drafts.current)
   const [labels, setLabels] = useState(false)
   const [format, setFormat] = useState(false)
   const [selection, setSelection] = useState<EditorFormat>()
-  const [hidden, setHidden] = useState(false)
   const card = useRef<HTMLElement>(null)
   const file = useRef<HTMLInputElement>(null)
   const lock = useRef(false)
@@ -37,11 +48,12 @@ export function QuickComposer({ vault, open, reset }: CaptureProps & { reset: ()
     const node = card.current
     if (!node) return
     const observer = new IntersectionObserver(([entry]) => {
+      if (node.closest('.cn-ios-stack[inert]')) return
       setHidden(!entry.isIntersecting && !node.contains(document.activeElement))
     }, { root: node.parentElement })
     observer.observe(node)
     return () => observer.disconnect()
-  }, [])
+  }, [setHidden])
 
   const apply = (action: NoteFormatAction) => {
     editor.current?.exec(action)

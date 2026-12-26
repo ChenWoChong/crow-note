@@ -60,6 +60,7 @@ function PhoneWorkspace({ preferences, editor }: { preferences: PhonePreferences
   if (detail && !activeNote) setActiveNoteId(null)
   const home = route.kind === 'home'
   const root = useViewport()
+  const covered = Boolean(activeNote || creation || page)
   const canCreate = !selecting && vault.vaultPath && (home || route.kind === 'label' || route.kind === 'reminders')
   usePhoneAppearance(preferences.appearance, vault.setTheme)
 
@@ -76,13 +77,13 @@ function PhoneWorkspace({ preferences, editor }: { preferences: PhonePreferences
     <div className="cn-ios" ref={root} onClickCapture={(event) => {
       if ((event.target as Element).closest('button:enabled')) feedback('tap')
     }}>
-      <div className="cn-ios-stack" inert={Boolean(activeNote || creation || page)}>
+      <div className="cn-ios-stack" inert={covered}>
         {selecting ? <SelectionHeader vault={vault} /> : route.kind === 'search' ? <SearchHeader vault={vault} /> : (
           <FeedHeader vault={vault} navigate={() => setPage('navigation')} />
         )}
-        <Feed key={toHashRoute(route)} vault={vault}>
+        <Feed key={toHashRoute(route)} vault={vault} covered={covered}>
           {home && canCreate && !vault.hasSearchCriteria && !vault.drafts.current.isChecklist && QuickComposer &&
-            <QuickComposer key={composerKey} vault={vault} open={setCreation} reset={resetComposer} />}
+            <QuickComposer editorKey={composerKey} vault={vault} open={setCreation} reset={resetComposer} />}
         </Feed>
         {canCreate && Editor && <Capture vault={vault} open={setCreation} />}
         {selecting && <SelectionBar vault={vault} />}

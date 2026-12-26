@@ -249,6 +249,7 @@ final class CrowNoteUITests: XCTestCase {
         for label in ["置顶", "标签", "颜色", "归档", "回收站"] {
             let frame = control(label).frame
             XCTAssertGreaterThanOrEqual(min(frame.width, frame.height), 44, label)
+            XCTAssertLessThanOrEqual(frame.maxY, bottomLimit + 1, label)
         }
         tap("标签")
         tap("工作")
@@ -304,6 +305,42 @@ final class CrowNoteUITests: XCTestCase {
         XCTAssertFalse(control("多选笔记").exists)
         tap("关闭")
         tap("返回全部记事")
+    }
+
+    // Portrait fixtures are either a Home-button SE or an edge-to-edge Pro.
+    var bottomLimit: CGFloat { app.frame.maxY - (app.frame.height > 800 ? 34 : 0) }
+
+    func testBottomOfFeed() {
+        let last = app.buttons.matching(NSPredicate(format: "label CONTAINS '手冲记录'")).firstMatch
+        XCTAssertTrue(last.waitForExistence(timeout: 5))
+        let labels = app.buttons.matching(NSPredicate(format: "label == '#生活'"))
+        XCTAssertGreaterThan(labels.count, 0)
+        let tag = labels.element(boundBy: labels.count - 1)
+        for _ in 0..<5 {
+            if tag.isHittable { break }
+            app.swipeUp(velocity: .fast)
+        }
+        XCTAssertTrue(tag.isHittable)
+        let create = app.buttons["新建记事"]
+        XCTAssertTrue(create.isHittable)
+        XCTAssertLessThanOrEqual(create.frame.maxY, bottomLimit + 1)
+        XCTAssertLessThanOrEqual(tag.frame.maxY, create.frame.minY)
+        let before = last.frame.minY
+        capture("EndOfFeed")
+        last.tap()
+        XCTAssertTrue(app.buttons["返回列表"].waitForExistence(timeout: 5))
+        tap("返回列表")
+        XCTAssertTrue(app.buttons["打开导航"].waitForExistence(timeout: 5))
+        XCTAssertTrue(tag.isHittable)
+        XCTAssertEqual(last.frame.minY, before, accuracy: 3)
+        tap("新建记事")
+        let keys = keyboard()
+        tap("返回列表")
+        XCTAssertTrue(app.buttons["打开导航"].waitForExistence(timeout: 5))
+        XCTAssertTrue(keys.waitForNonExistence(timeout: 5))
+        capture("EndAfterKeyboard")
+        XCTAssertEqual(last.frame.minY, before, accuracy: 3)
+        XCTAssertTrue(tag.isHittable)
     }
 
     func testCalendarNavigation() {
