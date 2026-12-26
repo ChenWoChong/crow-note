@@ -292,6 +292,31 @@ final class CrowNoteUITests: XCTestCase {
         tap("返回全部记事")
     }
 
+    func testCalendarNavigation() {
+        tap("打开导航")
+        XCTAssertTrue(control("记录日历").waitForExistence(timeout: 5))
+        capture("Activity")
+        tap("记录日历")
+        tap("上个月")
+        XCTAssertTrue(control("回到本月").isEnabled)
+        tap("回到本月")
+        XCTAssertFalse(control("下个月").isEnabled)
+        let dates = app.buttons.matching(NSPredicate(format: "label ENDSWITH '条笔记' AND enabled == true"))
+        if !dates.firstMatch.exists { tap("上个月") }
+        let first = dates.firstMatch
+        XCTAssertTrue(first.waitForExistence(timeout: 6))
+        XCTAssertGreaterThanOrEqual(min(first.frame.width, first.frame.height), 44)
+        let date = String(first.label.prefix(10))
+        capture("Calendar")
+        first.tap()
+        let filter = "移除筛选 " + date
+        XCTAssertTrue(control(filter).waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["清除搜索条件"].exists)
+        capture("DayNotes")
+        tap(filter)
+        XCTAssertTrue(app.buttons["保存速记"].waitForExistence(timeout: 5))
+    }
+
     func testCardExpansionAndMenu() {
         XCTAssertTrue(app.buttons["展开"].firstMatch.waitForExistence(timeout: 10))
         capture("ReadingHome")

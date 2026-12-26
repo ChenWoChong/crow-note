@@ -200,7 +200,8 @@ export function SearchTools({ vault }: { vault: Vault }) {
   const [editing, setEditing] = useState(false)
   const range = vault.dateFilter
   const active = [
-    { label: range && (range.preset ?? `${range.from || '不限'} 至 ${range.to || '不限'}`), remove: () => vault.setDateFilter(null) },
+    { label: range && (range.preset ?? (range.from === range.to ? range.from : `${range.from || '不限'} 至 ${range.to || '不限'}`)),
+      remove: () => vault.setDateFilter(null) },
     { label: kinds.find(([key]) => key === vault.typeFilter)?.[1], remove: () => vault.setTypeFilter(null) },
     { label: vault.labelFilter && `#${vault.labelFilter}`, remove: () => vault.setLabelFilter(null) },
     { label: vault.colorFilter && getColorLabel(vault.colorFilter), remove: () => vault.setColorFilter(null) },

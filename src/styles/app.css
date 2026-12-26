@@ -3381,6 +3381,137 @@ body,
   padding: 4px 14px calc(var(--cn-ios-safe-bottom) + 12px);
 }
 
+.cn-ios .cn-ios-activity {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin: 0 0 14px;
+  padding: 4px 10px 0;
+}
+
+.cn-ios-stats,
+.cn-ios-month {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  color: var(--cn-text-secondary);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.cn-ios-stats span {
+  display: grid;
+  gap: 2px;
+  text-align: left;
+}
+
+.cn-ios-stats strong {
+  font-size: 21px;
+  color: var(--cn-text);
+}
+
+.cn-ios-heatmap,
+.cn-ios-month-axis {
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(21, 1fr);
+  gap: 4px;
+}
+
+.cn-ios-heatmap {
+  grid-template-rows: repeat(7, 1fr);
+  grid-auto-flow: column;
+}
+
+.cn-ios-month-axis {
+  margin-top: -8px;
+  font-size: 13px;
+  color: var(--cn-text-secondary);
+  text-align: left;
+  white-space: nowrap;
+}
+.cn-ios-heatmap [data-level] {
+  aspect-ratio: 1;
+  background: var(--cn-ios-accent);
+  border-radius: 3px;
+}
+
+.cn-ios-heatmap [data-level='0'] {
+  background: color-mix(in srgb, var(--cn-text) 7%, var(--cn-surface));
+}
+
+.cn-ios-heatmap [data-level='1'] { opacity: 0.34; }
+.cn-ios-heatmap [data-level='2'] { opacity: 0.56; }
+.cn-ios-heatmap [data-level='3'] { opacity: 0.78; }
+
+.cn-ios-month {
+  padding-inline: 8px;
+}
+
+.cn-ios-month strong {
+  font-size: 17px;
+  color: var(--cn-text);
+}
+
+.cn-ios-month label {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 44px;
+}
+
+.cn-ios-month input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  opacity: 0;
+  font-size: 16px;
+}
+
+.cn-ios-month button {
+  color: var(--cn-ios-accent);
+}
+
+.cn-ios-calendar {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(44px, 1fr));
+  gap: 4px 0;
+  margin: 6px 0 12px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.cn-ios-calendar > span {
+  color: var(--cn-text-secondary);
+  font-size: 14px;
+  padding-block: 6px;
+}
+
+.cn-ios-calendar button {
+  position: relative;
+}
+
+.cn-ios-calendar button:enabled {
+  color: var(--cn-ios-accent);
+  font-weight: 600;
+}
+
+.cn-ios-calendar button[aria-current='date'] {
+  background: var(--cn-ios-tint);
+}
+
+.cn-ios-calendar button i {
+  position: absolute;
+  bottom: 4px;
+  width: 5px;
+  height: 5px;
+  background: currentColor;
+  border-radius: 50%;
+}
+
 .cn-ios .cn-ios-icon {
   flex: 0 0 44px;
   width: 44px;

@@ -1,8 +1,11 @@
 import { Archive, Bell, Hash, Moon, NotebookText, Settings, Sun, Trash2, type LucideIcon } from 'lucide-react'
+import { useState } from 'react'
 import type { PhonePreferences } from '../hooks/usePhonePreferences'
 import { APP_NAME } from '../lib/brand'
+import { dayKey } from '../lib/noteDate'
 import { routeTitle, toHashRoute } from '../lib/notes'
 import type { AppRoute } from '../types/note'
+import { Activity, CalendarSheet } from './Activity'
 import { BottomBar, IconButton, Row, Sheet } from './Controls'
 import type { Vault } from './device'
 
@@ -12,6 +15,7 @@ export function Navigation({ vault, preferences, settings, close }: {
   settings: () => void
   close: () => void
 }) {
+  const [calendar, setCalendar] = useState(false)
   const current = toHashRoute(vault.route)
   const active = vault.notes.filter((note) => !note.trashed)
   const destinations: [AppRoute, LucideIcon, number][] = [
@@ -21,7 +25,10 @@ export function Navigation({ vault, preferences, settings, close }: {
     [{ kind: 'trash' }, Trash2, vault.notes.length - active.length],
   ]
   const labels = new Map<string, number>()
+  const days = new Map<string, number>()
   for (const note of active) {
+    const key = dayKey(new Date(note.createdAt))
+    days.set(key, (days.get(key) ?? 0) + 1)
     for (const label of note.labels) labels.set(label, (labels.get(label) ?? 0) + 1)
   }
   const destination = ([route, icon, count]: [AppRoute, LucideIcon, number]) => (
@@ -32,9 +39,18 @@ export function Navigation({ vault, preferences, settings, close }: {
     </Row>
   )
 
+  if (calendar) return (
+    <CalendarSheet days={days} back={() => setCalendar(false)} select={key => {
+      vault.setRoute({ kind: 'home' })
+      vault.setDateFilter({ from: key, to: key })
+      close()
+    }} />
+  )
+
   return (
     <Sheet title={APP_NAME} brand close={close}
       action={<IconButton label="设置" icon={Settings} onClick={settings} />}>
+      <Activity days={days} total={active.length} labels={vault.labels.length} open={() => setCalendar(true)} />
       {destinations.map(destination)}
       {vault.labels.length > 0 && (
         <>
