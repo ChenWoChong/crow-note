@@ -163,3 +163,9 @@
 | 清单编辑器 | `⌘O` / `⌘P` | 焦点移至下一项 / 上一项 | `ChecklistEditor.tsx` |
 | 清单编辑器 | `⌘⇧O` / `⌘⇧P` | 上下移动未完成清单项 | `ChecklistEditor.tsx` |
 | 清单编辑器 | `Enter` / 空行 `Backspace` / `↑` `↓` | 插入新项 / 删除空项 / 上下切换焦点 | `ChecklistEditor.tsx` |
+
+## 6. iPhone 触控规范
+
+- 独立的 `.cn-ios` 单栏壳共用本文件的字体、调色板、文本、控件和品牌资源。移动样式收在 `app.css` 的 iPhone 区段。浅深成对的 `--cn-ios-canvas` 用于时间流，`--cn-ios-accent` 和派生的 `--cn-ios-tint` 用于标签与选中反馈，`--cn-ios-primary` / `--cn-ios-on-primary` 用于主操作，`--cn-ios-line`、`--cn-ios-scrim`、`--cn-ios-shadow`、`--cn-ios-card-shadow` 用于分隔与层级。
+- 设备安全区随方向计算。触控目标至少 44 × 44 pt，菜单行至少 50 pt。输入控件至少 16px，卡片标题最多两行，正文预览最多七行，详情保留全文。系统开启减少动态效果时缩短动效。
+- 短按高亮，关键动作转给 UIKit 触觉反馈。底部面板可下拉标题、点遮罩、关闭按钮或按 Esc 收起。破坏性操作另经共用的 ConfirmDialog 确认。所有手势都有显式按钮入口。

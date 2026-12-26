@@ -1923,16 +1923,27 @@ body,
 :root {
   --cn-ios-canvas: #f5f6f7;
   --cn-ios-accent: #167858;
+  --cn-ios-primary: #12805c;
+  --cn-ios-on-primary: #ffffff;
+  --cn-ios-line: rgba(26, 39, 36, 0.09);
+  --cn-ios-shadow: 0 4px 24px rgba(20, 37, 30, 0.12);
+  --cn-ios-card-shadow: 0 1px 3px rgba(24, 38, 30, 0.04);
   --cn-ios-scrim: rgba(14, 20, 25, 0.32);
 }
 
 :root[data-theme='dark'] {
   --cn-ios-canvas: #17181a;
   --cn-ios-accent: #6cdeb0;
+  --cn-ios-primary: #64d5a8;
+  --cn-ios-on-primary: #103526;
+  --cn-ios-line: rgba(224, 240, 235, 0.12);
+  --cn-ios-shadow: 0 4px 24px rgba(0, 0, 0, 0.38);
+  --cn-ios-card-shadow: 0 1px 3px rgba(0, 0, 0, 0.14);
   --cn-ios-scrim: rgba(0, 0, 0, 0.55);
 }
 
 .cn-ios {
+  --cn-ios-tint: color-mix(in srgb, var(--cn-ios-accent) 10%, var(--cn-surface));
   --cn-ios-safe-top: env(safe-area-inset-top, 0px);
   --cn-ios-safe-bottom: env(safe-area-inset-bottom, 0px);
   position: fixed;
@@ -2025,25 +2036,263 @@ body,
 }
 
 .cn-ios-sheet {
+  display: flex;
+  flex-direction: column;
   width: min(100%, 580px);
   max-height: 100%;
-  overflow-y: auto;
-  padding: 16px 20px calc(var(--cn-ios-safe-bottom) + 16px);
+  overflow: hidden;
   border-radius: 24px 24px 0 0;
   background: var(--cn-surface);
   outline: none;
+  animation: cn-ios-up 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
-.cn-ios-sheet h2 {
+.cn-ios-sheet-header {
   display: flex;
   align-items: center;
-  gap: 8px;
-  margin: 0;
-  font-size: 19px;
+  flex: none;
+  padding: 12px 10px 4px 22px;
+  position: relative;
+  touch-action: none;
 }
 
-.cn-ios-sheet > button {
+.cn-ios-sheet-header::before {
+  content: '';
+  position: absolute;
+  inset: 6px auto auto 50%;
+  transform: translateX(-50%);
+  width: 36px;
+  height: 4px;
+  border-radius: 8px;
+  background: var(--cn-divider);
+}
+
+.cn-ios-sheet-header h2 {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  gap: 8px;
+  margin: 0;
+  font-size: 18px;
+}
+
+.cn-ios-sheet-header .cn-ios-icon {
+  color: var(--cn-text-secondary);
+}
+
+.cn-ios-sheet-body {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 4px 14px calc(var(--cn-ios-safe-bottom) + 12px);
+}
+
+.cn-ios .cn-ios-icon {
+  flex: 0 0 44px;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+}
+
+.cn-ios .cn-ios-row {
   display: flex;
   width: 100%;
+  min-height: 50px;
+  padding: 8px 12px;
+  gap: 14px;
   justify-content: flex-start;
+  text-align: left;
+}
+
+.cn-ios-row > :first-child {
+  flex: none;
+}
+
+.cn-ios-row > span:first-of-type {
+  min-width: 0;
+  flex: 1;
+}
+
+.cn-ios-trailing {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  max-width: 50%;
+  color: var(--cn-text-secondary);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.cn-ios .cn-ios-row[aria-current='page'],
+.cn-ios .cn-ios-row[aria-pressed='true'] {
+  font-weight: 550;
+  background: var(--cn-ios-tint);
+  color: var(--cn-ios-accent);
+}
+
+.cn-ios .cn-ios-row[aria-current='page'] .cn-ios-trailing {
+  color: inherit;
+}
+
+.cn-ios .cn-ios-row[data-danger],
+.cn-ios .cn-dialog-btn--danger {
+  color: var(--cn-reminder-overdue-text);
+}
+
+.cn-ios button:disabled {
+  opacity: 0.38;
+}
+
+.cn-ios :is(button, a):focus-visible {
+  outline: 2px solid var(--cn-ios-accent);
+  outline-offset: -2px;
+}
+
+.cn-ios-section {
+  font-size: 14px;
+  color: var(--cn-text-secondary);
+  margin: 20px 10px 6px;
+  font-weight: 500;
+}
+
+.cn-ios-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex: none;
+  min-height: 52px;
+  border-top: 1px solid var(--cn-ios-line);
+}
+
+.cn-ios-sheet-body > .cn-ios-bar {
+  margin-top: 12px;
+}
+
+.cn-ios-notice {
+  position: absolute;
+  z-index: 130;
+  bottom: calc(var(--cn-ios-safe-bottom) + 80px);
+  left: 50%;
+  width: max-content;
+  max-width: calc(100% - 32px);
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 4px 3px 16px;
+  background: var(--cn-text);
+  color: var(--cn-bg);
+  font-size: 15px;
+  border-radius: 16px;
+  box-shadow: var(--cn-ios-shadow);
+}
+
+.cn-ios-notice > :not(span) {
+  flex-shrink: 0;
+}
+
+.cn-ios-notice > span {
+  max-height: 25vh;
+  overflow-y: auto;
+}
+
+.cn-ios-notice button {
+  font-weight: 600;
+}
+
+.cn-ios .cn-confirm-dialog {
+  display: flex;
+  flex-direction: column;
+  border-radius: 20px;
+  padding: 22px 20px 12px;
+  max-height: 100%;
+  box-shadow: var(--cn-ios-shadow);
+}
+
+.cn-ios .cn-confirm-message {
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  font-size: 16px;
+}
+
+.cn-ios .cn-dialog-btn {
+  padding: 0 12px;
+  font-weight: 600;
+}
+
+.cn-ios-empty {
+  min-height: 60%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 32px 20px;
+  gap: 8px;
+  text-align: center;
+  color: var(--cn-text-secondary);
+  font-size: 15px;
+}
+
+.cn-ios-empty strong {
+  font-size: 18px;
+  color: var(--cn-text);
+  font-weight: 550;
+}
+
+.cn-ios-empty > svg,
+.cn-ios-crow {
+  margin-bottom: 8px;
+  opacity: 0.4;
+}
+
+.cn-ios-crow {
+  width: 76px;
+  height: 76px;
+  background: var(--cn-text-muted);
+  mask: url('../../assets/brand/crow-mono.svg') center / contain no-repeat;
+}
+
+.cn-ios-card {
+  overflow: hidden;
+  padding: 16px;
+  border-radius: 16px;
+  background: var(--cn-surface);
+  box-shadow: var(--cn-ios-card-shadow);
+}
+
+.cn-ios-card h2,
+.cn-ios-card p {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  margin: 0;
+  text-align: left;
+  white-space: pre-wrap;
+}
+
+.cn-ios-card h2 {
+  -webkit-line-clamp: 2;
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.45;
+}
+
+.cn-ios-card p {
+  -webkit-line-clamp: 7;
+  line-height: 1.66;
+}
+
+.cn-ios-card h2 + p {
+  margin-top: 6px;
+}
+
+@keyframes cn-ios-up {
+  from { transform: translateY(100%); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cn-ios *, .cn-ios *::after, .cn-ios *::before {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
 }

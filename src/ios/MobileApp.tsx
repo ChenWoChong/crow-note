@@ -1,68 +1,49 @@
-import { ChevronLeft, Menu, Moon, Search, Sun } from 'lucide-react'
+import { ChevronLeft, Menu, Search } from 'lucide-react'
 import { useState } from 'react'
-import { useModalFocus } from '../hooks/useModalFocus'
 import { useNoteVault } from '../hooks/useNoteVault'
-import { routeTitle } from '../lib/notes'
-import type { AppRoute } from '../types/note'
-
-type Vault = ReturnType<typeof useNoteVault>
-
-function Navigation({ vault, close }: { vault: Vault; close: () => void }) {
-  const ref = useModalFocus(close)
-  const destinations: AppRoute[] = [
-    { kind: 'home' }, { kind: 'reminders' }, { kind: 'archive' }, { kind: 'trash' },
-    ...vault.labels.map((label) => ({ kind: 'label' as const, label })),
-  ]
-
-  return (
-    <div className="cn-ios-backdrop" onClick={close}>
-      <div className="cn-ios-sheet" ref={ref} role="dialog" aria-modal="true" aria-label="导航"
-        tabIndex={-1} onClick={(event) => event.stopPropagation()}>
-        <h2><span className="cn-logo-mark" />Crow Note</h2>
-        {destinations.map((route) => (
-          <button key={route.kind + routeTitle(route)} onClick={() => { vault.setRoute(route); close() }}>
-            {route.kind === 'home' ? '全部记事' : routeTitle(route)}
-          </button>
-        ))}
-        <button onClick={() => vault.setTheme(vault.theme === 'dark' ? 'light' : 'dark')}>
-          {vault.theme === 'dark' ? <Sun /> : <Moon />}切换外观
-        </button>
-      </div>
-    </div>
-  )
-}
+import { routeTitle, stripMarkdownSyntax } from '../lib/notes'
+import { Empty, IconButton, Notice } from './Controls'
+import { feedback, usePhoneAppearance } from './device'
+import { Navigation } from './Navigation'
 
 export function MobileApp() {
   const vault = useNoteVault()
   const [navigation, setNavigation] = useState(false)
   const { route } = vault
   const searching = route.kind === 'search'
+  usePhoneAppearance(vault.theme)
 
   return (
-    <div className="cn-ios">
+    <div className="cn-ios" onClickCapture={(event) => {
+      if ((event.target as Element).closest('button:enabled')) feedback('tap')
+    }}>
       <header className="cn-ios-header">
         {searching ? (
           <>
-            <button aria-label="返回" onClick={vault.exitSearchMode}><ChevronLeft /></button>
+            <IconButton label="返回" icon={ChevronLeft} onClick={vault.exitSearchMode} />
             <input aria-label="搜索记事" placeholder="搜索记事" autoFocus value={vault.searchQuery}
               onChange={(event) => vault.setSearchQuery(event.target.value)} />
           </>
         ) : (
           <>
-            <button aria-label="打开导航" onClick={() => setNavigation(true)}><Menu /></button>
+            <IconButton label="打开导航" icon={Menu} onClick={() => setNavigation(true)} />
             <h1>{route.kind === 'home' ? '全部记事' : routeTitle(route)}</h1>
-            <button aria-label="搜索" onClick={vault.enterSearchMode}><Search /></button>
+            <IconButton label="搜索" icon={Search} onClick={vault.enterSearchMode} />
           </>
         )}
       </header>
       <main className="cn-ios-scroll" key={route.kind}>
-        {vault.loading ? '正在读取记事…' : vault.error ?? (
+        {vault.loading ? <Empty title="正在读取记事…" /> : (
           vault.visibleNotes.length ? vault.visibleNotes.map((note) => (
-            <article key={note.id}>{note.title || note.content}</article>
-          )) : <p>{searching ? '输入关键词查找记事' : '暂无记事'}</p>
+            <article key={note.id} className="cn-ios-card">
+              {note.title && <h2>{note.title}</h2>}
+              <p>{stripMarkdownSyntax(note.content)}</p>
+            </article>
+          )) : <Empty title={searching ? '输入关键词查找记事' : '暂无记事'} icon={searching ? Search : undefined} />
         )}
       </main>
       {navigation && <Navigation vault={vault} close={() => setNavigation(false)} />}
+      <Notice vault={vault} />
     </div>
   )
 }
