@@ -1,5 +1,21 @@
 # Crow Note · iPhone 开发与验收账本
 
+## 第二轮 · 本机 flomo 对照
+
+2026-12-26 对照用户提供的实拍，并经授权通过 macOS 辅助功能实际点开本机 flomo Chrome 应用。已检查导航、标题下拉和两级排序、组合筛选、搜索、输入卡的 Aa 弹层、笔记菜单及多选模式。退出多选并收起菜单，未输入或改动任何笔记与草稿，不留存参考应用截图或账号信息。
+
+| 阶段 | 页面与检查点 | 复用边界 |
+| --- | --- | --- |
+| [x] M6 | 首页顶栏、标题下拉、双向时间排序、日期区间、那年今日、搜索与筛选直达 | 沿用路由、`visibleNotes`、`sort` 和底部面板，保留显式刷新与下拉刷新 |
+| [ ] M7 | 顶部输入卡、字数、格式与列表、图片和标签、一键保存、转入完整编辑器、滚动后快速记录 | 沿用 Milkdown、`useDraft`、`useCardDrafts` 和 `useNoteVault`，库切换、空白不落盘和失败保留规则不变 |
+| [ ] M8 | 历史卡片、置顶时间、长文和清单原地收展、图片预览及更多操作 | 沿用笔记和附件解析、标签、颜色与提醒，保留点正文进入详情和回收站保护 |
+| [ ] M9 | 批量选择、置顶、标签、配色、归档、移入回收站与撤销 | 复用 `bulkUpdate`、选中状态和失败重试，回收站禁止批量改写 |
+| [ ] M10 | 补齐触控、键盘和重启测试，在标准与小屏模拟器复核，归档截图，检查双端构建 | 只使用独立测试库与模拟器演示库，保留现有桌面改动 |
+
+每一项独立编译、验证后提交。参考画面里的语音、账号服务等功能超出现有 Crow Note 数据契约，不添加空按钮。原有底部记录入口和全文编辑与顶部输入卡共用草稿。
+
+- M6 · 通过 lint、桌面前端与 iOS 构建，上海和洛杉矶时区日期单测均通过。iPhone 16 Pro 跑通标题排序与筛选、组合搜索与图片、键盘与触控尺寸 3 条实测。修正实拍发现的搜索图标遮挡。
+
 ## 在本机运行
 
 从仓库根目录执行 `npm run ios`，或在 Xcode 打开 [CrowNote.xcodeproj](ios/CrowNote.xcodeproj)，选择 **CrowNote** 和 iPhone 模拟器运行。首次搭建先按 [README](README.md) 安装依赖。脚本优先使用已有 iPhone 16 Pro，否则选择可用的新款 Pro。本机体验机为 iPhone 18 Pro。仅构建用 `npm run ios -- build`，隔离回归用 `npm run ios:test`。
@@ -20,7 +36,7 @@
 ## 盘点和取舍
 
 - 仓库基线为 Tauri 2 + Rust 2021 + React 19 / TypeScript / Vite，桌面编辑使用 Milkdown。已有静态库和 `mobile_entry_point`，尚无 iOS 工程。Xcode 27.3 位于 `/Applications/Xcode.app`，本机默认选择 Command Line Tools，构建时只在进程内设置 `DEVELOPER_DIR`。使用 Apple Silicon 上已有的 iPhone 18 Pro、iOS 27.2 模拟器。
-- 根目录没有 `references/`，指定的 [flomo 工作区](https://v.flomoapp.com/mine) 跳转到登录。对照 [flomo 公开产品页](https://flomoapp.com/) 的移动界面，采用单栏时间流、弱化时间、标签、更多菜单、快速记录和搜索层级，保留 Crow Note 的品牌和本地文件语义。
+- 根目录没有 `references/`。首轮参考 [flomo 公开产品页](https://flomoapp.com/)，第二轮直接操作本机已登录的 [flomo 工作区](https://v.flomoapp.com/mine)。保留 Crow Note 的品牌和本地文件语义，桌面悬停二级菜单在手机上改成可点选的面板。
 - 通过独立 iOS Target 和移动入口使用 Tauri 的 Rust 静态库。iOS 内嵌前端产物，离线启动。macOS 继续走已有入口及窗口设置，不用屏幕宽度判断平台，不替换桌面 UI。无新增应用依赖。
 - 共享 `src/types/note.ts`、`src-tauri/src/models.rs`、`commands/vault.rs` 的 Markdown / Frontmatter、图片、标签与 9 个本地命令，沿用 `lib/tauri.ts → useNoteVault`、`lib/notes.ts` 的筛选、排序、清单、链接、提醒、颜色和撤销，复用 `ConfirmDialog`、Milkdown、Maia 按钮和清单。M3 后主分支合入新版桌面，增加了文件版本校验和 6 个可选的 macOS 同步命令。iPhone 复用版本保护，保持本地模式，不连接个人云服务。
 - 重写单栏列表、触控导航、操作面板、搜索、编辑器容器与键盘工具栏、设置。所有业务数据经 hook 读写。保留 `.md` 路径、排序和回收站约束。移动端不暴露桌面目录选择器。

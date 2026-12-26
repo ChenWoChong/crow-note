@@ -1,14 +1,13 @@
-import { ChevronLeft, Menu, RefreshCw, Search } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useNoteVault } from '../hooks/useNoteVault'
 import { usePhonePreferences, type PhonePreferences } from '../hooks/usePhonePreferences'
-import { routeTitle, toHashRoute } from '../lib/notes'
+import { toHashRoute } from '../lib/notes'
 import { Capture, type Creation } from './Capture'
-import { Empty, IconButton, Notice } from './Controls'
+import { Empty, Notice } from './Controls'
 import { feedback, usePhoneAppearance } from './device'
 import { Feed } from './Feed'
 import { Navigation } from './Navigation'
-import { SearchHeader } from './Search'
+import { FeedHeader, SearchHeader } from './Search'
 import { Settings } from './Settings'
 import { useViewport } from './useViewport'
 
@@ -58,14 +57,7 @@ function PhoneWorkspace({ preferences, editor }: { preferences: PhonePreferences
     }}>
       <div className="cn-ios-stack" inert={Boolean(activeNote || creation || page)}>
         {route.kind === 'search' ? <SearchHeader vault={vault} /> : (
-          <header className="cn-ios-header">
-            {home
-              ? <IconButton label="打开导航" icon={Menu} onClick={() => setPage('navigation')} />
-              : <IconButton label="返回全部记事" icon={ChevronLeft} onClick={() => vault.setRoute({ kind: 'home' })} />}
-            <h1>{home ? '全部记事' : routeTitle(route)}</h1>
-            <IconButton label="刷新" icon={RefreshCw} disabled={vault.syncing} onClick={vault.refreshWorkspace} />
-            <IconButton label="搜索" icon={Search} onClick={() => vault.setRoute({ kind: 'search' })} />
-          </header>
+          <FeedHeader vault={vault} navigate={() => setPage('navigation')} />
         )}
         <Feed key={toHashRoute(route)} vault={vault} />
         {canCreate && Editor && <Capture vault={vault} open={setCreation} />}

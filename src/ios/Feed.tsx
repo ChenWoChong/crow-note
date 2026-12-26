@@ -52,11 +52,11 @@ function NoNotes({ vault }: { vault: Vault }) {
       </Empty>
     )
   }
-  if (kind === 'search') {
+  if (kind === 'search' || vault.hasSearchCriteria) {
     if (!vault.hasSearchCriteria) return null
     return (
       <Empty title="没有找到相关记事" hint="试试其他关键词，或减少筛选条件。" icon={Search}>
-        <button onClick={() => vault.setRoute({ kind: 'search' })}>清除搜索条件</button>
+        <button onClick={() => vault.setRoute(vault.route)}>清除搜索条件</button>
       </Empty>
     )
   }
@@ -75,7 +75,7 @@ export function Feed({ vault }: { vault: Vault }) {
   const searching = vault.route.kind === 'search'
   const notes = vault.visibleNotes
   const active = notes.find((note) => note.id === actions)
-  const groups: [string, Note[]][] = searching
+  const groups: [string, Note[]][] = searching || (vault.route.kind === 'home' && vault.hasSearchCriteria)
     ? [['记事', notes.filter((note) => !note.archived)], ['归档', notes.filter((note) => note.archived)]]
     : [['', notes]]
 
@@ -85,7 +85,7 @@ export function Feed({ vault }: { vault: Vault }) {
         if (revealed && !(event.target as Element).closest('[data-revealed=true]')) setRevealed(null)
       }}>
         {indicator}
-        {searching && <SearchTools vault={vault} />}
+        {(searching || vault.hasSearchCriteria) && <SearchTools vault={vault} />}
         {vault.route.kind === 'trash' && notes.length > 0 && (
           <div className="cn-ios-trash-tools">
             <span>回收站内的记事只读</span>

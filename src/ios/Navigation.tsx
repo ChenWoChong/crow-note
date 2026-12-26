@@ -25,10 +25,10 @@ export function Navigation({ vault, preferences, settings, close }: {
     for (const label of note.labels) labels.set(label, (labels.get(label) ?? 0) + 1)
   }
   const destination = ([route, icon, count]: [AppRoute, LucideIcon, number]) => (
-    <Row key={toHashRoute(route)} icon={icon} trailing={count} aria-label={route.kind === 'home' ? '全部记事' : routeTitle(route)}
+    <Row key={toHashRoute(route)} icon={icon} trailing={count} aria-label={route.kind === 'home' ? '全部笔记' : routeTitle(route)}
       aria-current={current === toHashRoute(route) ? 'page' : undefined}
       onClick={() => { vault.setRoute(route); close() }}>
-      {route.kind === 'home' ? '全部记事' : routeTitle(route)}
+      {route.kind === 'home' ? '全部笔记' : routeTitle(route)}
     </Row>
   )
 

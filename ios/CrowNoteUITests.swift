@@ -121,6 +121,37 @@ final class CrowNoteUITests: XCTestCase {
         tap("返回首页")
     }
 
+    func testFeedSortingAndFilters() {
+        tap("全部笔记，排序与操作")
+        capture("Sort")
+        tap("最近创建")
+        tap("全部笔记，排序与操作")
+        XCTAssertTrue(control("最近创建").isSelected || control("最近创建").value as? String == "1")
+        tap("刷新")
+        XCTAssertTrue(app.staticTexts["已刷新"].waitForExistence(timeout: 4))
+        tap("打开筛选")
+        tap("近 7 天")
+        tap("图片")
+        tap("#设计")
+        tap("查看 1 条结果")
+        XCTAssertTrue(control("移除筛选 图片").waitForExistence(timeout: 5))
+        capture("FilteredFeed")
+        tap("搜索")
+        XCTAssertTrue(control("移除筛选 #设计").waitForExistence(timeout: 5))
+        XCTAssertTrue(control("移除筛选 近 7 天").exists)
+        tap("返回")
+        XCTAssertFalse(control("移除筛选 图片").exists)
+        tap("全部笔记，排序与操作")
+        tap("最早创建")
+        tap("全部笔记，排序与操作")
+        XCTAssertTrue(control("最早创建").isSelected || control("最早创建").value as? String == "1")
+        tap("默认顺序")
+        tap("搜索")
+        tap("那年今日")
+        XCTAssertTrue(app.buttons["清除搜索条件"].waitForExistence(timeout: 5))
+        tap("返回")
+    }
+
     func testSearchAndPicture() {
         tap("搜索")
         _ = keyboard()
@@ -467,7 +498,7 @@ final class CrowNoteUITests: XCTestCase {
 
     func testEditorKeyboard() throws {
         XCTAssertTrue(app.buttons["新建记事"].waitForExistence(timeout: 10))
-        for label in ["打开导航", "刷新", "搜索", "新建记事", "新建清单", "从图片新建"] {
+        for label in ["打开导航", "打开筛选", "搜索", "新建记事", "新建清单", "从图片新建"] {
             let frame = app.buttons[label].frame
             XCTAssertGreaterThanOrEqual(min(frame.width, frame.height), 44, label)
         }

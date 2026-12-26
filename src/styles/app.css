@@ -3254,6 +3254,63 @@ body,
   flex: 1;
 }
 
+.cn-ios-timeline {
+  gap: 0;
+  padding: 5px 14px 6px 4px;
+}
+
+.cn-ios-timeline h1 button {
+  max-width: 100%;
+  gap: 5px;
+  font-size: 18px;
+}
+
+.cn-ios-timeline h1 button span,
+.cn-ios-sheet-header h2 {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.cn-ios-timeline h1 svg {
+  flex: none;
+  color: var(--cn-text-muted);
+}
+
+.cn-ios-find {
+  flex: none;
+  display: flex;
+  align-items: center;
+  position: relative;
+  isolation: isolate;
+  color: var(--cn-text-secondary);
+}
+
+.cn-ios-find::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 3px 0;
+  background: color-mix(in srgb, var(--cn-text) 6%, var(--cn-ios-canvas));
+  border-radius: 13px;
+  pointer-events: none;
+}
+
+.cn-ios-find button:first-child {
+  padding: 0 12px;
+  gap: 6px;
+  font-size: 14px;
+}
+
+.cn-ios-find .cn-ios-icon[data-active='true'] {
+  color: var(--cn-ios-accent);
+}
+
+.cn-ios .cn-ios-view-results {
+  position: sticky;
+  bottom: 0;
+}
+
 .cn-ios-scroll {
   flex: 1;
   min-height: 0;
@@ -3586,6 +3643,43 @@ body,
   margin: 14px 2px 8px;
 }
 
+.cn-ios-dates,
+.cn-ios-range {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  font-size: 14px;
+}
+
+.cn-ios-dates button,
+.cn-ios-range input,
+.cn-ios-sheet .cn-ios-types button {
+  background: var(--cn-ios-canvas);
+  border-radius: 11px;
+}
+
+.cn-ios-scroll > .cn-ios-filters .cn-ios-dates button,
+.cn-ios-scroll > .cn-ios-filters .cn-ios-range input {
+  background: var(--cn-surface);
+}
+
+.cn-ios-range {
+  grid-template-columns: 1fr 1fr;
+  margin-top: 8px;
+  color: var(--cn-text-secondary);
+}
+
+.cn-ios-range label {
+  min-width: 0;
+}
+
+.cn-ios-range input {
+  display: block;
+  width: 100%;
+  color: var(--cn-text);
+  font-size: 16px;
+}
+
 .cn-ios-types {
   display: grid;
   gap: 8px;
@@ -3604,6 +3698,7 @@ body,
 }
 
 .cn-ios-types button[aria-pressed='true'],
+.cn-ios .cn-ios-filters .cn-ios-dates button[aria-pressed='true'],
 .cn-ios-tags button[aria-pressed='true'] span {
   box-shadow: inset 0 0 0 1.5px var(--cn-ios-accent);
   background: var(--cn-ios-tint);

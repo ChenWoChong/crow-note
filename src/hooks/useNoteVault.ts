@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useCloudSync } from './useCloudSync'
 import { useCardDrafts } from './useCardDrafts'
 import { APP_SLUG } from '../lib/brand'
+import { inDateRange, type DateFilter } from '../lib/noteDate'
 import {
   formatReminderDisplay,
   noteContainsUrl,
@@ -97,6 +98,8 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
   // iOS may allocate a new absolute container path after an update.
   const drafts = useCardDrafts(phoneLibrary && vaultPath ? `ios-${phoneLibrary}` : vaultPath, route)
   const [sort, setSort] = useState<'default' | 'updated' | 'created' | 'title'>('default')
+  const [oldestFirst, setOldestFirst] = useState(false)
+  const [dateFilter, setDateFilter] = useState<DateFilter | null>(null)
   const [theme, setTheme] = useState<ThemeMode>(loadInitialTheme)
   const [viewMode, setViewMode] = useState<WorkspaceView>(loadInitialView)
   const [searchQuery, setSearchQuery] = useState('')
@@ -163,6 +166,7 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
 
   const clearSearch = useCallback(() => {
     setSearchQuery('')
+    setDateFilter(null)
     setColorFilter(null)
     setLabelFilter(null)
     setTypeFilter(null)
@@ -667,7 +671,7 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
   )
 
   const hasSearchCriteria = Boolean(
-    searchQuery.trim() || colorFilter || labelFilter || typeFilter,
+    searchQuery.trim() || dateFilter || colorFilter || labelFilter || typeFilter,
   )
 
   const visibleNotes = useMemo(() => {
@@ -689,6 +693,7 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
         if (note.trashed || (note.archived && !hasSearchCriteria)) return false
       }
 
+      if (dateFilter && !inDateRange(note.createdAt, dateFilter)) return false
       if (colorFilter && note.color !== colorFilter) return false
       if (labelFilter && !note.labels.includes(labelFilter)) return false
       if (typeFilter === 'reminders' && !note.reminder) return false
@@ -705,13 +710,13 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
     if (sort !== 'default') {
       filtered.sort((a, b) => {
         if (a.pinned !== b.pinned) return a.pinned ? -1 : 1
-        if (sort === 'created') return b.createdAt - a.createdAt
-        if (sort === 'updated') return b.updatedAt - a.updatedAt
+        if (sort === 'created') return (b.createdAt - a.createdAt) * (oldestFirst ? -1 : 1)
+        if (sort === 'updated') return (b.updatedAt - a.updatedAt) * (oldestFirst ? -1 : 1)
         return (a.title || a.content).localeCompare(b.title || b.content, 'zh')
       })
     }
     return filtered
-  }, [sort, colorFilter, hasSearchCriteria, labelFilter, notes, route, searchQuery, typeFilter])
+  }, [sort, oldestFirst, dateFilter, colorFilter, hasSearchCriteria, labelFilter, notes, route, searchQuery, typeFilter])
 
   const availableSearchColors = useMemo(() => {
     const set = new Set<string>()
@@ -724,6 +729,7 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
   return {
     toggleWindowFullscreen,
     cloud, externalEdits, drafts, sort, setSort, toastAction, attachFile,
+    oldestFirst, setOldestFirst, dateFilter, setDateFilter,
     vaultPath,
     isDefaultVault: vaultPath !== null && vaultPath.replace(/[\\/]+$/, '') === defaultVaultPath,
     notes,
