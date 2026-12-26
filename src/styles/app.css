@@ -24,26 +24,8 @@
   --cn-shadow-popover: 0 1px 2px 0 rgba(60, 64, 67, 0.3), 0 2px 6px 2px rgba(60, 64, 67, 0.15);
   --cn-shadow-modal: 0 1px 3px 0 rgba(60, 64, 67, 0.3), 0 4px 8px 3px rgba(60, 64, 67, 0.15);
 
-  /* Milkdown Crepe tokens synced to app theme */
-  --crepe-color-background: transparent;
-  --crepe-color-on-background: #202124;
-  --crepe-color-surface: #f1f3f4;
-  --crepe-color-surface-low: #f8f9fa;
-  --crepe-color-on-surface: #202124;
-  --crepe-color-on-surface-variant: #5f6368;
-  --crepe-color-outline: #dadce0;
-  --crepe-color-primary: #1a73e8;
-  --crepe-color-secondary: var(--cn-pill-active);
-  --crepe-color-on-secondary: var(--cn-pill-active-text);
-  --crepe-color-inverse: #202124;
-  --crepe-color-on-inverse: #ffffff;
-  --crepe-color-inline-code: #b31412;
-  --crepe-color-hover: rgba(60, 64, 67, 0.08);
-  --crepe-color-selected: #e8eaed;
-  --crepe-color-inline-area: rgba(0, 0, 0, 0.05);
-  --crepe-font-title: var(--cn-font);
-  --crepe-font-default: var(--cn-font);
-  --crepe-font-code: var(--cn-mono);
+  --cn-code-bg: var(--cn-search-bg);
+  --cn-text-selection: color-mix(in srgb, var(--cn-link) 22%, transparent);
 }
 
 :root[data-theme='dark'] {
@@ -69,20 +51,8 @@
   --cn-shadow-popover: 0 1px 2px 0 rgba(0, 0, 0, 0.6), 0 2px 6px 2px rgba(0, 0, 0, 0.3);
   --cn-shadow-modal: 0 4px 16px rgba(0, 0, 0, 0.55);
 
-  --crepe-color-background: transparent;
-  --crepe-color-on-background: #e8eaed;
-  --crepe-color-surface: #2d2e30;
-  --crepe-color-surface-low: #35363a;
-  --crepe-color-on-surface: #e8eaed;
-  --crepe-color-on-surface-variant: #9aa0a6;
-  --crepe-color-outline: #5f6368;
-  --crepe-color-primary: #8ab4f8;
-  --crepe-color-inverse: #e8eaed;
-  --crepe-color-on-inverse: #202124;
-  --crepe-color-inline-code: #f28b82;
-  --crepe-color-hover: rgba(232, 234, 237, 0.08);
-  --crepe-color-selected: #3c4043;
-  --crepe-color-inline-area: rgba(255, 255, 255, 0.08);
+  --cn-code-bg: var(--cn-surface);
+  --cn-text-selection: color-mix(in srgb, var(--cn-link) 32%, transparent);
 }
 
 * {
@@ -776,8 +746,87 @@ body,
 
 /* Milkdown editor styling */
 .cn-milkdown-host .milkdown {
+  --crepe-color-background: transparent;
+  --crepe-color-on-background: var(--cn-text);
+  --crepe-color-surface: var(--cn-surface);
+  --crepe-color-surface-low: var(--cn-bg);
+  --crepe-color-on-surface: var(--cn-text);
+  --crepe-color-on-surface-variant: var(--cn-text-secondary);
+  --crepe-color-outline: var(--cn-text-secondary);
+  --crepe-color-primary: var(--cn-link);
+  --crepe-color-secondary: var(--cn-pill-active);
+  --crepe-color-on-secondary: var(--cn-pill-active-text);
+  --crepe-color-inverse: var(--cn-text);
+  --crepe-color-on-inverse: var(--cn-bg);
+  --crepe-color-inline-code: var(--cn-pill-active-text);
+  --crepe-color-error: var(--cn-reminder-overdue-text);
+  --crepe-color-hover: var(--cn-hover);
+  --crepe-color-selected: var(--cn-text-selection);
+  --crepe-color-inline-area: var(--cn-chip-bg);
+  --crepe-base-font-size: 14px;
+  --crepe-font-title: var(--cn-font);
+  --crepe-font-default: var(--cn-font);
+  --crepe-font-code: var(--cn-mono);
+  --crepe-shadow-1: var(--cn-shadow-card-hover);
+  --crepe-shadow-2: var(--cn-shadow-popover);
+}
+
+.cn-milkdown-host .milkdown .ProseMirror-focused {
+  --prosemirror-virtual-cursor-color: var(--cn-link);
+}
+
+.cn-milkdown-host .milkdown .milkdown-code-block {
+  --crepe-color-surface: var(--cn-code-bg);
+  margin: 8px 0;
+  padding: 8px 12px 12px;
+  border-radius: 8px;
+}
+
+.cn-milkdown-host .milkdown-code-block .tools .language-button {
+  opacity: 1;
+  margin-bottom: 4px;
+  padding-inline: 4px;
   background: transparent;
+  font: 500 12px var(--cn-mono);
+}
+
+.cn-milkdown-host .milkdown-code-block:focus-within .tools-button-group button {
+  opacity: 1;
+}
+
+.cn-milkdown-host .milkdown-code-block .cm-editor {
   color: var(--cn-text);
+  font-size: 13px;
+}
+
+.cn-milkdown-host .milkdown-code-block .cm-scroller {
+  font-family: var(--cn-mono);
+  overscroll-behavior-x: contain;
+}
+
+.cn-milkdown-host .milkdown-code-block .cm-gutters,
+.cn-milkdown-host .milkdown-code-block .cm-activeLineGutter {
+  color: var(--cn-text-secondary);
+  background: var(--cn-code-bg);
+}
+
+.cn-milkdown-host .milkdown-code-block .cm-cursor {
+  border-left-color: var(--cn-link);
+}
+
+.cn-milkdown-host .milkdown .milkdown-toolbar .toolbar-item {
+  margin: 2px;
+  display: grid;
+  place-items: center;
+}
+
+.cn-milkdown-host .milkdown .milkdown-toolbar .toolbar-item svg {
+  width: 18px;
+  height: 18px;
+}
+
+.cn-milkdown-host .milkdown .milkdown-toolbar .divider {
+  margin: 6px;
 }
 
 .cn-milkdown-host .milkdown .ProseMirror {
@@ -802,6 +851,13 @@ body,
   margin-bottom: 0;
 }
 
+.cn-milkdown-host .milkdown .ProseMirror :is(h1, h2, h3, h4, h5, h6) {
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 1.4;
+  margin: 8px 0 4px;
+}
+
 .cn-milkdown-host .milkdown .ProseMirror h1 {
   font-size: 20px;
   line-height: 1.35;
@@ -812,6 +868,15 @@ body,
   font-size: 17px;
   line-height: 1.4;
   margin: 4px 0;
+}
+
+.cn-milkdown-host .milkdown .ProseMirror blockquote {
+  padding-left: 16px;
+}
+
+.cn-milkdown-host .milkdown .ProseMirror :is(code, a) {
+  overflow-wrap: anywhere;
+  max-width: 100%;
 }
 
 .cn-milkdown-host .milkdown .ProseMirror a {
@@ -831,13 +896,7 @@ body,
   flex-wrap: wrap;
   gap: 2px;
   padding: 4px 12px;
-  border-top: 1px solid rgba(0, 0, 0, 0.08);
-  border-bottom: 1px solid rgba(0, 0, 0, 0.08);
-}
-
-:root[data-theme='dark'] .cn-format-bar {
-  border-top-color: rgba(255, 255, 255, 0.1);
-  border-bottom-color: rgba(255, 255, 255, 0.1);
+  border-block: 1px solid var(--cn-hover);
 }
 
 .cn-format-btn {

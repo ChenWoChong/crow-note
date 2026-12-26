@@ -1,6 +1,6 @@
 import { Crepe } from '@milkdown/crepe'
 import '@milkdown/crepe/theme/common/style.css'
-import '@milkdown/crepe/theme/frame.css'
+import { setCodeMirrorTheme } from '@milkdown/crepe/feature/code-mirror'
 import {
   editorViewCtx,
   remarkStringifyOptionsCtx,
@@ -240,6 +240,11 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
           [Crepe.Feature.Latex]: false,
         },
         featureConfigs: {
+          [Crepe.Feature.CodeMirror]: {
+            searchPlaceholder: '搜索语言',
+            noResultText: '未找到语言',
+            copyText: '复制代码',
+          },
           [Crepe.Feature.Placeholder]: {
             text: placeholder,
             mode: 'doc',
@@ -293,6 +298,8 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
           return
         }
         created = true
+        // Crepe ships with a dark-only syntax theme. Use the default light highlighter on light surfaces.
+        if (document.documentElement.dataset.theme !== 'dark') crepe.editor.action(setCodeMirrorTheme([]))
         const view = crepe.editor.action((ctx) => ctx.get(editorViewCtx))
         initialDocRef.current = view.state.doc
         view.dom.setAttribute('aria-label', '记事正文')

@@ -39,8 +39,10 @@
 | `--cn-shadow-card-hover` | `0 1px 2px 0 rgba(60,64,67,.3), 0 1px 3px 1px rgba(60,64,67,.15)` | `0 1px 2px 0 rgba(0,0,0,.6), 0 1px 3px 1px rgba(0,0,0,.3)` | 卡片悬停阴影 |
 | `--cn-shadow-popover` | `0 1px 2px 0 rgba(60,64,67,.3), 0 2px 6px 2px rgba(60,64,67,.15)` | `0 1px 2px 0 rgba(0,0,0,.6), 0 2px 6px 2px rgba(0,0,0,.3)` | 弹出菜单/调色板阴影 |
 | `--cn-shadow-modal` | `0 1px 3px 0 rgba(60,64,67,.3), 0 4px 8px 3px rgba(60,64,67,.15)` | `0 4px 16px rgba(0,0,0,.55)` | 弹窗对话框阴影 |
+| `--cn-code-bg` | `var(--cn-search-bg)` | `var(--cn-surface)` | 编辑器代码块与行号底色 |
+| `--cn-text-selection` | 链接色 22% | 链接色 32% | 文字选区 |
 
-> Milkdown Crepe 编辑器同步维护了 `--crepe-color-*` 与 `--crepe-font-*` 覆盖 Token。`--crepe-color-secondary` 和 `--crepe-color-on-secondary` 直接引用导航选中态的背景与文字 Token。
+> Milkdown Crepe 编辑器在 `.cn-milkdown-host .milkdown` 内同步维护了 `--crepe-color-*` 与 `--crepe-font-*` 覆盖 Token。`--crepe-color-secondary` 和 `--crepe-color-on-secondary` 直接引用导航选中态的背景与文字 Token。
 
 ### 2.2 12 色记事表面调色板（`NOTE_COLORS` in `src/lib/notes.ts`）
 | ID | 中文名 | 浅色背景 / 边框 | 深色背景 / 边框 |
