@@ -1428,16 +1428,23 @@ body,
   gap: 16px;
 }
 
-.cn-section {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
+.cn-section,
+.cn-masonry {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, min(240px, 100%));
+  column-gap: 16px;
+  justify-content: center;
+  align-items: start;
+}
+
+.cn-section-heading,
+.cn-masonry {
+  grid-column: 1 / -1;
+  min-width: 0;
 }
 
 .cn-section-heading {
-  width: 100%;
-  max-width: 1264px;
-  padding: 0 0 10px 2px;
+  padding-bottom: 8px;
   font-size: 14px;
   font-weight: 600;
   letter-spacing: 0.02em;
@@ -1446,13 +1453,7 @@ body,
 
 .cn-masonry {
   container-type: inline-size;
-  display: grid;
-  width: 100%;
-  grid-template-columns: repeat(auto-fill, min(240px, 100%));
   grid-auto-rows: 4px;
-  column-gap: 16px;
-  justify-content: center;
-  align-items: start;
 }
 
 .cn-masonry-cell {
