@@ -45,8 +45,8 @@ interface NoteCardProps {
   onNavigateLabel: (label: string) => void
   onPatch: (note: Note, patch: Partial<SaveNotePayload>) => Promise<unknown>
   onToggleTask: (note: Note, index: number) => Promise<void>
-  onToggleArchive: (note: Note) => Promise<void>
-  onMoveToTrash: (note: Note) => Promise<void>
+  onToggleArchive: (note: Note) => Promise<Note | null>
+  onMoveToTrash: (note: Note) => Promise<Note | null>
   onRestore: (note: Note) => Promise<void>
   onRequestDeleteForever: (note: Note) => void
   onDuplicate: (note: Note) => Promise<void>

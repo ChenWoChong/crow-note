@@ -451,11 +451,12 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
         pinned: nextArchived ? false : note.pinned,
         trashed: false,
       })
-      if (!saved) return
+      if (!saved) return null
       showToast(nextArchived ? '记事已归档' : '已取消归档记事', () => {
         const latest = notesRef.current.find((item) => item.id === note.id) ?? note
         void patchNote(latest, prevState)
       })
+      return saved
     },
     [patchNote, showToast],
   )
@@ -464,11 +465,12 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
     async (note: Note) => {
       const prevPinned = note.pinned
       const saved = await patchNote(note, { trashed: true, pinned: false })
-      if (!saved) return
+      if (!saved) return null
       showToast('记事已移至回收站', () => {
         const latest = notesRef.current.find((item) => item.id === note.id) ?? note
         void patchNote(latest, { trashed: false, pinned: prevPinned })
       })
+      return saved
     },
     [patchNote, showToast],
   )

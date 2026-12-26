@@ -52,8 +52,8 @@ interface NoteModalProps {
   onCreate?: (payload: SaveNotePayload) => Promise<Note | null>
   onCreated?: (saved: Note) => void
   onPatch: (note: Note, patch: Partial<SaveNotePayload>) => Promise<unknown>
-  onToggleArchive: (note: Note) => Promise<void>
-  onMoveToTrash: (note: Note) => Promise<void>
+  onToggleArchive: (note: Note) => Promise<Note | null>
+  onMoveToTrash: (note: Note) => Promise<Note | null>
   onRestore: (note: Note) => Promise<void>
   onRequestDeleteForever: (note: Note) => void
   onDuplicate: (note: Note) => Promise<void>
@@ -85,6 +85,7 @@ export function NoteModal({
   const note = source.path ? source : pendingNote
   const creating = useRef(false)
   const [expanded, setExpanded] = useState(false)
+  const [moving, setMoving] = useState(false)
   const [title, setTitle] = useState(note.title)
   const [content, setContent] = useState(note.content)
   const draft = { ...note, title, content }
@@ -111,14 +112,6 @@ export function NoteModal({
     lastSavedTitleRef.current = source.title
     lastSavedContentRef.current = source.content
   }, [source])
-
-  useEffect(() => {
-    latestTitleRef.current = title
-  }, [title])
-
-  useEffect(() => {
-    latestContentRef.current = content
-  }, [content])
 
   const onPatch = async (target: Note, patch: Partial<SaveNotePayload>) => {
     if (target.path) return patchNote(target, patch)
@@ -181,12 +174,24 @@ export function NoteModal({
 
   // These actions already write the current text. A second write on unmount
   // would restore the old archive/trash flags.
-  const moveDocument = (move: (current: Note) => Promise<void>) => {
+  const moveDocument = async (move: (current: Note) => Promise<Note | null>) => {
+    if (moving) return
+    setMoving(true)
+    await Promise.resolve()
     clearScheduledSave()
-    lastSavedTitleRef.current = title
-    lastSavedContentRef.current = content
-    void move(draft)
-    onClose()
+    const current = { ...latestNoteRef.current, title: latestTitleRef.current, content: latestContentRef.current }
+    lastSavedTitleRef.current = current.title
+    lastSavedContentRef.current = current.content
+    const saved = await move(current)
+    setMoving(false)
+    if (saved) {
+      if (modalRef.current) onClose()
+      return
+    }
+    // A failed move must leave edits dirty, even if the user already switched documents.
+    lastSavedTitleRef.current = latestNoteRef.current.title
+    lastSavedContentRef.current = latestNoteRef.current.content
+    if (!modalRef.current) await flushDraft()
   }
 
   const scheduleDraftSave = () => {
@@ -263,6 +268,7 @@ export function NoteModal({
     const nextContent = note.isChecklist
       ? checklistToMarkdown(content)
       : markdownToChecklist(content)
+    latestContentRef.current = nextContent
     setContent(nextContent)
     setFocusEditor(true)
     void onPatch(draft, {
@@ -472,7 +478,7 @@ export function NoteModal({
           <DocumentToolbar editor={editorRef} format={format} checklist={note.isChecklist}
             onChecklist={toggleChecklistMode} onImage={() => fileInputRef.current?.click()} />
         )}
-        <div className="cn-document">
+        <div className="cn-document" inert={moving}>
           {!note.isChecklist && <DocumentRail scroll={scroll} />}
           <div ref={scroll} className="cn-modal-scroll">
             <DocumentTitle title={title} readOnly={note.trashed}
@@ -481,6 +487,7 @@ export function NoteModal({
                 else editorRef.current?.focus()
               }}
               onChange={next => {
+                latestTitleRef.current = next
                 setTitle(next)
                 scheduleDraftSave()
               }} />
@@ -562,6 +569,7 @@ export function NoteModal({
                   readOnly={note.trashed}
                   autoFocusNew={focusEditor}
                   onChange={(next) => {
+                    latestContentRef.current = next
                     setContent(next)
                     scheduleDraftSave()
                   }}
@@ -575,6 +583,7 @@ export function NoteModal({
                   autoFocus={(!embedded || focusEditor) && !note.trashed}
                   readOnly={note.trashed}
                   onChange={(next) => {
+                    latestContentRef.current = next
                     setContent(next)
                     scheduleDraftSave()
                   }}
