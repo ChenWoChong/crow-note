@@ -147,7 +147,7 @@ export function LabelPickerPopover({
         {filtered.map((label) => {
           const checked = selectedLabels.includes(label)
           return (
-            <label key={label} className="cn-label-option">
+            <label key={label} className="cn-label-option" title={label}>
               <Checkbox
                 aria-label={label}
                 checked={checked}
@@ -164,6 +164,7 @@ export function LabelPickerPopover({
         <button
           type="button"
           className="cn-label-create-btn"
+          title={`创建“${trimmed}”`}
           onClick={chooseLabel}
           disabled={creating}
         >

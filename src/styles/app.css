@@ -1521,11 +1521,6 @@ body,
   overscroll-behavior: contain;
 }
 
-.cn-card .cn-label-popover {
-  display: flex;
-  flex-direction: column;
-}
-
 .cn-card .cn-chip {
   position: relative;
 }
@@ -2014,7 +2009,9 @@ body,
 }
 
 .cn-label-popover {
-  min-width: 225px;
+  display: flex;
+  flex-direction: column;
+  width: 225px;
   padding: 8px 0 6px;
 }
 
@@ -2042,9 +2039,15 @@ body,
   color: var(--cn-text-secondary);
 }
 
+.cn-label-popover > :not(.cn-label-options) {
+  flex-shrink: 0;
+}
+
 .cn-label-options {
+  min-height: 0;
   max-height: 200px;
   overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .cn-label-option {
@@ -2055,6 +2058,21 @@ body,
   padding: 6px 14px;
   font-size: 13px;
   cursor: pointer;
+}
+
+.cn-label-option > span:last-child {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  line-height: 1.4;
+}
+
+.cn-label-create-btn span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .cn-label-option:hover {
