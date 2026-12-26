@@ -30,6 +30,67 @@ final class CrowNoteUITests: XCTestCase {
         return keyboard
     }
 
+    @discardableResult
+    func tap(_ label: String, file: StaticString = #filePath, line: UInt = #line) -> XCUIElement {
+        let control = app.descendants(matching: .any).matching(
+            NSPredicate(format: "label == %@ AND (elementType == %d OR elementType == %d)",
+                        label, XCUIElement.ElementType.button.rawValue, XCUIElement.ElementType.switch.rawValue)
+        ).firstMatch
+        XCTAssertTrue(control.waitForExistence(timeout: 5), "找不到控件 \(label)", file: file, line: line)
+        control.tap()
+        return control
+    }
+
+    func settings() {
+        tap("打开导航")
+        tap("设置")
+        XCTAssertTrue(app.buttons["管理标签"].waitForExistence(timeout: 5))
+    }
+
+    func testNewDraftAndSave() {
+        let text = "River" + String(Int.random(in: 10000...99999))
+        tap("新建记事")
+        XCTAssertTrue(app.buttons["返回列表"].waitForExistence(timeout: 5))
+        capture("New")
+        _ = keyboard()
+        app.typeText(text)
+        tap("返回列表")
+        XCTAssertTrue(app.buttons["继续草稿"].waitForExistence(timeout: 5))
+        app.terminate()
+        app.launch()
+        tap("继续草稿")
+        XCTAssertTrue(app.buttons["保存"].waitForExistence(timeout: 5))
+        XCTAssertTrue((app.textViews.element(boundBy: 1).value as? String)?.contains(text) == true)
+        tap("保存")
+        XCTAssertTrue(app.buttons["打开导航"].waitForExistence(timeout: 5))
+        capture("NewSaved")
+        XCTAssertFalse(app.buttons["继续草稿"].exists)
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(app.buttons[text].waitForExistence(timeout: 15))
+    }
+
+    func testPreferencesAndLibrary() {
+        settings()
+        capture("Settings")
+        tap("深色")
+        capture("DarkSettings")
+        tap("本机库")
+        XCTAssertTrue(app.staticTexts["记下第一个想法"].waitForExistence(timeout: 5))
+        capture("EmptyLibrary")
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(app.staticTexts["记下第一个想法"].waitForExistence(timeout: 15))
+        settings()
+        capture("ReopenedSettings")
+        tap("演示库")
+        XCTAssertTrue(app.buttons["新建记事"].waitForExistence(timeout: 5))
+        capture("DarkHome")
+        settings()
+        tap("跟随系统")
+        tap("返回首页")
+    }
+
     func testEditorKeyboard() throws {
         capture("Home")
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.43, dy: 0.24)).tap()

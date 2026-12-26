@@ -31,11 +31,12 @@ export function Row({ icon: Icon, children, trailing, danger, ...props }: Button
   )
 }
 
-export function Sheet({ title, close, children, brand = false }: {
+export function Sheet({ title, close, children, brand = false, action }: {
   title: string
   close: () => void
   children: ReactNode
   brand?: boolean
+  action?: ReactNode
 }) {
   const ref = useModalFocus(close)
   const startY = useRef<number | null>(null)
@@ -63,6 +64,7 @@ export function Sheet({ title, close, children, brand = false }: {
           }}
         >
           <h2>{brand && <span className="cn-logo-mark" />}{title}</h2>
+          {action}
           <IconButton label="关闭" icon={X} onClick={close} />
         </div>
         <div className="cn-ios-sheet-body">{children}</div>
@@ -79,7 +81,7 @@ export function Notice({ vault }: { vault: Vault }) {
       {error && <AlertCircle size={20} />}
       <span>{error || toast?.message}</span>
       {!error && toast?.undo && (
-        <button onClick={() => { dismissToast(); feedback('tap'); toast.undo?.() }}>撤销</button>
+        <button onClick={() => { dismissToast(); feedback('tap'); toast.undo?.() }}>{vault.toastAction}</button>
       )}
       <IconButton label="关闭提示" icon={X} onClick={error ? clearError : dismissToast} />
     </div>

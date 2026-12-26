@@ -128,7 +128,7 @@ export function NoteRow({ vault, note, revealed, reveal, more, confirmDelete }: 
   }
 
   return (
-    <article className="cn-ios-swipe" data-revealed={revealed} aria-label={note.title || '记事'}>
+    <article className="cn-ios-swipe" id={'ios-note-' + note.id} data-revealed={revealed} aria-label={note.title || '记事'}>
       <div className="cn-ios-swipe-options" inert={!revealed} aria-hidden={!revealed}>
         <button disabled={busy} onClick={() => void perform(() => note.trashed
           ? vault.restoreFromTrash(note) : vault.toggleArchive(note))}>
@@ -144,7 +144,7 @@ export function NoteRow({ vault, note, revealed, reveal, more, confirmDelete }: 
       <div className="cn-ios-card" {...swipe} style={{ backgroundColor: surface, ...swipe.style }}>
         <div className="cn-ios-card-meta">
           {note.pinned && <Pin size={15} fill="currentColor" aria-label="已置顶" />}
-          <time dateTime={new Date(note.createdAt).toISOString()}>{noteTime(note.createdAt)}</time>
+          <time>{Number.isFinite(new Date(note.createdAt).getTime()) ? noteTime(note.createdAt) : '时间未知'}</time>
           {note.archived && !note.trashed && <span>已归档</span>}
           <IconButton label="更多操作" icon={Ellipsis} onClick={more} />
         </div>

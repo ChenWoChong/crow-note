@@ -36,6 +36,8 @@ fn atomic_write(path: &Path, bytes: &[u8]) -> io::Result<()> {
 
 #[cfg(any(test, all(target_os = "ios", target_abi = "sim")))]
 pub(crate) mod ios_demo;
+#[cfg(any(test, target_os = "ios"))]
+mod ios_assets;
 
 const META_DIR: &str = ".crow-note";
 const LABELS_FILE: &str = "labels.json";
@@ -284,7 +286,11 @@ fn parse_frontmatter_lines(frontmatter: &str, note: &mut Note) {
                 let r = yaml_unescape(val);
                 note.reminder = if r.is_empty() { None } else { Some(r) };
             }
-            "images" => note.images = parse_inline_list(val),
+            "images" => {
+                note.images = parse_inline_list(val);
+                #[cfg(target_os = "ios")]
+                ios_assets::resolve(Path::new(&note.path), &mut note.images);
+            }
             "order" => {
                 if let Ok(ord) = val.parse::<i64>() {
                     note.order = Some(ord);

@@ -8,15 +8,35 @@ import type { Vault } from './device'
 export type Draft = Omit<SaveNotePayload, 'id' | 'path' | 'revision' | 'order' | 'createdAt'>
 type SaveState = 'clean' | 'pending' | 'saving' | 'failed'
 
+// Keep the original file identity separate. A recovery copy must never overwrite it.
+function editable({ title, content, color, pinned, archived, isChecklist, labels, reminder, images }: Draft): Draft {
+  return { title, content, color, pinned, archived, trashed: false, isChecklist, labels, reminder, images }
+}
+
+function localImages(draft: Draft, root: string, saving: boolean) {
+  const folder = '.crow-note/assets/'
+  return {
+    ...draft,
+    images: draft.images.map(src => {
+      if (saving && src.startsWith(root + '/' + folder)) return src.slice(root.length + 1)
+      if (!saving && src.startsWith(folder) && !src.slice(folder.length).includes('/')) return root + '/' + src
+      return src
+    }),
+  }
+}
+
 export function useDraft(vault: Vault, initial: Draft, note?: Note) {
-  const [draft, setDraft] = useState(initial)
+  const root = vault.vaultPath ?? ''
+  const [draft, setDraft] = useState(() => localImages(editable(initial), root, false))
   const [status, setStatus] = useState<SaveState>('clean')
   const editor = useRef<NoteEditorHandle>(null)
-  const latest = useRef(initial)
-  const persisted = useRef({ value: initial, note })
+  const latest = useRef(draft)
+  const persisted = useRef({ value: draft, note })
+  const backup = useRef<ReturnType<Vault['drafts']['recover']>>(null)
   const timer = useRef<number | undefined>(undefined)
   const writing = useRef<Promise<boolean> | null>(null)
-  const upsert = vault.upsertNote
+  const { upsertNote: upsert, drafts } = vault
+  const creating = !note
   const readOnly = Boolean(note?.trashed)
 
   // NoteMilkdown publishes each document change synchronously, including quick exits.
@@ -28,7 +48,7 @@ export function useDraft(vault: Vault, initial: Draft, note?: Note) {
     const snapshot = latest.current
     const write = async () => {
       const { value, note: previous } = persisted.current
-      if (value === snapshot) return true
+      if (previous && value === snapshot) return true
       if (!previous && !hasCardContent(snapshot)) {
         setStatus('clean')
         return true
@@ -44,9 +64,12 @@ export function useDraft(vault: Vault, initial: Draft, note?: Note) {
         createdAt: previous?.createdAt,
       })
       if (!saved) {
+        if (!creating) backup.current = drafts.recover(localImages(snapshot, root, true), backup.current)
         setStatus('failed')
         return false
       }
+      if (backup.current) backup.current = drafts.recover(null, backup.current)
+      if (creating) drafts.finish(0)
       persisted.current = { note: saved, value: snapshot }
       setStatus(latest.current === snapshot ? 'clean' : 'pending')
       return true
@@ -55,23 +78,29 @@ export function useDraft(vault: Vault, initial: Draft, note?: Note) {
     writing.current = task
     void task.finally(() => { if (writing.current === task) writing.current = null })
     return task
-  }, [readOnly, upsert])
+  }, [creating, drafts, root, readOnly, upsert])
 
   const change = useCallback((patch: Partial<Draft>) => {
     if (readOnly) return
     latest.current = { ...latest.current, ...patch }
     setDraft(latest.current)
+    if (creating) {
+      drafts.patch(0, localImages(latest.current, root, true))
+      setStatus('clean')
+      return
+    }
     setStatus('pending')
     window.clearTimeout(timer.current)
     timer.current = window.setTimeout(() => void flush(), 450)
-  }, [flush, readOnly])
+  }, [creating, drafts, root, flush, readOnly])
 
   const images = useImageUpload(vault.attachImageFromFile, (paths) => {
     change({ images: [...latest.current.images, ...paths] })
-    return flush()
+    return creating || flush()
   })
 
   useEffect(() => {
+    if (creating || readOnly) return
     const onVisibility = () => { if (document.hidden) void flush() }
     const onHide = () => void flush()
     document.addEventListener('visibilitychange', onVisibility)
@@ -80,14 +109,14 @@ export function useDraft(vault: Vault, initial: Draft, note?: Note) {
       document.removeEventListener('visibilitychange', onVisibility)
       window.removeEventListener('pagehide', onHide)
     }
-  }, [flush])
+  }, [creating, flush, readOnly])
 
   useLayoutEffect(() => () => {
     if (timer.current !== undefined) window.clearTimeout(timer.current)
   }, [])
 
   return {
-    draft, change, read, editor, status, images, readOnly,
+    draft, change, read, editor, status, images, readOnly, hasContent: hasCardContent(draft),
     save: async () => await images.waitForImages() && await flush(),
     savedNote: () => persisted.current.note,
   }

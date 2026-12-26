@@ -2,8 +2,9 @@ import {
   Bell, ChevronLeft, Ellipsis, Hash, ImagePlus, KeyboardOff, ListChecks, Palette,
   Pin, Redo2, RotateCcw, Trash2, Type, Undo2, X,
 } from 'lucide-react'
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ChecklistEditor } from '../components/ChecklistEditor'
+import { ConfirmDialog } from '../components/ConfirmDialog'
 import { FormatBar } from '../components/FormatBar'
 import { NoteMilkdown, type EditorFormat } from '../components/NoteMilkdown'
 import { Button } from '../components/ui/button'
@@ -22,17 +23,18 @@ import { slideOut, useBackSwipe } from './useBackSwipe'
 import { useDraft, type Draft } from './useDraft'
 import { useCaretScroll } from './useViewport'
 
-type Panel = 'color' | 'labels' | 'reminder' | 'more' | 'delete' | null
+type Panel = 'color' | 'labels' | 'reminder' | 'more' | 'delete' | 'discard' | null
 
 interface EditorProps {
   vault: Vault
   note?: Note
   initial: Draft
-  close: () => void
+  files?: File[]
+  close: (savedId?: string) => void
 }
 
-export function Editor({ vault, note, initial, close }: EditorProps) {
-  const { draft, editor, read, readOnly, change, status, save, savedNote, images } = useDraft(vault, initial, note)
+export function Editor({ vault, note, initial, files, close }: EditorProps) {
+  const { draft, editor, read, readOnly, change, status, save, savedNote, images, hasContent } = useDraft(vault, initial, note)
   const [format, setFormat] = useState(false)
   const [selection, setSelection] = useState<EditorFormat>()
   const [panel, setPanel] = useState<Panel>(null)
@@ -41,21 +43,34 @@ export function Editor({ vault, note, initial, close }: EditorProps) {
   const locking = useRef(false)
   const title = useRef<HTMLTextAreaElement>(null)
   const file = useRef<HTMLInputElement>(null)
+  const picked = useRef(false)
   const scroll = useCaretScroll()
   const submitting = busy || images.uploading
 
-  const finish = async (showActions = false) => {
-    if (locking.current) return
+  useEffect(() => {
+    if (!files?.length || picked.current || readOnly) return
+    picked.current = true
+    images.upload(files)
+  }, [files, images, readOnly])
+
+  const finish = async (action: 'back' | 'save' | 'more' | 'discard' | 'recover' = 'back') => {
+    if (locking.current || images.uploading) return
     locking.current = true
     setBusy(true)
-    const ok = await save()
-    if (ok && !showActions) {
-      if (!readOnly && !note && savedNote()) feedback('success')
+    const keepDraft = !note && action === 'back' && hasContent
+    const commit = action !== 'recover' && (Boolean(note) || action === 'save')
+    const ok = commit ? await save() : await images.waitForImages()
+    if (ok && action !== 'more' && !(keepDraft && vault.drafts.warning)) {
+      if (!note && !commit && !keepDraft) vault.drafts.finish(0)
+      if (action === 'discard') setPanel(null)
+      if (action === 'recover') vault.clearError()
+      if (keepDraft || action === 'recover') vault.showToast('已保留草稿')
+      if (!note && commit && savedNote()) feedback('success')
       await slideOut(root.current)
-      close()
+      close(!note && commit ? savedNote()?.id : undefined)
       return
     }
-    if (ok && showActions && savedNote()) setPanel('more')
+    if (ok && action === 'more' && savedNote()) setPanel('more')
     locking.current = false
     setBusy(false)
   }
@@ -90,7 +105,7 @@ export function Editor({ vault, note, initial, close }: EditorProps) {
 
   const summary = readOnly ? '回收站 · 只读' : images.uploading ? '正在添加图片…'
     : status === 'failed' ? '未保存' : status === 'pending' || status === 'saving' ? '正在保存…'
-    : !note && !savedNote() ? '新建记事' : '已保存'
+    : !note && !savedNote() ? (vault.drafts.warning ? '未暂存' : hasContent ? '已暂存' : '新建记事') : '已保存'
   const hasMetadata = draft.labels.length > 0 || draft.reminder
 
   return (
@@ -100,14 +115,17 @@ export function Editor({ vault, note, initial, close }: EditorProps) {
         onPasteCapture={readOnly ? undefined : images.onPaste} {...swipe}
         onKeyDown={(event) => {
           if (isComposing(event.nativeEvent) || !hasPrimaryModifier(event.nativeEvent)) return
-          if (event.key === 'Enter' || event.code === 'KeyS') { event.preventDefault(); void finish() }
+          if (event.key === 'Enter' || event.code === 'KeyS') {
+            event.preventDefault()
+            if (note || hasContent) void finish('save')
+          }
           if (!readOnly && event.shiftKey && ['Digit8', 'Digit9'].includes(event.code)) {
             event.preventDefault()
             convert()
           }
         }}>
         <header className="cn-ios-header">
-          <IconButton label="返回列表" icon={ChevronLeft} onClick={() => void finish()} disabled={busy} />
+          <IconButton label="返回列表" icon={ChevronLeft} onClick={() => void finish()} disabled={submitting} />
           <span className="cn-ios-save-state" role="status">
             {draft.color !== 'default' && <i style={{ backgroundColor: getNoteSurface(draft.color) }} />}
             {summary}
@@ -115,14 +133,22 @@ export function Editor({ vault, note, initial, close }: EditorProps) {
           {!readOnly && <>
             <IconButton label={draft.pinned ? '取消置顶' : '置顶'} icon={Pin} aria-pressed={draft.pinned}
               onClick={() => change({ pinned: !draft.pinned, archived: false })} />
-            {note && <IconButton label="记事操作" icon={Ellipsis} disabled={submitting}
-              onClick={() => void finish(true)} />}
-            <Button variant="ghost" size="sm" className="cn-ios-done" disabled={submitting} onClick={() => void finish()}>完成</Button>
+            {note ? <IconButton label="记事操作" icon={Ellipsis} disabled={submitting}
+              onClick={() => void finish('more')} /> : hasContent &&
+              <IconButton label="放弃草稿" icon={Trash2} disabled={submitting} onClick={() => setPanel('discard')} />}
+            <Button variant="ghost" size="sm" className="cn-ios-done"
+              disabled={submitting || (!note && !hasContent)} onClick={() => void finish('save')}>
+              {note ? '完成' : '保存'}
+            </Button>
           </>}
         </header>
         {status === 'failed' && (
-          <button className="cn-ios-retry" onClick={() => void save()}>保存失败，点此重试</button>
+          <div className="cn-ios-retry">
+            <button onClick={() => void finish('save')}>保存失败，点此重试</button>
+            {note && !vault.drafts.warning && <button onClick={() => void finish('recover')}>保留副本并返回</button>}
+          </div>
         )}
+        {vault.drafts.warning && <div role="alert" className="cn-ios-retry">{vault.drafts.warning}</div>}
         <div ref={scroll} className="cn-ios-writing" inert={busy}>
           <div className="cn-ios-paper">
             {readOnly
@@ -139,7 +165,7 @@ export function Editor({ vault, note, initial, close }: EditorProps) {
               <ChecklistEditor value={draft.content} autoFocusNew={!note} readOnly={readOnly}
                 onChange={(content) => change({ content })} />
             ) : (
-              <NoteMilkdown ref={editor} notePath={note?.path} initialValue={draft.content} autoFocus={!note} readOnly={readOnly}
+              <NoteMilkdown ref={editor} notePath={note?.path} initialValue={draft.content} autoFocus={!note && !files} readOnly={readOnly}
                 onFormatChange={setSelection}
                 placeholder={readOnly ? '' : '写下此刻的想法…'} onChange={(content) => change({ content })} />
             )}
@@ -206,7 +232,10 @@ export function Editor({ vault, note, initial, close }: EditorProps) {
       </div>
       {panel === 'delete' && note && <TrashConfirmation vault={vault} note={note} close={() => setPanel(null)} />}
       {panel === 'more' && note && <NoteActions vault={vault} note={savedNote() ?? note} detail close={() => setPanel(null)} />}
-      {panel && panel !== 'more' && panel !== 'delete' && (
+      {panel === 'discard' && <ConfirmDialog destructive title="放弃这份草稿？"
+        message="草稿中的内容将被移除，已保存的记事不会改变。" confirmLabel="放弃草稿"
+        onConfirm={() => void finish('discard')} onCancel={() => setPanel(null)} />}
+      {(panel === 'labels' || panel === 'reminder' || panel === 'color') && (
         <Metadata vault={vault} draft={draft} panel={panel} change={change} close={() => setPanel(null)} />
       )}
       {photo !== null && (

@@ -64,7 +64,7 @@ function ReminderPicker({ draft, change, close }: Props) {
   return (
     <Sheet title="提醒时间" close={close}>
       {getReminderPresets().map(({ label, time, value }) => (
-        <Row key={value} icon={Clock} trailing={time} onClick={() => apply(value)}>{label}</Row>
+        <Row key={value} icon={Clock} aria-label={`${label} ${time}`} trailing={time} onClick={() => apply(value)}>{label}</Row>
       ))}
       <div className="cn-ios-date">
         <input type="datetime-local" aria-label="自定义时间" value={custom} onChange={(event) => setCustom(event.target.value)} />

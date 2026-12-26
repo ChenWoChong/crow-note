@@ -1,4 +1,5 @@
-import { useEffect } from 'react'
+import { useLayoutEffect } from 'react'
+import type { Appearance } from '../hooks/usePhonePreferences'
 import type { useNoteVault } from '../hooks/useNoteVault'
 import type { ThemeMode } from '../types/note'
 
@@ -15,11 +16,19 @@ export function feedback(command: Feedback) {
   phone.webkit?.messageHandlers?.crowUI?.postMessage(command)
 }
 
-export function usePhoneAppearance(theme: ThemeMode | 'system') {
-  useEffect(() => {
-    const update = () => feedback(theme)
+export function usePhoneAppearance(appearance: Appearance, setTheme: (theme: ThemeMode) => void) {
+  useLayoutEffect(() => {
+    const system = window.matchMedia('(prefers-color-scheme: dark)')
+    const update = () => {
+      feedback(appearance)
+      setTheme(appearance === 'system' ? (system.matches ? 'dark' : 'light') : appearance)
+    }
     update()
     window.addEventListener('crow-ui-ready', update)
-    return () => window.removeEventListener('crow-ui-ready', update)
-  }, [theme])
+    system.addEventListener('change', update)
+    return () => {
+      window.removeEventListener('crow-ui-ready', update)
+      system.removeEventListener('change', update)
+    }
+  }, [appearance, setTheme])
 }

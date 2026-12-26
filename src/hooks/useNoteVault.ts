@@ -94,7 +94,8 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
     route.kind === 'search' ? { kind: 'home' } : route,
   )
 
-  const drafts = useCardDrafts(vaultPath, route)
+  // iOS may allocate a new absolute container path after an update.
+  const drafts = useCardDrafts(phoneLibrary && vaultPath ? `ios-${phoneLibrary}` : vaultPath, route)
   const [sort, setSort] = useState<'default' | 'updated' | 'created' | 'title'>('default')
   const [theme, setTheme] = useState<ThemeMode>(loadInitialTheme)
   const [viewMode, setViewMode] = useState<WorkspaceView>(loadInitialView)

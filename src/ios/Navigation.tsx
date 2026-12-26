@@ -1,11 +1,17 @@
-import { Archive, Bell, Hash, Moon, NotebookText, Sun, Trash2, type LucideIcon } from 'lucide-react'
+import { Archive, Bell, Hash, Moon, NotebookText, Settings, Sun, Trash2, type LucideIcon } from 'lucide-react'
+import type { PhonePreferences } from '../hooks/usePhonePreferences'
 import { APP_NAME } from '../lib/brand'
 import { routeTitle, toHashRoute } from '../lib/notes'
 import type { AppRoute } from '../types/note'
-import { BottomBar, Row, Sheet } from './Controls'
+import { BottomBar, IconButton, Row, Sheet } from './Controls'
 import type { Vault } from './device'
 
-export function Navigation({ vault, close }: { vault: Vault; close: () => void }) {
+export function Navigation({ vault, preferences, settings, close }: {
+  vault: Vault
+  preferences: PhonePreferences
+  settings: () => void
+  close: () => void
+}) {
   const current = toHashRoute(vault.route)
   const active = vault.notes.filter((note) => !note.trashed)
   const destinations: [AppRoute, LucideIcon, number][] = [
@@ -19,7 +25,7 @@ export function Navigation({ vault, close }: { vault: Vault; close: () => void }
     for (const label of note.labels) labels.set(label, (labels.get(label) ?? 0) + 1)
   }
   const destination = ([route, icon, count]: [AppRoute, LucideIcon, number]) => (
-    <Row key={toHashRoute(route)} icon={icon} trailing={count}
+    <Row key={toHashRoute(route)} icon={icon} trailing={count} aria-label={route.kind === 'home' ? '全部记事' : routeTitle(route)}
       aria-current={current === toHashRoute(route) ? 'page' : undefined}
       onClick={() => { vault.setRoute(route); close() }}>
       {route.kind === 'home' ? '全部记事' : routeTitle(route)}
@@ -27,7 +33,8 @@ export function Navigation({ vault, close }: { vault: Vault; close: () => void }
   )
 
   return (
-    <Sheet title={APP_NAME} brand close={close}>
+    <Sheet title={APP_NAME} brand close={close}
+      action={<IconButton label="设置" icon={Settings} onClick={settings} />}>
       {destinations.map(destination)}
       {vault.labels.length > 0 && (
         <>
@@ -37,7 +44,7 @@ export function Navigation({ vault, close }: { vault: Vault; close: () => void }
       )}
       <BottomBar label="外观">
         <Row icon={vault.theme === 'dark' ? Sun : Moon}
-          onClick={() => vault.setTheme(vault.theme === 'dark' ? 'light' : 'dark')}>
+          onClick={() => preferences.chooseAppearance(vault.theme === 'dark' ? 'light' : 'dark')}>
           {vault.theme === 'dark' ? '使用浅色外观' : '使用深色外观'}
         </Row>
       </BottomBar>
