@@ -180,7 +180,7 @@ export function App() {
       }
 
       if (shortcutsOpen) return
-      if (activeNote) return
+      if (activeNote || composerRef.current?.isExpanded()) return
 
       // ⌘ + g: toggle Grid <-> List view
       if (hasPrimaryModifier(event) && !event.altKey && !event.shiftKey && event.code === 'KeyG') {
@@ -551,17 +551,17 @@ export function App() {
                 </button>
               ) : null}
             </div>
-          ) : route.kind !== 'archive' && route.kind !== 'search' ? (
-            <NoteComposer
-              ref={composerRef}
-              route={route}
-              theme={theme}
-              allLabels={labels}
-              onSaveNewNote={upsertNote}
-              onCreateLabel={addLabel}
-              onAttachImage={attachImageFromFile}
-            />
           ) : null}
+
+          <NoteComposer
+            ref={composerRef}
+            route={route}
+            theme={theme}
+            allLabels={labels}
+            onSaveNewNote={upsertNote}
+            onCreateLabel={addLabel}
+            onAttachImage={attachImageFromFile}
+          />
 
           {loading ? (
             <div className="cn-empty-state">

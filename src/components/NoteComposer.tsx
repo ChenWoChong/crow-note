@@ -31,6 +31,7 @@ import {
   isReminderOverdue,
   markdownToChecklist,
   resolveImageSrc,
+  toHashRoute,
 } from '../lib/notes'
 import { focusToolbarFirstButton, hasPrimaryModifier } from '../lib/shortcuts'
 import type { AppRoute, SaveNotePayload, ThemeMode } from '../types/note'
@@ -84,6 +85,11 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
     const [images, setImages] = useState<string[]>([])
     const [openPopover, setOpenPopover] = useState<'color' | 'reminder' | 'more' | 'labels' | null>(null)
 
+    const draftRouteRef = useRef(route)
+    const savingRef = useRef(false)
+    const routeKey = toHashRoute(route)
+    const canCreate = route.kind === 'home' || route.kind === 'reminders' || route.kind === 'label'
+
     const containerRef = useRef<HTMLDivElement>(null)
     const fileInputRef = useRef<HTMLInputElement>(null)
     const editorRef = useRef<NoteEditorHandle>(null)
@@ -103,6 +109,8 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
     }
 
     const openComposer = (opts?: { checklist?: boolean; showFormat?: boolean }) => {
+      if (expanded || !canCreate) return
+      draftRouteRef.current = route
       const defaultLabels = route.kind === 'label' ? [route.label] : []
       setLabels(defaultLabels)
       setIsChecklist(Boolean(opts?.checklist))
@@ -125,6 +133,7 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
     }))
 
     const commitAndClose = async (forceArchived = false) => {
+      if (savingRef.current) return
       const body = editorRef.current?.readMarkdown() ?? content
       const hasContent =
         title.trim().length > 0 ||
@@ -132,6 +141,7 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
         images.length > 0
 
       if (hasContent) {
+        savingRef.current = true
         await onSaveNewNote({
           title: title.trim(),
           content: body,
@@ -145,6 +155,7 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
           images,
         })
       }
+      savingRef.current = false
       setExpanded(false)
       resetDraft()
     }
@@ -153,6 +164,13 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
     useEffect(() => {
       commitRef.current = commitAndClose
     })
+
+    // Keep the editor mounted through shortcut and hash navigation until its draft is committed.
+    useEffect(() => {
+      if (expanded && routeKey !== toHashRoute(draftRouteRef.current)) {
+        void commitRef.current()
+      }
+    }, [expanded, routeKey])
 
     useEffect(() => {
       if (!expanded) return
@@ -253,6 +271,7 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
       })()
     }
 
+    if (!canCreate && !expanded) return null
     const surface = getNoteSurface(color, theme)
 
     return (
