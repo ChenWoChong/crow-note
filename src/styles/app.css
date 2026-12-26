@@ -666,11 +666,27 @@ body,
 }
 
 .cn-composer-expanded {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100vh - 120px);
   border: 1px solid var(--cn-border);
   border-radius: 8px;
   box-shadow: var(--cn-shadow-composer);
   overflow: visible;
   transition: background-color 180ms ease;
+}
+
+.cn-composer-scroll {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scroll-padding-block: 12px;
+  overflow-wrap: anywhere;
+  border-radius: 7px 7px 0 0;
+}
+
+.cn-composer-expanded > :is(.cn-format-bar, .cn-note-toolbar) {
+  flex-shrink: 0;
 }
 
 .cn-composer-title-row,

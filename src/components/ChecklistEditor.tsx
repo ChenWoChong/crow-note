@@ -57,7 +57,8 @@ export function ChecklistEditor({
     const inputs = listRef.current?.querySelectorAll<HTMLInputElement>('.cn-checklist-input')
     const target = inputs?.[Math.min(idx, inputs.length - 1)]
     if (target) {
-      target.focus()
+      target.focus({ preventScroll: true })
+      target.scrollIntoView({ block: 'nearest' })
       const len = target.value.length
       target.setSelectionRange(len, len)
     }
@@ -175,6 +176,7 @@ export function ChecklistEditor({
       next.splice(insertAt + 1, 0, ...created)
       commitItems(next)
     } else {
+      pendingFocusIdxRef.current = uncheckedItems.length + created.length
       commitItems([...items, ...created])
       setNewDraft('')
     }

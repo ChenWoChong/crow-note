@@ -321,96 +321,98 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
             onKeyDownCapture={handleExpandedKeyDownCapture}
             onPasteCapture={onPaste}
           >
-            {images.length > 0 ? (
-              <div className="cn-note-images">
-                {images.map((src, idx) => (
-                  <div key={`${src}-${idx}`} className="cn-note-image-wrap">
-                    <img src={resolveImageSrc(src)} alt="" className="cn-note-image" />
-                    <button
-                      type="button"
-                      className="cn-image-remove"
-                      onClick={() => updateImages(images.filter((_, i) => i !== idx))}
-                      title="移除图片"
-                    >
-                      <X size={13} />
-                    </button>
-                  </div>
-                ))}
-              </div>
-            ) : null}
+            <div className="cn-composer-scroll">
+              {images.length > 0 ? (
+                <div className="cn-note-images">
+                  {images.map((src, idx) => (
+                    <div key={`${src}-${idx}`} className="cn-note-image-wrap">
+                      <img src={resolveImageSrc(src)} alt="" className="cn-note-image" />
+                      <button
+                        type="button"
+                        className="cn-image-remove"
+                        onClick={() => updateImages(images.filter((_, i) => i !== idx))}
+                        title="移除图片"
+                      >
+                        <X size={13} />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              ) : null}
 
-            <div className="cn-composer-title-row">
-              <input
-                type="text"
-                className="cn-note-title-input"
-                placeholder="标题"
-                value={title}
-                onChange={(event) => setTitle(event.target.value)}
-                onKeyDown={(event) => {
-                  if (isComposing(event.nativeEvent) || event.key !== 'Enter') return
-                  event.preventDefault()
-                  if (isChecklist) containerRef.current?.querySelector<HTMLInputElement>('.cn-checklist-input')?.focus()
-                  else editorRef.current?.focus()
-                }}
-              />
-              <button
-                type="button"
-                className={`cn-icon-btn ${pinned ? 'is-pinned' : ''}`}
-                onClick={() => setPinned((prev) => !prev)}
-                title={pinned ? '取消置顶' : '置顶记事'}
-              >
-                <Pin size={18} />
-              </button>
-            </div>
-
-            <div className="cn-composer-body">
-              {isChecklist ? (
-                <ChecklistEditor value={content} autoFocusNew onChange={setContent} />
-              ) : (
-                <NoteMilkdown
-                  ref={editorRef}
-                  key={`composer-${editorInstanceKey}`}
-                  initialValue={content}
-                  autoFocus
-                  onChange={setContent}
+              <div className="cn-composer-title-row">
+                <input
+                  type="text"
+                  className="cn-note-title-input"
+                  placeholder="标题"
+                  value={title}
+                  onChange={(event) => setTitle(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (isComposing(event.nativeEvent) || event.key !== 'Enter') return
+                    event.preventDefault()
+                    if (isChecklist) containerRef.current?.querySelector<HTMLInputElement>('.cn-checklist-input')?.focus()
+                    else editorRef.current?.focus()
+                  }}
                 />
-              )}
-            </div>
-
-            {labels.length > 0 || reminder ? (
-              <div className="cn-chip-row">
-                {reminder ? (
-                  <span
-                    className={`cn-chip cn-chip--reminder ${isReminderOverdue(reminder) ? 'cn-chip--overdue' : ''}`}
-                    title={reminder}
-                  >
-                    <Clock size={12} />
-                    <span>{formatReminderDisplay(reminder)}</span>
-                    <button
-                      type="button"
-                      className="cn-chip-remove"
-                      onClick={() => setReminder(null)}
-                      aria-label="移除提醒"
-                    >
-                      <X size={11} />
-                    </button>
-                  </span>
-                ) : null}
-                {labels.map((label) => (
-                  <span key={label} className="cn-chip">
-                    <span>{label}</span>
-                    <button
-                      type="button"
-                      className="cn-chip-remove"
-                      onClick={() => setLabels((prev) => prev.filter((l) => l !== label))}
-                      aria-label={`移除标签 ${label}`}
-                    >
-                      <X size={11} />
-                    </button>
-                  </span>
-                ))}
+                <button
+                  type="button"
+                  className={`cn-icon-btn ${pinned ? 'is-pinned' : ''}`}
+                  onClick={() => setPinned((prev) => !prev)}
+                  title={pinned ? '取消置顶' : '置顶记事'}
+                >
+                  <Pin size={18} />
+                </button>
               </div>
-            ) : null}
+
+              <div className="cn-composer-body">
+                {isChecklist ? (
+                  <ChecklistEditor value={content} autoFocusNew onChange={setContent} />
+                ) : (
+                  <NoteMilkdown
+                    ref={editorRef}
+                    key={`composer-${editorInstanceKey}`}
+                    initialValue={content}
+                    autoFocus
+                    onChange={setContent}
+                  />
+                )}
+              </div>
+
+              {labels.length > 0 || reminder ? (
+                <div className="cn-chip-row">
+                  {reminder ? (
+                    <span
+                      className={`cn-chip cn-chip--reminder ${isReminderOverdue(reminder) ? 'cn-chip--overdue' : ''}`}
+                      title={reminder}
+                    >
+                      <Clock size={12} />
+                      <span>{formatReminderDisplay(reminder)}</span>
+                      <button
+                        type="button"
+                        className="cn-chip-remove"
+                        onClick={() => setReminder(null)}
+                        aria-label="移除提醒"
+                      >
+                        <X size={11} />
+                      </button>
+                    </span>
+                  ) : null}
+                  {labels.map((label) => (
+                    <span key={label} className="cn-chip">
+                      <span>{label}</span>
+                      <button
+                        type="button"
+                        className="cn-chip-remove"
+                        onClick={() => setLabels((prev) => prev.filter((l) => l !== label))}
+                        aria-label={`移除标签 ${label}`}
+                      >
+                        <X size={11} />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              ) : null}
+            </div>
 
             {!isChecklist && formatBarOpen ? (
               <FormatBar onAction={(action) => editorRef.current?.exec(action)} />
