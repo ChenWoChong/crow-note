@@ -24,7 +24,7 @@ function PanelHeading({ title, onBack }: { title: string; onBack?: () => void })
 
 interface ColorPalettePopoverProps {
   onBack?: () => void
-  currentColor: string
+  currentColor: string | null
   onSelect: (colorId: string) => void
 }
 
@@ -43,7 +43,7 @@ export function ColorPalettePopover({
       {onBack && <PanelHeading title="背景选项" onBack={onBack} />}
       <div className="cn-color-grid">
         {NOTE_COLORS.map((swatch) => {
-          const active = (currentColor || 'default') === swatch.id
+          const active = currentColor === swatch.id
           return (
             <button
               key={swatch.id}
@@ -52,6 +52,7 @@ export function ColorPalettePopover({
               style={{ backgroundColor: getNoteSurface(swatch.id) }}
               title={swatch.label}
               aria-label={swatch.label}
+              aria-pressed={active}
               onClick={() => onSelect(swatch.id)}
             >
               {swatch.id === 'default' && !active ? (

@@ -180,6 +180,8 @@ export function App() {
   }, [notes, selectedIds])
   const allPinned = selection.every(note => note.pinned)
   const allArchived = selection.every(note => note.archived)
+  const commonColor = selection.length && selection.every(note => note.color === selection[0].color)
+    ? selection[0].color : null
   const commonLabels = selection[0]?.labels.filter(label => selection.every(note => note.labels.includes(label))) ?? []
   const bulkPin = () => void bulkUpdate(() => ({ pinned: !allPinned, archived: false }),
     allPinned ? '已取消置顶' : '已置顶选中记事', true)
@@ -705,6 +707,7 @@ export function App() {
         allPinned={allPinned}
         allArchived={allArchived}
         commonLabels={commonLabels}
+        commonColor={commonColor}
         onClearSelection={clearSelection}
         onBulkPin={bulkPin}
         onBulkColor={(color) => void bulkUpdate(() => ({ color }), '已更新背景颜色', true)}

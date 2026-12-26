@@ -80,6 +80,7 @@ interface AppHeaderProps {
   allPinned: boolean
   allArchived: boolean
   commonLabels: string[]
+  commonColor: string | null
   onClearSelection: () => void
   onBulkPin: () => void
   onBulkColor: (color: string) => void
@@ -121,6 +122,7 @@ export function AppHeader({
   allPinned,
   allArchived,
   commonLabels,
+  commonColor,
   onClearSelection,
   onBulkPin,
   onBulkColor,
@@ -196,7 +198,7 @@ export function AppHeader({
             </Button>
             {menu === 'color' ? (
               <ColorPalettePopover
-                currentColor="default"
+                currentColor={commonColor}
                 onSelect={(color) => {
                   onBulkColor(color)
                   setMenu(null)
