@@ -1,5 +1,5 @@
 import { Archive, Bell, Search, Tag, Trash2, X } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ConfirmDialog, ShortcutsModal } from './components/ConfirmDialog'
 import { EditLabelsModal } from './components/EditLabelsModal'
 import { NoteCard } from './components/NoteCard'
@@ -150,6 +150,31 @@ export function App() {
     () => [...pinnedNotes, ...otherNotes, ...archivedSearchNotes],
     [archivedSearchNotes, otherNotes, pinnedNotes],
   )
+
+  const selectedNotes = useMemo(() => {
+    const ids = new Set(selectedIds)
+    return orderedVisibleNotes.filter((note) => ids.has(note.id) && !note.trashed)
+  }, [orderedVisibleNotes, selectedIds])
+  const allPinned = selectedNotes.every((note) => note.pinned)
+  const allArchived = selectedNotes.every((note) => note.archived)
+  const firstColor = selectedNotes[0]?.color
+  const selectedColor = selectedNotes.every((note) => note.color === firstColor) ? firstColor : null
+
+  const toggleBulkPin = useCallback(() => {
+    void bulkUpdate(
+      () => ({ pinned: !allPinned, archived: false }),
+      allPinned ? '已取消置顶' : '已置顶选中记事',
+      true,
+    )
+  }, [allPinned, bulkUpdate])
+
+  const toggleBulkArchive = useCallback(() => {
+    void bulkUpdate(
+      () => ({ archived: !allArchived, pinned: false }),
+      allArchived ? '已取消归档记事' : '记事已归档',
+      true,
+    )
+  }, [allArchived, bulkUpdate])
 
   useEffect(() => {
     document.title = route.kind === 'label' ? `${route.label} · ${APP_NAME}` : APP_NAME
@@ -329,14 +354,7 @@ export function App() {
         if (route.kind === 'trash') return
         event.preventDefault()
         if (selectedIds.length > 0) {
-          const anyUnpinned = orderedVisibleNotes.some(
-            (n) => selectedIds.includes(n.id) && !n.trashed && !n.pinned,
-          )
-          void bulkUpdate(
-            () => ({ pinned: anyUnpinned, archived: false }),
-            anyUnpinned ? '已置顶选中记事' : '已取消置顶',
-            true,
-          )
+          toggleBulkPin()
         } else if (focusedNoteId) {
           const target = orderedVisibleNotes.find((n) => n.id === focusedNoteId)
           if (target && !target.trashed) {
@@ -350,7 +368,7 @@ export function App() {
         if (route.kind === 'trash') return
         event.preventDefault()
         if (selectedIds.length > 0) {
-          void bulkUpdate(() => ({ archived: true, pinned: false }), '记事已归档', true)
+          toggleBulkArchive()
         } else if (focusedNoteId) {
           const target = orderedVisibleNotes.find((n) => n.id === focusedNoteId)
           if (target && !target.trashed) void toggleArchive(target)
@@ -396,6 +414,8 @@ export function App() {
     setActiveNoteId,
     setViewMode,
     shortcutsOpen,
+    toggleBulkPin,
+    toggleBulkArchive,
     toggleArchive,
     toggleSelectNote,
   ])
@@ -522,9 +542,10 @@ export function App() {
         onToggleSidebar={() => setSidebarCollapsed((prev) => !prev)}
         selectedCount={selectedIds.length}
         onClearSelection={clearSelection}
-        onBulkPin={() =>
-          void bulkUpdate(() => ({ pinned: true, archived: false }), '已置顶选中记事', true)
-        }
+        allPinned={allPinned}
+        allArchived={allArchived}
+        selectedColor={selectedColor}
+        onBulkPin={toggleBulkPin}
         onBulkColor={(color) => void bulkUpdate(() => ({ color }), '已更新背景颜色', true)}
         onBulkToggleLabel={(label) =>
           void bulkUpdate(
@@ -536,9 +557,7 @@ export function App() {
           )
         }
         onBulkCreateLabel={addLabel}
-        onBulkArchive={() =>
-          void bulkUpdate(() => ({ archived: true, pinned: false }), '记事已归档', true)
-        }
+        onBulkArchive={toggleBulkArchive}
         onBulkTrash={() =>
           void bulkUpdate(() => ({ trashed: true, pinned: false }), '记事已移至回收站', true)
         }

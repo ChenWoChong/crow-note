@@ -1,5 +1,6 @@
 import {
   Archive,
+  ArchiveRestore,
   ArrowLeft,
   FolderOpen,
   Keyboard,
@@ -8,6 +9,7 @@ import {
   Moon,
   Palette,
   Pin,
+  PinOff,
   RefreshCw,
   Rows3,
   Search,
@@ -49,6 +51,9 @@ interface AppHeaderProps {
   onOpenShortcuts: () => void
   onToggleSidebar: () => void
   selectedCount: number
+  allPinned: boolean
+  allArchived: boolean
+  selectedColor: string | null
   onClearSelection: () => void
   onBulkPin: () => void
   onBulkColor: (color: string) => void
@@ -91,6 +96,9 @@ export function AppHeader({
   onOpenShortcuts,
   onToggleSidebar,
   selectedCount,
+  allPinned,
+  allArchived,
+  selectedColor,
   onClearSelection,
   onBulkPin,
   onBulkColor,
@@ -132,9 +140,9 @@ export function AppHeader({
             type="button"
             className="cn-icon-btn cn-icon-btn--lg"
             onClick={onBulkPin}
-            title="置顶"
+            title={allPinned ? '取消置顶' : '置顶'}
           >
-            <Pin size={19} />
+            {allPinned ? <PinOff size={19} /> : <Pin size={19} />}
           </button>
           <div className="cn-popover-anchor">
             <button
@@ -149,7 +157,7 @@ export function AppHeader({
             </button>
             {popover === 'color' ? (
               <ColorPalettePopover
-                currentColor="default"
+                currentColor={selectedColor}
                 theme={theme}
                 onSelect={(color) => {
                   onBulkColor(color)
@@ -189,9 +197,9 @@ export function AppHeader({
             type="button"
             className="cn-icon-btn cn-icon-btn--lg"
             onClick={onBulkArchive}
-            title="归档"
+            title={allArchived ? '取消归档' : '归档'}
           >
-            <Archive size={19} />
+            {allArchived ? <ArchiveRestore size={19} /> : <Archive size={19} />}
           </button>
           <button
             type="button"

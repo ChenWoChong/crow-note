@@ -5,7 +5,7 @@ import { isComposing } from '../lib/shortcuts'
 import type { ThemeMode } from '../types/note'
 
 interface ColorPalettePopoverProps {
-  currentColor: string
+  currentColor: string | null
   theme: ThemeMode
   onSelect: (colorId: string) => void
 }
@@ -24,7 +24,7 @@ export function ColorPalettePopover({
     >
       <div className="cn-color-grid">
         {NOTE_COLORS.map((swatch) => {
-          const active = (currentColor || 'default') === swatch.id
+          const active = currentColor === swatch.id
           const bg = theme === 'dark' ? swatch.darkBg : swatch.lightBg
           const border = theme === 'dark' ? swatch.darkBorder : swatch.lightBorder
           return (
@@ -35,6 +35,7 @@ export function ColorPalettePopover({
               style={{ backgroundColor: bg, borderColor: border }}
               title={swatch.label}
               aria-label={swatch.label}
+              aria-pressed={active}
               onClick={() => onSelect(swatch.id)}
             >
               {swatch.id === 'default' && !active ? (
