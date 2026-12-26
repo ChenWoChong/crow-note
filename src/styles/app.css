@@ -4344,6 +4344,174 @@ body,
 }
 
 /* iPhone · quick capture and preferences */
+.cn-ios-quick {
+  position: relative;
+  max-width: 680px;
+  margin: 2px auto 12px;
+  border-radius: 15px;
+  background: var(--cn-surface);
+  box-shadow: inset 0 0 0 1px var(--cn-ios-line), var(--cn-ios-card-shadow);
+  display: flex;
+  flex-direction: column;
+  transition: box-shadow 150ms ease;
+}
+
+.cn-ios-quick:focus-within {
+  box-shadow: inset 0 0 0 1.5px var(--cn-ios-accent), var(--cn-ios-shadow);
+}
+
+.cn-ios-stack:has(.cn-ios-quick:not([inert])) > .cn-ios-capture {
+  display: none;
+}
+
+.cn-ios-stack:has(.cn-ios-quick[aria-busy='true'])::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+}
+
+.cn-ios-quick-corner {
+  position: absolute;
+  top: 2px;
+  right: 3px;
+  z-index: 1;
+  display: flex;
+  color: var(--cn-text-secondary);
+}
+
+.cn-ios-quick-corner .cn-ios-icon svg {
+  width: 18px;
+  height: 18px;
+}
+
+.cn-ios-quick-body {
+  min-height: 90px;
+  max-height: 216px;
+  padding: 10px 48px 0 16px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.cn-ios-quick[data-draft='true'] .cn-ios-quick-body {
+  padding-right: 92px;
+}
+
+.cn-ios .cn-ios-quick-title {
+  display: block;
+  max-width: 100%;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+  text-align: left;
+  font-weight: 600;
+}
+
+.cn-ios-quick-body .cn-milkdown-host .milkdown .ProseMirror {
+  -webkit-user-select: text;
+  user-select: text;
+  caret-color: var(--cn-ios-accent);
+  min-height: 78px;
+  overflow-wrap: anywhere;
+}
+
+.cn-ios-quick-body .milkdown :is(.milkdown-toolbar, .milkdown-slash-menu, .milkdown-block-handle) {
+  display: none;
+}
+
+.cn-ios-quick-body .crepe-placeholder::before {
+  color: var(--cn-text-muted);
+  font-size: 16px;
+}
+
+.cn-ios-quick-tools {
+  color: var(--cn-text-secondary);
+  flex: none;
+}
+
+.cn-ios-quick-bar {
+  display: flex;
+  align-items: center;
+  gap: 0;
+  padding: 0 8px 5px;
+}
+
+.cn-ios .cn-ios-aa {
+  font-size: 19px;
+  letter-spacing: -0.5px;
+}
+
+.cn-ios-aa[aria-pressed='true'] {
+  color: var(--cn-ios-accent);
+}
+
+.cn-ios-count {
+  flex: 1;
+  min-width: 0;
+  text-align: right;
+  padding-right: 6px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+
+.cn-ios .cn-ios-quick .cn-ios-send {
+  position: relative;
+  color: var(--cn-ios-on-primary);
+  border-radius: 11px;
+  isolation: isolate;
+}
+
+.cn-ios-send::before {
+  content: '';
+  position: absolute;
+  inset: 5px 0;
+  z-index: -1;
+  background: var(--cn-ios-primary);
+  border-radius: 9px;
+}
+
+.cn-ios-send svg {
+  fill: currentColor;
+}
+
+.cn-ios .cn-ios-send:disabled {
+  opacity: 0.65;
+}
+
+.cn-ios[data-keyboard] .cn-ios-scroll:has(.cn-ios-quick .ProseMirror:focus) {
+  padding-bottom: 0;
+  overflow-y: hidden;
+}
+
+.cn-ios[data-keyboard] .cn-ios-quick:has(.ProseMirror:focus) {
+  height: calc(100% - 6px);
+}
+
+.cn-ios[data-keyboard] .cn-ios-quick:has(.ProseMirror:focus) .cn-ios-quick-body {
+  min-height: 0;
+  max-height: none;
+  padding-right: 48px;
+  flex: 1;
+}
+
+.cn-ios:not([data-keyboard]) .cn-ios-quick-bar .cn-ios-enlarge,
+.cn-ios[data-keyboard] .cn-ios-quick-bar .cn-ios-quick-check,
+.cn-ios[data-keyboard] .cn-ios-quick-corner > :not(.cn-ios-dismiss) {
+  display: none;
+}
+
+.cn-ios[data-keyboard] .cn-ios-quick-tools {
+  border-top: 1px solid var(--cn-ios-line);
+}
+
+@media (orientation: landscape) {
+  .cn-ios[data-keyboard] .cn-ios-stack:has(.cn-ios-quick .ProseMirror:focus) .cn-ios-timeline {
+    display: none;
+  }
+}
+
 .cn-ios-capture {
   display: flex;
   gap: 2px;
@@ -4356,7 +4524,7 @@ body,
   color: var(--cn-text-secondary);
 }
 
-.cn-ios-stack:has(> .cn-ios-capture) > .cn-ios-scroll {
+.cn-ios-stack:has(> .cn-ios-capture):not(:has(.cn-ios-quick:not([inert]))) > .cn-ios-scroll {
   padding-bottom: 40px;
   mask-image: linear-gradient(to bottom, currentColor calc(100% - 22px), transparent);
 }

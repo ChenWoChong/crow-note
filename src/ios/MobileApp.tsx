@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react'
 import { useNoteVault } from '../hooks/useNoteVault'
 import { usePhonePreferences, type PhonePreferences } from '../hooks/usePhonePreferences'
 import { toHashRoute } from '../lib/notes'
-import { Capture, type Creation } from './Capture'
+import { Capture } from './Capture'
+import type { Creation } from './captureActions'
 import { Empty, Notice } from './Controls'
 import { feedback, usePhoneAppearance } from './device'
 import { Feed } from './Feed'
@@ -29,11 +30,14 @@ export function MobileApp() {
 
 function PhoneWorkspace({ preferences, editor }: { preferences: PhonePreferences; editor?: EditorModule | null }) {
   const Editor = editor?.Editor
+  const QuickComposer = editor?.QuickComposer
   const workspace = useNoteVault(preferences.library)
   const [activeNoteId, setActiveNoteId] = useState<string | null>(null)
   const vault = { ...workspace, setActiveNoteId }
   const [page, setPage] = useState<'navigation' | 'settings' | null>(null)
   const [creation, setCreation] = useState<Creation | null>(null)
+  const [composerKey, setComposerKey] = useState(0)
+  const resetComposer = () => setComposerKey(current => current + 1)
   const { route } = vault
   const activeNote = vault.notes.find(note =>
     note.id === activeNoteId && note.trashed === (route.kind === 'trash'))
@@ -45,6 +49,7 @@ function PhoneWorkspace({ preferences, editor }: { preferences: PhonePreferences
 
   const closeCreation = (id?: string) => {
     setCreation(null)
+    resetComposer()
     if (!id) return
     requestAnimationFrame(() => {
       document.getElementById('ios-note-' + id)?.scrollIntoView({ block: 'nearest' })
@@ -59,19 +64,23 @@ function PhoneWorkspace({ preferences, editor }: { preferences: PhonePreferences
         {route.kind === 'search' ? <SearchHeader vault={vault} /> : (
           <FeedHeader vault={vault} navigate={() => setPage('navigation')} />
         )}
-        <Feed key={toHashRoute(route)} vault={vault} />
+        <Feed key={toHashRoute(route)} vault={vault}>
+          {home && canCreate && !vault.hasSearchCriteria && !vault.drafts.current.isChecklist && QuickComposer &&
+            <QuickComposer key={composerKey} vault={vault} open={setCreation} reset={resetComposer} />}
+        </Feed>
         {canCreate && Editor && <Capture vault={vault} open={setCreation} />}
       </div>
       {page === 'navigation' && <Navigation vault={vault} preferences={preferences}
         settings={() => setPage('settings')} close={() => setPage(null)} />}
-      {page === 'settings' && <Settings vault={vault} preferences={preferences} close={() => setPage(null)} />}
+      {page === 'settings' && <Settings vault={vault} preferences={preferences}
+        close={() => { resetComposer(); setPage(null) }} />}
       {editor === null && <div className="cn-ios-notice" role="alert">
         <span>编辑器加载失败</span><button onClick={() => window.location.reload()}>重新加载</button>
       </div>}
       {Editor && creation && <Editor {...creation} vault={vault} close={closeCreation} />}
       {Editor && activeNote && (
         <Editor key={activeNote.id} note={activeNote} initial={activeNote} vault={vault}
-          close={() => vault.setActiveNoteId(null)} />
+          close={() => { resetComposer(); vault.setActiveNoteId(null) }} />
       )}
       {activeNote && !Editor && (
         <div className="cn-ios-editor">

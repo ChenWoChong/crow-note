@@ -1,5 +1,5 @@
 import { Archive, ArrowDown, Bell, Hash, LoaderCircle, Search, Trash2 } from 'lucide-react'
-import { useRef, useState, type TouchEvent } from 'react'
+import { useRef, useState, type ReactNode, type TouchEvent } from 'react'
 import type { Note } from '../types/note'
 import { Empty } from './Controls'
 import { feedback, type Vault } from './device'
@@ -13,7 +13,8 @@ function usePullToRefresh(vault: Vault) {
   const ready = pull >= 60
   const reset = () => { start.current = null; setPull(0) }
   const onTouchStart = (event: TouchEvent<HTMLElement>) => {
-    if (vault.syncing || event.currentTarget.scrollTop > 0 || event.touches.length !== 1) return reset()
+    if (vault.syncing || event.currentTarget.scrollTop > 0 || event.touches.length !== 1
+      || (event.target as Element).closest('.cn-ios-quick')) return reset()
     const touch = event.touches[0]
     start.current = { x: touch.clientX, y: touch.clientY, ready: false }
   }
@@ -64,10 +65,10 @@ function NoNotes({ vault }: { vault: Vault }) {
   if (kind === 'archive') return <Empty title="还没有归档的记事" icon={Archive} />
   if (kind === 'reminders') return <Empty title="还没有提醒" hint="写记事时，点铃铛设置提醒时间。" icon={Bell} />
   return <Empty title={kind === 'home' ? '记下第一个想法' : '这个标签下还没有记事'}
-    hint="轻点下方记录栏，写下此刻的想法。" icon={kind === 'label' ? Hash : undefined} />
+    hint="轻点记录区，写下此刻的想法。" icon={kind === 'label' ? Hash : undefined} />
 }
 
-export function Feed({ vault }: { vault: Vault }) {
+export function Feed({ vault, children }: { vault: Vault; children?: ReactNode }) {
   const [revealed, setRevealed] = useState<string | null>(null)
   const [actions, setActions] = useState<string | null>(null)
   const [confirmation, setConfirmation] = useState<Note | 'all' | null>(null)
@@ -85,6 +86,7 @@ export function Feed({ vault }: { vault: Vault }) {
         if (revealed && !(event.target as Element).closest('[data-revealed=true]')) setRevealed(null)
       }}>
         {indicator}
+        {children}
         {(searching || vault.hasSearchCriteria) && <SearchTools vault={vault} />}
         {vault.route.kind === 'trash' && notes.length > 0 && (
           <div className="cn-ios-trash-tools">

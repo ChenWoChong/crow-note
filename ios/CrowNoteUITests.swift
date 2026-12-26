@@ -59,6 +59,106 @@ final class CrowNoteUITests: XCTestCase {
         app.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y))
     }
 
+    func pinned(_ x: CGFloat = 0.5, _ y: CGFloat = 0.38) -> XCUICoordinate {
+        let row = app.buttons.matching(NSPredicate(format: "label CONTAINS '晨跑' OR label CONTAINS '蒸笼'")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 8))
+        return row.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y))
+    }
+
+    func testInlineCapture() {
+        let text = "Notebook" + String(Int.random(in: 10000...99999))
+        let field = app.textViews.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["保存速记"].isEnabled)
+        field.tap()
+        _ = keyboard()
+        app.typeText(text)
+        let send = app.buttons["保存速记"]
+        waitForKeyboardLayout(send)
+        for label in ["速记标签", "速记添加图片", "速记格式", "无序列表", "有序列表", "保存速记"] {
+            let item = control(label)
+            XCTAssertTrue(item.isHittable, label)
+            XCTAssertGreaterThanOrEqual(min(item.frame.width, item.frame.height), 44, label)
+        }
+        tap("速记格式")
+        tap("粗体")
+        app.typeText("Today")
+        XCTAssertTrue(app.keyboards.firstMatch.exists)
+        capture("QuickKeyboard")
+        tap("速记格式")
+        tap("收起速记键盘")
+        tap("速记标签")
+        tap("写作")
+        tap("完成")
+        capture("QuickDraft")
+        app.terminate()
+        app.launch()
+        tap("继续草稿")
+        let body = app.textViews.element(boundBy: 1)
+        XCTAssertTrue(body.waitForExistence(timeout: 6))
+        XCTAssertTrue((body.value as? String)?.contains(text) == true)
+        XCTAssertTrue(control("#写作").exists)
+        tap("返回列表")
+        tap("保存速记")
+        let matches = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", text))
+        XCTAssertTrue(matches.firstMatch.waitForExistence(timeout: 6))
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(matches.firstMatch.waitForExistence(timeout: 10))
+        XCTAssertEqual(matches.count, 1)
+        XCTAssertFalse(app.buttons["继续草稿"].exists)
+    }
+
+    func testInlineListAndScroll() {
+        let field = app.textViews.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        field.tap()
+        _ = keyboard()
+        tap("有序列表")
+        let token = "Ledger" + String(Int.random(in: 10000...99999))
+        app.typeText(token + "\nSunlight\nRiver")
+        waitForKeyboardLayout(app.buttons["保存速记"])
+        capture("QuickList")
+        tap("保存速记")
+        let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", token)).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 6))
+        point(0.5, 0.78).press(forDuration: 0.05, thenDragTo: point(0.5, 0.24))
+        XCTAssertTrue(app.buttons["新建记事"].waitForExistence(timeout: 5))
+        XCTAssertLessThan(app.buttons["新建记事"].frame.maxY, app.frame.height)
+        XCTAssertGreaterThan(app.buttons["新建记事"].frame.minY, app.frame.height * 0.7)
+        capture("ScrolledCapture")
+        tap("新建记事")
+        _ = keyboard()
+        tap("返回列表")
+        XCTAssertTrue(app.buttons["打开导航"].waitForExistence(timeout: 5))
+    }
+
+    func testInlineLongTextAndExpand() {
+        let token = "Paper" + String(Int.random(in: 10000...99999))
+        let field = app.textViews.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        field.tap()
+        _ = keyboard()
+        app.typeText((1...17).map { "Line \($0)" }.joined(separator: "\n") + "\n" + token)
+        let send = app.buttons["保存速记"]
+        waitForKeyboardLayout(send)
+        XCTAssertTrue(send.isHittable)
+        capture("LongQuick")
+        tap("放大编辑")
+        XCTAssertTrue(app.buttons["返回列表"].waitForExistence(timeout: 5))
+        _ = keyboard()
+        app.typeText("Tail")
+        let body = app.textViews.element(boundBy: 1)
+        XCTAssertTrue((body.value as? String)?.contains(token + "Tail") == true)
+        tap("保存")
+        XCTAssertTrue(app.buttons["打开导航"].waitForExistence(timeout: 5))
+        tap("搜索")
+        _ = keyboard()
+        app.typeText(token)
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS 'Line 1'")).firstMatch.waitForExistence(timeout: 5))
+        tap("返回")
+    }
+
     func settings() {
         tap("打开导航")
         tap("设置")
@@ -179,16 +279,16 @@ final class CrowNoteUITests: XCTestCase {
     }
 
     func testListGesturesAndUndo() {
-        point(0.45, 0.21).press(forDuration: 0.7)
+        pinned().press(forDuration: 0.7)
         XCTAssertTrue(app.buttons["制作副本"].waitForExistence(timeout: 4))
         capture("Actions")
         tap("关闭")
-        point(0.83, 0.25).press(forDuration: 0.05, thenDragTo: point(0.23, 0.25))
+        pinned(0.9).press(forDuration: 0.05, thenDragTo: pinned(0.2))
         XCTAssertTrue(app.buttons["归档"].waitForExistence(timeout: 4))
         capture("Swipe")
         tap("归档")
         tap("撤销")
-        point(0.47, 0.25).press(forDuration: 0.65)
+        pinned().press(forDuration: 0.65)
         XCTAssertTrue(app.buttons["取消置顶"].waitForExistence(timeout: 5))
         tap("移至回收站")
         tap("撤销")
@@ -340,7 +440,7 @@ final class CrowNoteUITests: XCTestCase {
     }
 
     func testPullToRefresh() {
-        point(0.42, 0.22).press(forDuration: 0.05, thenDragTo: point(0.42, 0.60))
+        pinned().press(forDuration: 0.05, thenDragTo: point(0.42, 0.88))
         XCTAssertTrue(app.staticTexts["已刷新"].waitForExistence(timeout: 3))
         capture("Refreshed")
     }
@@ -391,6 +491,8 @@ final class CrowNoteUITests: XCTestCase {
         let added = app.buttons["查看图片 1"]
         XCTAssertTrue(added.waitForExistence(timeout: 15))
         capture("PhotoAdded")
+        tap("继续草稿")
+        XCTAssertTrue(app.textViews["记事标题"].waitForExistence(timeout: 5))
         app.textViews["记事标题"].tap()
         _ = keyboard()
         app.typeText(name)
@@ -503,7 +605,7 @@ final class CrowNoteUITests: XCTestCase {
             XCTAssertGreaterThanOrEqual(min(frame.width, frame.height), 44, label)
         }
         capture("Home")
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.43, dy: 0.24)).tap()
+        pinned().tap()
         XCTAssertTrue(app.buttons["返回列表"].waitForExistence(timeout: 5))
         capture("Detail")
         app.textViews.element(boundBy: 1).tap()
@@ -527,7 +629,7 @@ final class CrowNoteUITests: XCTestCase {
 
     func testEditSwipeAndRelaunch() {
         let marker = String(Int.random(in: 1000...9999))
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.43, dy: 0.24)).tap()
+        pinned().tap()
         let title = app.textViews["记事标题"]
         XCTAssertTrue(title.waitForExistence(timeout: 5))
         title.tap()
@@ -545,7 +647,7 @@ final class CrowNoteUITests: XCTestCase {
         app.terminate()
         app.launch()
         XCTAssertTrue(app.buttons["打开导航"].waitForExistence(timeout: 20))
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.43, dy: 0.24)).tap()
+        pinned().tap()
         XCTAssertTrue(title.waitForExistence(timeout: 5))
         capture("Reloaded")
         XCTAssertTrue((title.value as? String)?.contains(marker) == true)

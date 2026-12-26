@@ -14,26 +14,27 @@ import {
 } from '../lib/notes'
 import { hasPrimaryModifier, isComposing } from '../lib/shortcuts'
 import type { Note } from '../types/note'
+import type { Creation } from './captureActions'
 import { BottomBar, IconButton, Sheet } from './Controls'
 import { feedback, type Vault } from './device'
 import { Metadata } from './Metadata'
 import { NoteActions, TrashConfirmation } from './NoteActions'
 import { TouchChecklist } from './TouchChecklist'
 import { slideOut, useBackSwipe } from './useBackSwipe'
-import { useDraft, type Draft } from './useDraft'
+import { useDraft } from './useDraft'
 import { useCaretScroll } from './useViewport'
 
 type Panel = 'color' | 'labels' | 'reminder' | 'more' | 'delete' | 'discard' | null
 
-interface EditorProps {
+export { QuickComposer } from './QuickComposer'
+
+interface EditorProps extends Creation {
   vault: Vault
   note?: Note
-  initial: Draft
-  files?: File[]
   close: (savedId?: string) => void
 }
 
-export function Editor({ vault, note, initial, files, close }: EditorProps) {
+export function Editor({ vault, note, initial, files, resume, close }: EditorProps) {
   const { draft, editor, read, readOnly, change, status, save, savedNote, images, hasContent } = useDraft(vault, initial, note)
   const [format, setFormat] = useState(false)
   const [converted, setConverted] = useState(false)
@@ -168,7 +169,7 @@ export function Editor({ vault, note, initial, files, close }: EditorProps) {
               <TouchChecklist initial={draft.content} autoFocus={!note || converted} readOnly={readOnly}
                 onChange={(content) => change({ content })} />
             ) : (
-              <NoteMilkdown ref={editor} notePath={note?.path} initialValue={draft.content}
+              <NoteMilkdown ref={editor} notePath={note?.path} initialValue={draft.content} resume={resume}
                 autoFocus={converted || (!note && !files)} readOnly={readOnly}
                 onFormatChange={setSelection}
                 placeholder={readOnly ? '' : '写下此刻的想法…'} onChange={(content) => change({ content })} />
