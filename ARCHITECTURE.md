@@ -12,6 +12,12 @@
 - **富文本与图标**：`@milkdown/crepe ^7.23.0`（含 ProseMirror / remark）, `lucide-react ^1.72.0`
 - **样式**：单文件原生 CSS（`src/styles/app.css`），无 CSS 框架或第三方组件库
 
+### iOS 入口
+
+`ios/CrowNote.xcodeproj` 的 CrowNote scheme 将 `src/ios/index.html` 独立打包，并链接同一份 `crow_note_lib` 静态库。`src-tauri/tauri.ios.conf.json` 只覆盖移动端的窗口和构建选项。模拟器和真机均使用内嵌资源与 Tauri 的移动入口，不依赖热更新服务器。桌面和浏览器仍使用根目录的 `index.html`。
+
+`src/ios/` 只负责编排单栏触控页面和设备界面行为。与桌面共用 `useNoteVault`、领域函数、语义 Token、IPC 和磁盘格式。原生层只负责启动及系统界面适配。iOS 的默认库位于应用沙盒的 Documents/Crow Note，加载时根据当前沙盒定位，不能假定应用升级后容器的绝对路径不变。
+
 ### 目录职责与边界
 | 路径 | 职责 | 边界限制 |
 | :--- | :--- | :--- |

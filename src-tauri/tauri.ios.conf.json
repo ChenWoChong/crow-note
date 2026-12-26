@@ -1,0 +1,16 @@
+{
+  "build": {
+    "frontendDist": "target/ios-dist",
+    "beforeBuildCommand": "npm run build:ios"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "Crow Note",
+        "disableInputAccessoryView": true
+      }
+    ]
+  },
+  "bundle": { "iOS": { "minimumSystemVersion": "17.0" } }
+}
