@@ -1,5 +1,6 @@
 import { Archive, Bell, Pencil, StickyNote, Tag, Trash2 } from 'lucide-react'
-import { useState } from 'react'
+import { useState, type KeyboardEvent } from 'react'
+import { isComposing } from '../lib/shortcuts'
 import type { AppRoute } from '../types/note'
 
 interface AppSidebarProps {
@@ -21,7 +22,8 @@ export function AppSidebar({
 }: AppSidebarProps) {
   const [hoverExpanded, setHoverExpanded] = useState(false)
 
-  const isExpanded = !collapsed || hoverExpanded
+  const [keyboardExpanded, setKeyboardExpanded] = useState(false)
+  const isExpanded = !collapsed || hoverExpanded || keyboardExpanded
 
   const isRouteActive = (target: AppRoute) => {
     if (target.kind !== route.kind) return false
@@ -29,6 +31,31 @@ export function AppSidebar({
       return target.label === route.label
     }
     return true
+  }
+
+  const navItemProps = (target: AppRoute) => {
+    const active = isRouteActive(target)
+    return {
+      className: `cn-nav-item ${active ? 'is-active' : ''}`,
+      'aria-current': active ? 'page' as const : undefined,
+      onClick: () => onNavigate(target),
+    }
+  }
+
+  const navigateByKey = (event: KeyboardEvent<HTMLElement>) => {
+    if (isComposing(event.nativeEvent) || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
+    const items = Array.from(event.currentTarget.querySelectorAll('button'))
+    const index = items.findIndex((item) => item === event.target)
+    if (index < 0) return
+    let next: number
+    if (event.key === 'ArrowDown') next = (index + 1) % items.length
+    else if (event.key === 'ArrowUp') next = (index + items.length - 1) % items.length
+    else if (event.key === 'Home') next = 0
+    else if (event.key === 'End') next = items.length - 1
+    else return
+    event.preventDefault()
+    event.stopPropagation()
+    items[next].focus()
   }
 
   return (
@@ -40,14 +67,22 @@ export function AppSidebar({
       onMouseLeave={() => setHoverExpanded(false)}
     >
       <aside
-        className={`cn-sidebar ${!isExpanded ? 'is-collapsed' : ''} ${collapsed && hoverExpanded ? 'is-hover-overlay' : ''}`}
+        id="cn-sidebar"
+        className={`cn-sidebar ${!isExpanded ? 'is-collapsed' : ''} ${collapsed && isExpanded ? 'is-hover-overlay' : ''}`}
         aria-label="主导航"
       >
-        <nav className="cn-sidebar-nav">
+        <nav
+          className="cn-sidebar-nav"
+          aria-label="记事导航"
+          onKeyDown={navigateByKey}
+          onFocus={(event) => setKeyboardExpanded(event.target.matches(':focus-visible'))}
+          onBlur={(event) => {
+            if (!event.currentTarget.contains(event.relatedTarget)) setKeyboardExpanded(false)
+          }}
+        >
           <button
             type="button"
-            className={`cn-nav-item ${isRouteActive({ kind: 'home' }) ? 'is-active' : ''}`}
-            onClick={() => onNavigate({ kind: 'home' })}
+            {...navItemProps({ kind: 'home' })}
             title="记事"
           >
             <span className="cn-nav-icon">
@@ -58,8 +93,7 @@ export function AppSidebar({
 
           <button
             type="button"
-            className={`cn-nav-item ${isRouteActive({ kind: 'reminders' }) ? 'is-active' : ''}`}
-            onClick={() => onNavigate({ kind: 'reminders' })}
+            {...navItemProps({ kind: 'reminders' })}
             title="提醒"
           >
             <span className="cn-nav-icon">
@@ -72,8 +106,7 @@ export function AppSidebar({
             <button
               key={label}
               type="button"
-              className={`cn-nav-item ${isRouteActive({ kind: 'label', label }) ? 'is-active' : ''}`}
-              onClick={() => onNavigate({ kind: 'label', label })}
+              {...navItemProps({ kind: 'label', label })}
               title={label}
             >
               <span className="cn-nav-icon">
@@ -97,8 +130,7 @@ export function AppSidebar({
 
           <button
             type="button"
-            className={`cn-nav-item ${isRouteActive({ kind: 'archive' }) ? 'is-active' : ''}`}
-            onClick={() => onNavigate({ kind: 'archive' })}
+            {...navItemProps({ kind: 'archive' })}
             title="归档"
           >
             <span className="cn-nav-icon">
@@ -109,8 +141,7 @@ export function AppSidebar({
 
           <button
             type="button"
-            className={`cn-nav-item ${isRouteActive({ kind: 'trash' }) ? 'is-active' : ''}`}
-            onClick={() => onNavigate({ kind: 'trash' })}
+            {...navItemProps({ kind: 'trash' })}
             title="回收站"
           >
             <span className="cn-nav-icon">

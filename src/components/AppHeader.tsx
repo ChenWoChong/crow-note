@@ -49,6 +49,7 @@ interface AppHeaderProps {
   onRefresh: () => void
   onOpenVault: () => void
   onOpenShortcuts: () => void
+  sidebarCollapsed: boolean
   onToggleSidebar: () => void
   selectedCount: number
   allPinned: boolean
@@ -94,6 +95,7 @@ export function AppHeader({
   onRefresh,
   onOpenVault,
   onOpenShortcuts,
+  sidebarCollapsed,
   onToggleSidebar,
   selectedCount,
   allPinned,
@@ -223,6 +225,8 @@ export function AppHeader({
           onClick={onToggleSidebar}
           title="主菜单"
           aria-label="主菜单"
+          aria-controls="cn-sidebar"
+          aria-expanded={!sidebarCollapsed}
         >
           <Menu size={20} />
         </button>

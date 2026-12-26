@@ -551,6 +551,7 @@ export function App() {
         onRefresh={() => void refreshWorkspace()}
         onOpenVault={() => void openVault()}
         onOpenShortcuts={() => setShortcutsOpen(true)}
+        sidebarCollapsed={sidebarCollapsed}
         onToggleSidebar={() => setSidebarCollapsed((prev) => !prev)}
         selectedCount={selectedIds.length}
         onClearSelection={clearSelection}
