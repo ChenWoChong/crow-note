@@ -58,6 +58,7 @@ interface NoteComposerProps {
   draftPosition?: number
   places: ReturnType<typeof useCardDrafts>['places']
   draft: SaveNotePayload
+  readDraft: () => SaveNotePayload
   drafts: SaveNotePayload[]
   onChange: (patch: Partial<SaveNotePayload>) => void
   onSwitch: (index: number) => void
@@ -83,7 +84,7 @@ type Popover = 'color' | 'reminder' | 'more' | 'labels' | 'drafts'
 export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
   function NoteComposer(
     {
-      draftPosition, places, draft, drafts, onChange, onSwitch, onDiscard, onSave, saving,
+      draftPosition, places, draft, readDraft, drafts, onChange, onSwitch, onDiscard, onSave, saving,
       onOpenShortcuts, compact, onExpand, fullscreen, onFullscreen, listPage, autoFocus,
       allLabels, onCreateLabel, onAttachImage, onAttachFile, onBusyChange,
     },
@@ -173,14 +174,15 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
       }
     }, [popover])
 
-    const toggleChecklist = () => {
+    const toggleChecklist = () => queueMicrotask(() => {
+      const { content, isChecklist } = readDraft()
       onChange({
         content: isChecklist ? checklistToMarkdown(content) : markdownToChecklist(content),
         isChecklist: !isChecklist,
       })
       setFocusOnMount(true)
       setPopover(null)
-    }
+    })
 
     const handleKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
       if (event.nativeEvent.isComposing) return

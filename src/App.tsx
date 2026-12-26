@@ -200,6 +200,7 @@ export function App() {
     : 0
   const { draftPosition, ...draft } = drafts.cards[draftIndex] ?? drafts.current
   const hasDraft = hasCardContent(draft)
+  const readDraft = () => drafts.read(draftIndex)
   const showComposer = Boolean(vaultPath) && (split ? draftIndex >= 0 :
     canCreate || (route.kind === 'archive' && drafts.cards.length > 0))
   const editorNote = showComposer ? undefined : readingNote
@@ -231,7 +232,10 @@ export function App() {
 
   async function saveCard(nextBlank = false, archive?: boolean) {
     if (busy || !showComposer) return
-    if (!hasDraft) {
+    // ProseMirror publishes DOM edits in a mutation observer before the next microtask.
+    await Promise.resolve()
+    const draft = readDraft()
+    if (!hasCardContent(draft)) {
       if (nextBlank) finishCard(true)
       return
     }
@@ -268,6 +272,7 @@ export function App() {
 
   async function createNote(checklist = false) {
     if (busy || !vaultPath) return
+    await Promise.resolve()
     const target = canCreate ? route : { kind: 'home' as const }
     if (!canCreate) setRoute(target)
     if (split) {
@@ -283,7 +288,7 @@ export function App() {
     } else if (checklist) {
       drafts.activate({ ...blankCard(target), isChecklist: true })
       startSession()
-    } else if (showComposer && hasDraft) {
+    } else if (showComposer && hasCardContent(readDraft())) {
       await saveCard(true)
     } else {
       if (!canCreate || drafts.cards.length) drafts.activate(blankCard(target))
@@ -624,6 +629,7 @@ export function App() {
       key={vaultPath + ':' + session.id + ':' + (draft.path ?? '')}
       ref={composerRef}
       draft={draft}
+      readDraft={readDraft}
       draftPosition={draftPosition}
       places={drafts.places}
       drafts={split ? [] : drafts.cards.slice(1)}

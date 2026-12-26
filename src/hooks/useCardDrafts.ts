@@ -120,6 +120,13 @@ export function useCardDrafts(vaultPath: string | null, route: AppRoute) {
   const current = cards[0] ?? blankCard(route)
   const editing = new Set(cards.flatMap(card => card.path ? [card.path] : []))
 
+  // A save shortcut can run before React renders the last editor transaction.
+  function read(index: number) {
+    const draft = { ...(store.snapshot().cards[index] ?? blankCard(route)) }
+    delete draft.draftPosition
+    return draft
+  }
+
   function patch(index: number, changes: Partial<Draft>) {
     update(stack => {
       const next = [...stack]
@@ -159,5 +166,5 @@ export function useCardDrafts(vaultPath: string | null, route: AppRoute) {
     }))
   }
 
-  return { cards, current, places: store.places, editing, patch, activate, edit, finish, changeLabel, warning: error }
+  return { cards, current, places: store.places, editing, read, patch, activate, edit, finish, changeLabel, warning: error }
 }
