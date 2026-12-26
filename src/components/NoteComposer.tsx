@@ -34,7 +34,7 @@ import {
   toHashRoute,
 } from '../lib/notes'
 import { focusToolbarFirstButton, hasPrimaryModifier } from '../lib/shortcuts'
-import type { AppRoute, SaveNotePayload, ThemeMode } from '../types/note'
+import type { AppRoute, Note, SaveNotePayload, ThemeMode } from '../types/note'
 import { ChecklistEditor } from './ChecklistEditor'
 import { FormatBar } from './FormatBar'
 import { NoteMilkdown, type NoteEditorHandle } from './NoteMilkdown'
@@ -55,7 +55,8 @@ interface NoteComposerProps {
   route: AppRoute
   theme: ThemeMode
   allLabels: string[]
-  onSaveNewNote: (payload: SaveNotePayload) => Promise<unknown>
+  onSaveNewNote: (payload: SaveNotePayload) => Promise<Note | null>
+  onSaveFailed: (route: AppRoute) => void
   onCreateLabel: (label: string) => Promise<void>
   onAttachImage: (file: File) => Promise<string | null>
 }
@@ -67,12 +68,14 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
       theme,
       allLabels,
       onSaveNewNote,
+      onSaveFailed,
       onCreateLabel,
       onAttachImage,
     },
     ref,
   ) {
     const [expanded, setExpanded] = useState(false)
+    const [saving, setSaving] = useState(false)
     const [editorInstanceKey, setEditorInstanceKey] = useState(0)
     const [title, setTitle] = useState('')
     const [content, setContent] = useState('')
@@ -142,7 +145,8 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
 
       if (hasContent) {
         savingRef.current = true
-        await onSaveNewNote({
+        setSaving(true)
+        const saved = await onSaveNewNote({
           title: title.trim(),
           content: body,
           color,
@@ -154,8 +158,16 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
           reminder,
           images,
         })
+        savingRef.current = false
+        setSaving(false)
+        if (!saved) {
+          onSaveFailed(draftRouteRef.current)
+          window.requestAnimationFrame(() => {
+            containerRef.current?.querySelector<HTMLElement>('.cn-note-title-input')?.focus()
+          })
+          return
+        }
       }
-      savingRef.current = false
       setExpanded(false)
       resetDraft()
     }
@@ -325,6 +337,8 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
         ) : (
           <div
             className="cn-composer-expanded"
+            aria-busy={saving}
+            inert={saving}
             style={{ backgroundColor: surface.background, borderColor: surface.borderColor }}
             onKeyDownCapture={handleExpandedKeyDownCapture}
             onPasteCapture={handlePasteCapture}
@@ -558,7 +572,7 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
                 onClick={() => void commitAndClose(false)}
                 title="完成修改 (⌘Enter)"
               >
-                关闭
+                {saving ? '保存中…' : '关闭'}
               </button>
             </div>
           </div>

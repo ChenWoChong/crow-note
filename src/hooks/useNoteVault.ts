@@ -316,7 +316,11 @@ export function useNoteVault() {
 
   const upsertNote = useCallback(
     async (payload: SaveNotePayload): Promise<Note | null> => {
-      if (!vaultPath) return null
+      if (!vaultPath) {
+        setError('笔记库尚未就绪，请稍后重试')
+        return null
+      }
+      setError(null)
       try {
         const normalizedPayload: SaveNotePayload = {
           ...payload,
@@ -404,15 +408,17 @@ export function useNoteVault() {
     async (note: Note) => {
       const nextArchived = !note.archived
       const prevState = { archived: note.archived, pinned: note.pinned, trashed: note.trashed }
-      await patchNote(note, {
+      const saved = await patchNote(note, {
         archived: nextArchived,
         pinned: nextArchived ? false : note.pinned,
         trashed: false,
       })
+      if (!saved) return false
       showToast(nextArchived ? '记事已归档' : '已取消归档记事', () => {
         const latest = notesRef.current.find((item) => item.id === note.id) ?? note
         void patchNote(latest, prevState)
       })
+      return true
     },
     [patchNote, showToast],
   )
@@ -420,20 +426,24 @@ export function useNoteVault() {
   const moveToTrash = useCallback(
     async (note: Note) => {
       const prevPinned = note.pinned
-      await patchNote(note, { trashed: true, pinned: false })
+      const saved = await patchNote(note, { trashed: true, pinned: false })
+      if (!saved) return false
       if (activeNoteId === note.id) setActiveNoteId(null)
       showToast('记事已移至回收站', () => {
         const latest = notesRef.current.find((item) => item.id === note.id) ?? note
         void patchNote(latest, { trashed: false, pinned: prevPinned })
       })
+      return true
     },
     [activeNoteId, patchNote, showToast],
   )
 
   const restoreFromTrash = useCallback(
     async (note: Note) => {
-      await patchNote(note, { trashed: false })
+      const saved = await patchNote(note, { trashed: false })
+      if (!saved) return false
       showToast('已还原记事')
+      return true
     },
     [patchNote, showToast],
   )
@@ -573,15 +583,17 @@ export function useNoteVault() {
         if ('reminder' in patch) revertPatch.reminder = n.reminder
         return { id: n.id, fallback: n, patch, revertPatch }
       })
-      await Promise.all(snapshots.map(({ fallback, patch }) => patchNote(fallback, patch)))
-      setSelectedIds([])
-      if (message) {
+      const results = await Promise.all(snapshots.map(({ fallback, patch }) => patchNote(fallback, patch)))
+      const succeeded = snapshots.filter((_, i) => results[i])
+      const failed = snapshots.filter((_, i) => !results[i]).map(({ id }) => id)
+      setSelectedIds((ids) => ids.filter((id) => failed.includes(id)))
+      if (message && succeeded.length) {
         showToast(
-          message,
+          failed.length ? `已更新 ${succeeded.length} 条记事，${failed.length} 条未保存` : message,
           undoable
             ? () => {
                 void Promise.all(
-                  snapshots.map(({ id, fallback, revertPatch }) => {
+                  succeeded.map(({ id, fallback, revertPatch }) => {
                     const latest = notesRef.current.find((item) => item.id === id) ?? fallback
                     return patchNote(latest, revertPatch)
                   }),

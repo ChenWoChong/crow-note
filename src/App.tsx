@@ -529,7 +529,7 @@ export function App() {
         />
 
         <main className="cn-main" ref={mainRef}>
-          {error ? (
+          {error && !activeNote ? (
             <div className="cn-error-banner" role="alert">
               <span>{error}</span>
               <button type="button" onClick={clearError}>
@@ -559,6 +559,7 @@ export function App() {
             theme={theme}
             allLabels={labels}
             onSaveNewNote={upsertNote}
+            onSaveFailed={setRoute}
             onCreateLabel={addLabel}
             onAttachImage={attachImageFromFile}
           />
@@ -599,6 +600,7 @@ export function App() {
         <NoteModal
           key={activeNote.id}
           note={activeNote}
+          error={error}
           theme={theme}
           allLabels={labels}
           onClose={() => setActiveNoteId(null)}

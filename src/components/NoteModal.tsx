@@ -46,13 +46,14 @@ import {
 
 interface NoteModalProps {
   note: Note
+  error: string | null
   theme: ThemeMode
   allLabels: string[]
   onClose: () => void
   onPatch: (note: Note, patch: Partial<SaveNotePayload>) => Promise<Note | null>
-  onToggleArchive: (note: Note) => Promise<void>
-  onMoveToTrash: (note: Note) => Promise<void>
-  onRestore: (note: Note) => Promise<void>
+  onToggleArchive: (note: Note) => Promise<boolean>
+  onMoveToTrash: (note: Note) => Promise<boolean>
+  onRestore: (note: Note) => Promise<boolean>
   onRequestDeleteForever: (note: Note) => void
   onDuplicate: (note: Note) => Promise<void>
   onCopyText: (note: Note) => void
@@ -62,6 +63,7 @@ interface NoteModalProps {
 
 export function NoteModal({
   note,
+  error,
   theme,
   allLabels,
   onClose,
@@ -77,6 +79,7 @@ export function NoteModal({
 }: NoteModalProps) {
   const [title, setTitle] = useState(note.title)
   const [content, setContent] = useState(note.content)
+  const [closing, setClosing] = useState(false)
   const [formatBarOpen, setFormatBarOpen] = useState(false)
   const [popover, setPopover] = useState<'color' | 'reminder' | 'more' | 'labels' | null>(null)
   const [editorResetKey, setEditorResetKey] = useState(0)
@@ -142,15 +145,16 @@ export function NoteModal({
     }, 450)
   }
 
-  const handleClose = async (action?: (saved: Note) => Promise<void>) => {
+  const handleClose = async (action?: (saved: Note) => Promise<boolean>) => {
     if (closingRef.current) return
     closingRef.current = true
+    setClosing(true)
     const saved = await flushDraft()
-    if (!saved) {
+    if (!saved || (action && !(await action(saved)))) {
       closingRef.current = false
+      setClosing(false)
       return
     }
-    if (action) await action(saved)
     onClose()
   }
 
@@ -274,6 +278,8 @@ export function NoteModal({
       <div
         ref={modalRef}
         className="cn-modal"
+        inert={closing}
+        aria-busy={closing}
         style={{ backgroundColor: surface.background, borderColor: surface.borderColor }}
         onClick={(event) => {
           event.stopPropagation()
@@ -292,6 +298,10 @@ export function NoteModal({
           hidden
           onChange={(event) => void handleImagePick(event)}
         />
+
+        {error ? (
+          <div className="cn-error-banner" role="alert">{error}。请重试。</div>
+        ) : null}
 
         <div className="cn-modal-scroll">
           {note.images.length > 0 ? (
@@ -437,10 +447,7 @@ export function NoteModal({
                 type="button"
                 className="cn-icon-btn"
                 title="还原"
-                onClick={() => {
-                  void onRestore(note)
-                  onClose()
-                }}
+                onClick={() => void handleClose(onRestore)}
               >
                 <RotateCcw size={16} />
               </button>
