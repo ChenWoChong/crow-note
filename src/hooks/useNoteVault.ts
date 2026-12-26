@@ -632,26 +632,22 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
         return { id: n.id, fallback: n, patch, revertPatch }
       })
       const results = await Promise.all(snapshots.map(({ fallback, patch }) => patchNote(fallback, patch)))
-      const failed = snapshots.filter((_, index) => !results[index])
-      setSelectedIds(failed.map(item => item.id))
-      if (failed.length) {
-        showToast(`有 ${failed.length} 条笔记未更新，已保留选中`)
-        return
-      }
-      if (message) {
-        showToast(
-          message,
-          undoable
-            ? () => {
-                void Promise.all(
-                  snapshots.map(({ id, fallback, revertPatch }) => {
-                    const latest = notesRef.current.find((item) => item.id === id) ?? fallback
-                    return patchNote(latest, revertPatch)
-                  }),
-                )
-              }
-            : undefined,
-        )
+      const applied = snapshots.filter((_, index) => results[index])
+      const failed = snapshots.length - applied.length
+      const completed = new Set(applied.map(({ id }) => id))
+      setSelectedIds(previous => previous.filter(id => !completed.has(id)))
+      const feedback = failed
+        ? `已更新 ${applied.length} 条，${failed} 条失败并保留选中`
+        : message
+      if (feedback) {
+        const undo = () => {
+          const latest = new Map(notesRef.current.map(note => [note.id, note]))
+          void Promise.all(applied.map(({ id, revertPatch }) => {
+            const current = latest.get(id)
+            return current && patchNote(current, revertPatch)
+          }))
+        }
+        showToast(feedback, undoable && applied.length ? undo : undefined)
       }
     },
     [drafts.editing, notes, patchNote, selectedIds, showToast],
