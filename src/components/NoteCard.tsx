@@ -123,6 +123,31 @@ function renderInlineTextWithLinks(text: string, query: string) {
   })
 }
 
+export const CardLinks = memo(function CardLinks({ title, content }: { title: string, content: string }) {
+  const links = extractLinks(`${title}\n${content}`)
+  if (!links.length) return null
+  return (
+    <div className="cn-card-links" onClick={(event) => event.stopPropagation()}>
+      {links.map((link) => (
+        <a
+          key={link.url}
+          href={link.url}
+          target="_blank"
+          rel="noreferrer"
+          className="cn-link-preview"
+          title={link.url}
+        >
+          <div className="cn-link-preview-text">
+            <div className="cn-link-preview-host">{link.host}</div>
+            <div className="cn-link-preview-url">{link.display}</div>
+          </div>
+          <ExternalLink size={13} className="cn-link-preview-icon" />
+        </a>
+      ))}
+    </div>
+  )
+})
+
 export const NoteCard = memo(function NoteCard({
   overdue,
   note,
@@ -192,7 +217,6 @@ export const NoteCard = memo(function NoteCard({
   )
 
   const plainBody = useMemo(() => stripMarkdownSyntax(note.content), [note.content])
-  const links = useMemo(() => extractLinks(`${note.title}\n${note.content}`), [note.content, note.title])
 
   useLayoutEffect(() => {
     const card = cardRef.current
@@ -231,17 +255,21 @@ export const NoteCard = memo(function NoteCard({
       style={{ backgroundColor: getNoteSurface(note.color) }}
       onMouseDown={() => window.clearTimeout(pendingOpen.current)}
       onClick={(event) => {
-        if ((event.target as Element).closest('a, button, input, img, [role="checkbox"], .cn-popover')) return
+        const target = event.target as Element
+        if (target.closest('a, button, input, img, [role="checkbox"], .cn-chip, .cn-popover')) return
         if (popover) {
           setPopover(null)
           return
         }
         const selection = window.getSelection()
         if (selection && !selection.isCollapsed && selection.containsNode(event.currentTarget, true)) return
-        // Wait only on editable text. Moving a grid cell after the first click
-        // would deliver the second click to a different note.
-        if (!note.trashed && event.detail && (event.target as Element).closest('.cn-card-inner')) {
-          if (event.detail === 1) pendingOpen.current = window.setTimeout(() => onOpen(note.path), 260)
+        if (!note.trashed && target.closest('.cn-card-inner')) {
+          // Keep the same text under the pointer until a possible double-click.
+          if (event.detail > 1) return
+          const position = expanded ? editTarget(event, unchecked.length, previewEditor.current) : undefined
+          const activate = () => expanded ? onEdit(note, position) : onOpen(note.path)
+          if (event.detail) pendingOpen.current = window.setTimeout(activate, 260)
+          else activate()
         } else onOpen(note.path)
       }}
       onDoubleClick={event => {
@@ -281,6 +309,7 @@ export const NoteCard = memo(function NoteCard({
           variant="ghost"
           size="icon"
           className={`cn-card-pin ${note.pinned ? 'is-pinned' : ''}`}
+          aria-pressed={note.pinned}
           title={note.pinned ? '取消置顶' : '置顶记事'}
           aria-label={note.pinned ? '取消置顶' : '置顶记事'}
           onClick={(event) => {
@@ -469,47 +498,13 @@ export const NoteCard = memo(function NoteCard({
                 <button type="button" className="cn-card-chip-action" onClick={() => onNavigateLabel(label)}>
                   {label}
                 </button>
-                {canModify ? (
-                  <button
-                    type="button"
-                    className="cn-chip-remove"
-                    onClick={(event) => {
-                      event.stopPropagation()
-                      void onPatch(note, {
-                        labels: note.labels.filter((l) => l !== label),
-                      })
-                    }}
-                    aria-label={`移除标签 ${label}`}
-                  >
-                    <X size={10} />
-                  </button>
-                ) : null}
               </Badge>
             ))}
           </div>
         ) : null}
       </div>
 
-      {links.length > 0 ? (
-        <div className="cn-card-links" onClick={(event) => event.stopPropagation()}>
-          {links.map((link) => (
-            <a
-              key={link.url}
-              href={link.url}
-              target="_blank"
-              rel="noreferrer"
-              className="cn-link-preview"
-              title={link.url}
-            >
-              <div className="cn-link-preview-text">
-                <div className="cn-link-preview-host">{link.host}</div>
-                <div className="cn-link-preview-url">{link.display}</div>
-              </div>
-              <ExternalLink size={13} className="cn-link-preview-icon" />
-            </a>
-          ))}
-        </div>
-      ) : null}
+      <CardLinks title={note.title} content={note.content} />
 
       <div className="cn-card-toolbar" onClick={(event) => event.stopPropagation()}>
         {note.trashed ? (

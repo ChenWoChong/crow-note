@@ -36,6 +36,7 @@ export function App() {
   const [readingPath, setReadingPath] = useState<string | null>(null)
   const [readerVersion, setReaderVersion] = useState(0)
   const mainRef = useRef<HTMLDivElement>(null)
+  const returningToCard = useRef<string | null>(null)
   const composerRef = useRef<NoteComposerHandle>(null)
 
   const {
@@ -233,6 +234,7 @@ export function App() {
 
   const editCard = useCallback((note: Note, target?: CardEditTarget) => {
     if (busy || note.trashed) return
+    setExpandedPaths(paths => paths.has(note.path) ? paths : new Set(paths).add(note.path))
     editInline(note)
     setInlineEdit({ path: note.path, target })
     setFocusedNoteId(null)
@@ -246,7 +248,10 @@ export function App() {
   function leaveInline() {
     setInlineEdit(null)
     setFullscreen(false)
-    if (inlineNote) setFocusedNoteId(inlineNote.id)
+    if (inlineNote) {
+      returningToCard.current = inlineNote.id
+      setFocusedNoteId(inlineNote.id)
+    }
   }
 
   function finishCard(blank = false, index = draftIndex) {
@@ -366,11 +371,14 @@ export function App() {
 
   useEffect(() => {
     if (!focusedNoteId) return
+    const returning = returningToCard.current === focusedNoteId
+    returningToCard.current = null
     const el = mainRef.current?.querySelector<HTMLElement>(`[data-note-id="${CSS.escape(focusedNoteId)}"]`)
     if (!el || el.contains(document.activeElement)) return
     const target = el.querySelector<HTMLElement>('.cn-entry-content') ?? el
     target.focus({ preventScroll: true })
-    target.scrollIntoView({ block: 'nearest' })
+    // The preview is still mounting. Scrolling its empty shell loses the reading position.
+    if (!returning) target.scrollIntoView({ block: 'nearest' })
   }, [focusedNoteId])
 
   useEffect(() => {

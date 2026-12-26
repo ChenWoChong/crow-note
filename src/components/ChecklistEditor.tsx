@@ -51,8 +51,22 @@ export function ChecklistEditor({
 
   useEffect(() => {
     const body = newInputRef.current?.closest('.cn-composer-body')
-    const input = resume?.row == null ? null : body?.querySelectorAll<HTMLInputElement>('.cn-checklist-input')[resume.row]
-    if (autoFocusNew && !readOnly) (input ?? newInputRef.current)?.focus()
+    const inputs = body?.querySelectorAll<HTMLInputElement>('.cn-checklist-input')
+    const input = resume?.row == null ? null : inputs?.[resume.row]
+    if (autoFocusNew && !readOnly) {
+      let target = input ?? newInputRef.current
+      const pane = body?.closest('.is-inline')?.closest('.cn-main')
+      if (pane && !input && target && inputs) {
+        // Keep focus on a visible row when the add row is off-screen.
+        const { top, bottom } = pane.getBoundingClientRect()
+        const visible = (el: HTMLElement) => {
+          const rect = el.getBoundingClientRect()
+          return rect.top >= top + 48 && rect.bottom <= bottom - 52
+        }
+        if (!visible(target)) target = Array.from(inputs).find(visible) ?? inputs[0]
+      }
+      target?.focus()
+    }
     if (input && resume?.selection) input.setSelectionRange(resume.selection.anchor, resume.selection.head)
     if (body && resume) body.scrollTop = resume.scroll
   }, [autoFocusNew, readOnly, resume])

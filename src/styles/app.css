@@ -209,6 +209,13 @@
   color: var(--cn-strong);
 }
 
+[data-slot='button'].is-pinned > svg,
+.cn-entry-content > .lucide-pin {
+  color: var(--cn-strong);
+  fill: currentColor;
+  transform: rotate(30deg);
+}
+
 html,
 body,
 #root {
@@ -915,6 +922,19 @@ body,
   padding: 28px 24px 80px;
 }
 
+/* Keep the sticky editor controls flush with the edges of the scrollport. */
+.cn-main:has(.is-inline) {
+  padding-block: 0;
+}
+
+.cn-main:has(.is-inline) > .cn-notes-container {
+  padding-block: 28px 80px;
+}
+
+.cn-composer-frame + .cn-main:has(.is-inline) > .cn-notes-container {
+  padding-top: 16px;
+}
+
 .cn-feedback {
   position: fixed;
   left: 24px;
@@ -1110,7 +1130,7 @@ body,
   transition: box-shadow 200ms ease-in-out, background-color 180ms ease;
 }
 
-.cn-composer-wrap:not(.is-page) :is(.cn-composer-collapsed, .cn-composer-expanded):hover {
+.cn-composer-wrap:not(.is-page, .is-inline) :is(.cn-composer-collapsed, .cn-composer-expanded):hover {
   box-shadow: var(--cn-shadow-card-hover);
 }
 
@@ -1264,19 +1284,15 @@ body,
   border-radius: 0;
 }
 
-/* Keep the live editor inside its original grid cell, even at the right edge. */
+/* The expanded card and its editor share the grid and the history scroll area. */
 .cn-composer-wrap.is-inline {
   z-index: 6;
+  max-width: none;
+  outline: none;
 }
 
 .cn-composer-wrap.is-inline:has(.cn-popover) {
   z-index: 35;
-}
-
-.cn-composer-wrap.is-inline:focus-visible {
-  outline: none;
-  border-radius: var(--cn-radius-panel);
-  box-shadow: var(--cn-focus-ring);
 }
 
 .cn-composer-wrap.is-inline .cn-popover {
@@ -1286,17 +1302,24 @@ body,
 }
 
 .is-inline .cn-composer-expanded {
-  min-height: 184px;
-  max-height: min(520px, 50vh - 96px);
-  box-shadow: var(--cn-shadow-card-hover);
+  min-height: 144px;
+  max-height: none;
 }
 
-.cn-composer-frame:has(.cn-composer-collapsed) + .cn-main .is-inline .cn-composer-expanded {
-  max-height: min(520px, 100vh - 180px);
+.is-inline :is(.cn-composer-tools, .cn-composer-footer, .cn-format-bar) {
+  position: sticky;
+  z-index: 2;
+  background-color: inherit;
+}
+
+.is-inline :is(.cn-composer-tools, .cn-composer-footer):has(.cn-popover) {
+  z-index: 3;
 }
 
 .is-inline .cn-composer-tools {
+  top: 0;
   padding: 6px 8px;
+  border-radius: var(--cn-radius-panel) var(--cn-radius-panel) 0 0;
 }
 
 .is-inline .cn-note-toolbar-actions {
@@ -1314,17 +1337,23 @@ body,
 }
 
 .is-inline .cn-composer-body {
-  padding: 4px 18px 8px;
-  overscroll-behavior: contain;
+  padding: 4px 24px 6px;
+  overflow: visible;
 }
 
-.is-inline .cn-milkdown-host .milkdown .ProseMirror {
-  font: 14px/24px var(--cn-font);
+.is-inline :is(.cn-note-title-input, .cn-checklist-input) {
+  scroll-margin-block: 48px 52px;
+}
+
+.is-inline .cn-format-bar + .cn-document .cn-note-title-input {
+  scroll-margin-top: 88px;
 }
 
 .is-inline .cn-composer-footer {
+  bottom: 0;
   gap: 4px;
   padding: 6px 8px 8px;
+  border-radius: 0 0 var(--cn-radius-panel) var(--cn-radius-panel);
 }
 
 .is-inline .cn-composer-footer > button {
@@ -1332,6 +1361,7 @@ body,
 }
 
 .is-inline .cn-format-bar {
+  top: 40px;
   flex-wrap: nowrap;
   overflow-x: auto;
   padding-inline: 8px;
@@ -1524,6 +1554,19 @@ body,
   white-space: nowrap;
 }
 
+/* Reserve equal space on both sides so revealing the remove button never shifts the label. */
+.cn-chip:not(.cn-chip--reminder):has(> .cn-chip-remove) {
+  position: relative;
+  padding-inline: 16px;
+}
+
+.cn-chip:not(.cn-chip--reminder) > .cn-chip-remove {
+  position: absolute;
+  inset-inline-end: 0;
+  height: 100%;
+  margin: 0;
+}
+
 .cn-chip-remove {
   display: inline-flex;
   flex: none;
@@ -1644,11 +1687,11 @@ body,
   overflow-wrap: anywhere;
 }
 
-.cn-card[data-expanded='true'] .cn-card-image {
+:is(.cn-card, .is-inline)[data-expanded='true'] .cn-card-image {
   max-height: none;
 }
 
-.cn-card .cn-milkdown-host {
+:is(.cn-card, .is-inline) .cn-milkdown-host {
   overflow-x: auto;
 }
 
@@ -1707,7 +1750,8 @@ body,
 }
 
 .cn-card:focus-visible,
-.cn-card.is-selected {
+.cn-card.is-selected,
+.is-inline .cn-composer-expanded {
   outline: none;
   box-shadow: var(--cn-focus-ring), var(--cn-sheet-shadow);
 }
@@ -1749,8 +1793,11 @@ body,
   z-index: 4;
 }
 
-.cn-card-pin.is-pinned svg {
-  fill: var(--cn-focus);
+.cn-card-pin.is-pinned > svg,
+.is-inline .cn-composer-tools .is-pinned > svg {
+  width: 14px;
+  height: 14px;
+  stroke-width: 2;
 }
 
 .cn-card-pin:has(~ .cn-card-images) {
@@ -1775,7 +1822,8 @@ body,
   padding: 17px 18px 5px;
 }
 
-.cn-card-title {
+.cn-card-title,
+.is-inline .cn-document-title {
   margin: 0 0 8px;
   padding-right: 22px;
   font-size: 17px;
@@ -2695,11 +2743,10 @@ body,
   overflow: hidden;
 }
 
-.cn-entry-content svg { margin-left: auto; flex: none; transform: rotate(30deg); }
+.cn-entry-content svg { margin-left: auto; flex: none; }
 .cn-entry:hover { background: var(--cn-hover); }
 .cn-entry[data-current='true'] { background: var(--cn-pill-active); }
 .cn-entry[data-current='true'] .cn-entry-content { color: var(--cn-strong); font-weight: 600; }
-.cn-entry[data-current='true'] .cn-entry-content svg { fill: currentColor; }
 .cn-entry[data-focused='true'], .cn-entry-content:focus-visible { box-shadow: var(--cn-focus-ring); outline: none; }
 .cn-entry-select { position: absolute; top: 7px; right: 8px; opacity: 0; }
 .cn-entry:hover .cn-entry-select, .cn-entry-select:focus-visible, .cn-entry-select[aria-pressed='true'] { opacity: 1; }

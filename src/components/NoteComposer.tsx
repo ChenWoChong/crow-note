@@ -1,5 +1,5 @@
 import { Attachment } from './ImagePreview'
-import type { CardEditTarget } from './NoteCard'
+import { CardLinks, type CardEditTarget } from './NoteCard'
 import type { useCardDrafts } from '../hooks/useCardDrafts'
 import { DocumentRail } from './DocumentRail'
 import { DocumentInfo, DocumentStatus, DocumentTitle, DocumentToolbar } from './DocumentToolbar'
@@ -123,15 +123,20 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
       const editor = containerRef.current
       const history = editor?.closest('.cn-main')
       if (!inline || !editor || !history) return
-      editor.scrollIntoView({ block: 'nearest' })
       if (inlineTarget?.field === 'title') {
         const title = editor.querySelector<HTMLTextAreaElement>('.cn-note-title-input')
         title?.focus({ preventScroll: true })
         title?.setSelectionRange(inlineTarget.offset, inlineTarget.offset)
       }
-      // A change in column count can move the editor by several rows.
+      // Reflow can move a card to another row. Don't scroll away from a
+      // paragraph in view when the editor grows or Markdown finishes mounting.
       const observer = new ResizeObserver(() => {
-        if (editor.contains(document.activeElement)) editor.scrollIntoView({ block: 'nearest' })
+        if (!editor.contains(document.activeElement)) return
+        const card = editor.getBoundingClientRect()
+        const pane = history.getBoundingClientRect()
+        if (card.bottom < pane.top || card.top > pane.bottom) {
+          editor.scrollIntoView({ block: 'nearest' })
+        }
       })
       observer.observe(history)
       observer.observe(editor)
@@ -299,6 +304,11 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
         )}
       </div>
     )
+    const removeFromCard = (patch: Partial<SaveNotePayload>) => {
+      // The remove button unmounts. Keep Esc and save on this card.
+      if (inline) containerRef.current?.focus({ preventScroll: true })
+      onChange(patch)
+    }
     const chips = (reminder || labels.length > 0 || !page) && (
       <div className="cn-composer-chips">
         {reminder && (
@@ -306,7 +316,7 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
             className="cn-chip cn-chip--reminder" title={reminder}>
             <Clock size={12} />
             <span>{formatReminderDisplay(reminder)}</span>
-            <button type="button" className="cn-chip-remove" onClick={() => onChange({ reminder: null })} aria-label="移除提醒">
+            <button type="button" className="cn-chip-remove" onClick={() => removeFromCard({ reminder: null })} aria-label="移除提醒">
               <X size={11} />
             </button>
           </Badge>
@@ -315,10 +325,28 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
           <Badge key={label} variant="secondary" className="cn-chip" title={label}>
             <span>{label}</span>
             <button type="button" className="cn-chip-remove" aria-label={`移除标签 ${label}`}
-              onClick={() => onChange({ labels: labels.filter((l) => l !== label) })}>
+              onClick={() => removeFromCard({ labels: labels.filter((l) => l !== label) })}>
               <X size={11} />
             </button>
           </Badge>
+        ))}
+      </div>
+    )
+    const attachments = images.length > 0 && (
+      <div className={inline ? 'cn-card-images' : 'cn-note-images'}>
+        {images.map((src, idx) => (
+          <div key={src + idx} className="cn-note-image-wrap">
+            <Attachment src={src} card={inline} />
+            <button
+              type="button"
+              className="cn-image-remove"
+              onClick={() => removeFromCard({ images: images.filter((_, i) => i !== idx) })}
+              title="移除图片"
+              aria-label="移除图片"
+            >
+              <X size={13} />
+            </button>
+          </div>
         ))}
       </div>
     )
@@ -364,6 +392,7 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
       <div
         className={`cn-composer-wrap${page ? ' is-page' : ''}${inline ? ' is-inline' : ''}`}
         data-note-id={inline ? draft.id : undefined}
+        data-expanded={inline || undefined}
         tabIndex={inline ? -1 : undefined}
         role={inline ? 'group' : undefined}
         aria-label={inline ? '原地编辑笔记' : undefined}
@@ -399,6 +428,7 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
           inert={busy}
           style={page ? undefined : { backgroundColor: getNoteSurface(color) }}
         >
+          {inline && attachments}
           <div className={page ? 'cn-note-toolbar cn-document-header' : 'cn-note-toolbar cn-composer-tools'}>
             {page ? (
               <DocumentInfo name={title.trim() || draft.path?.split('/').pop() || ''} color={color}
@@ -417,7 +447,7 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
                   <Paperclip />
                 </Button>
                 {pinned && (
-                  <Button variant="ghost" size="icon" title="取消置顶" aria-label="取消置顶" className="is-pinned"
+                  <Button variant="ghost" size="icon" title="取消置顶" aria-label="取消置顶" aria-pressed className="is-pinned"
                     onClick={() => onChange({ pinned: false })}>
                     <Pin />
                   </Button>
@@ -427,7 +457,7 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
             <div className={page ? 'cn-note-toolbar-actions cn-document-actions' : 'cn-note-toolbar-actions'}>
               {page && (
                 <>
-                  <Button variant="ghost" size="icon" className={pinned ? 'is-pinned' : ''}
+                  <Button variant="ghost" size="icon" className={pinned ? 'is-pinned' : ''} aria-pressed={pinned}
                     title={pinned ? '取消置顶' : '置顶记事'} aria-label={pinned ? '取消置顶' : '置顶记事'}
                     onClick={() => onChange({ pinned: !pinned, archived: false })}>
                     <Pin />
@@ -533,6 +563,9 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
                 if (event.target.matches('.cn-checklist-input')) {
                   row.current = Array.from(event.currentTarget.querySelectorAll('.cn-checklist-input')).indexOf(event.target)
                 }
+                if (inline && event.target.matches('.cn-note-title-input, .cn-checklist-input')) {
+                  event.target.scrollIntoView({ block: 'nearest' })
+                }
               }} onClick={(event) => {
               if (event.target === event.currentTarget) focus()
             }}>
@@ -540,24 +573,7 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
                 <DocumentTitle title={title} onChange={next => onChange({ title: next })} onEnter={focus} />
               )}
               {page && chips}
-              {images.length > 0 && (
-                <div className="cn-note-images">
-                  {images.map((src, idx) => (
-                    <div key={src + idx} className="cn-note-image-wrap">
-                      <Attachment src={src} />
-                      <button
-                        type="button"
-                        className="cn-image-remove"
-                        onClick={() => onChange({ images: images.filter((_, i) => i !== idx) })}
-                        title="移除图片"
-                        aria-label="移除图片"
-                      >
-                        <X size={13} />
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              )}
+              {!inline && attachments}
               {isChecklist ? (
                 <ChecklistEditor value={content} autoFocusNew={focusOnMount && inlineTarget?.field !== 'title'} resume={resume}
                   onChange={(value) => onChange({ content: value })} />
@@ -577,11 +593,12 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
             </div>
             {page && <DocumentStatus content={content} onOpenShortcuts={onOpenShortcuts} />}
           </div>
+          {inline && <CardLinks title={title} content={content} />}
           {!page && (
             <div className="cn-composer-footer">
               {labelPicker}{chips}
               {onCloseInline ? (
-                <Button variant="ghost" size="sm" title="退出编辑并保留草稿 (Esc)" onClick={onCloseInline}>收起</Button>
+                <Button variant="ghost" size="sm" title="取消编辑，保留草稿 (Esc)" onClick={onCloseInline}>取消</Button>
               ) : draftPicker}
               {saveButton}
             </div>

@@ -14,7 +14,6 @@ import {
   Moon,
   Palette,
   Pin,
-  PinOff,
   RefreshCw,
   Search,
   Settings,
@@ -182,9 +181,11 @@ export function AppHeader({
             variant="ghost"
             size="icon-lg"
             onClick={onBulkPin}
+            className={allPinned ? 'is-pinned' : ''}
+            aria-pressed={allPinned}
             title={allPinned ? '取消置顶' : '置顶'}
           >
-            {allPinned ? <PinOff size={19} /> : <Pin size={19} />}
+            <Pin size={19} />
           </Button>
           <div className="cn-popover-anchor" ref={menu === 'color' ? menuAnchor : null}>
             <Button

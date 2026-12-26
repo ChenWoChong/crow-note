@@ -401,10 +401,26 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
       if (!readOnly) crepe.editor.use(nativeCaret)
       crepe.setReadonly(readOnly)
 
+      // Inline cards scroll with the grid. The formatting bar can be toggled
+      // without recreating the editor, so read the tools' combined height live.
+      const inline = root.closest('.is-inline')
+      const history = inline?.closest('.cn-main')
+      const tools = inline?.querySelector<HTMLElement>('.cn-composer-tools')
+      const footer = inline?.querySelector<HTMLElement>('.cn-composer-footer')
+      const inset = {
+        get top() {
+          const format = inline?.querySelector<HTMLElement>('.cn-format-bar')
+          return (tools?.offsetHeight ?? 0) + (format?.offsetHeight ?? 0) + 8
+        },
+        get bottom() { return (footer?.offsetHeight ?? 0) + 10 },
+        right: 0, left: 0,
+      }
+
       // The bundled Markdown listener waits 200 ms and drops pending changes on destroy.
       // Keep the draft current even when the next index entry is clicked immediately.
       const syncFormat = (state: EditorState) => formatRef.current?.(readFormat(state))
       crepe.editor.use($prose((ctx) => new Plugin({
+        props: history ? { scrollThreshold: inset, scrollMargin: inset } : {},
         view: view => {
           if (!readOnly) syncFormat(view.state)
           return {
@@ -461,13 +477,22 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
             const head = doc.resolve(saved.head)
             selection = view.someProp('createSelectionBetween', create => create(view, anchor, head))
               ?? TextSelection.between(anchor, head)
+          } else if (history) {
+            // The pencil and F2 have no click offset. Start in the visible text
+            // instead of jumping to the last line of a long article.
+            const pane = history.getBoundingClientRect()
+            const text = root.getBoundingClientRect()
+            if (text.bottom > pane.bottom - inset.bottom || text.top < pane.top) {
+              const hit = view.posAtCoords({ left: text.left + 4, top: Math.max(text.top + 8, pane.top + inset.top + 32) })
+              selection = hit ? Selection.near(doc.resolve(hit.pos)) : Selection.atStart(doc)
+            }
           }
           if (focus) view.focus()
           const restore = () => {
             if (disposed || view.state.doc !== doc || view.composing) return
             const tr = view.state.tr.setSelection(selection)
             const body = root.closest('.cn-composer-body')
-            if (place && textOffset.current == null && body) {
+            if (place && textOffset.current == null && body && !history) {
               view.dispatch(tr)
               body.scrollTop = place.scroll
             } else view.dispatch(tr.scrollIntoView())

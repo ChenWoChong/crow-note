@@ -437,7 +437,7 @@ export function NoteModal({
               </>
             ) : (
               <>
-                <Button variant="ghost" size="icon" className={note.pinned ? 'is-pinned' : ''}
+                <Button variant="ghost" size="icon" className={note.pinned ? 'is-pinned' : ''} aria-pressed={note.pinned}
                   onClick={() => void onPatch(draft, { pinned: !note.pinned, archived: false })}
                   title={note.pinned ? '取消置顶' : '置顶记事'} aria-label={note.pinned ? '取消置顶' : '置顶记事'}>
                   <Pin />
