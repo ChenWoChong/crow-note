@@ -129,50 +129,43 @@ export function useNoteVault() {
     setToast(null)
   }, [])
 
-  const setRoute = useCallback((nextRoute: AppRoute) => {
-    if (nextRoute.kind !== 'search') {
-      lastNonSearchRouteRef.current = nextRoute
-    }
-    setRouteState(nextRoute)
-    setSelectedIds([])
-    const targetHash = toHashRoute(nextRoute)
-    if (window.location.hash !== targetHash) {
-      window.location.hash = targetHash
-    }
-  }, [])
-
-  const enterSearchMode = useCallback(() => {
-    if (route.kind !== 'search') {
-      lastNonSearchRouteRef.current = route
-      setRoute({ kind: 'search' })
-    }
-  }, [route, setRoute])
-
-  const exitSearchMode = useCallback(() => {
+  const clearSearch = useCallback(() => {
     setSearchQuery('')
     setColorFilter(null)
     setLabelFilter(null)
     setTypeFilter(null)
-    if (route.kind === 'search') {
-      setRoute(lastNonSearchRouteRef.current)
+  }, [])
+
+  const applyRoute = useCallback((nextRoute: AppRoute) => {
+    if (nextRoute.kind !== 'search') {
+      lastNonSearchRouteRef.current = nextRoute
+      clearSearch()
     }
+    setRouteState(nextRoute)
+    setSelectedIds([])
+  }, [clearSearch])
+
+  const setRoute = useCallback((nextRoute: AppRoute) => {
+    applyRoute(nextRoute)
+    const targetHash = toHashRoute(nextRoute)
+    if (window.location.hash !== targetHash) window.location.hash = targetHash
+  }, [applyRoute])
+
+  const enterSearchMode = useCallback(() => {
+    if (route.kind !== 'search') setRoute({ kind: 'search' })
+    else if (selectedIds.length) setSelectedIds([])
+  }, [route.kind, selectedIds.length, setRoute])
+
+  const exitSearchMode = useCallback(() => {
+    if (route.kind === 'search') setRoute(lastNonSearchRouteRef.current)
   }, [route.kind, setRoute])
 
   useEffect(() => {
-    if (!window.location.hash) {
-      window.location.hash = toHashRoute(route)
-    }
-    const onHashChange = () => {
-      const parsed = parseHashRoute(window.location.hash)
-      if (parsed.kind !== 'search') {
-        lastNonSearchRouteRef.current = parsed
-      }
-      setRouteState(parsed)
-      setSelectedIds([])
-    }
+    if (!window.location.hash) window.location.hash = toHashRoute(route)
+    const onHashChange = () => applyRoute(parseHashRoute(window.location.hash))
     window.addEventListener('hashchange', onHashChange)
     return () => window.removeEventListener('hashchange', onHashChange)
-  }, [route])
+  }, [applyRoute, route])
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme
@@ -526,6 +519,10 @@ export function useNoteVault() {
       if (route.kind === 'label' && route.label === oldName) {
         setRoute({ kind: 'label', label: clean })
       }
+      const previous = lastNonSearchRouteRef.current
+      if (previous.kind === 'label' && previous.label === oldName) {
+        lastNonSearchRouteRef.current = { kind: 'label', label: clean }
+      }
       if (labelFilter === oldName) {
         setLabelFilter(clean)
       }
@@ -541,6 +538,10 @@ export function useNoteVault() {
       setLabels(ws.labels)
       if (route.kind === 'label' && route.label === name) {
         setRoute({ kind: 'home' })
+      }
+      const previous = lastNonSearchRouteRef.current
+      if (previous.kind === 'label' && previous.label === name) {
+        lastNonSearchRouteRef.current = { kind: 'home' }
       }
       if (labelFilter === name) {
         setLabelFilter(null)
@@ -676,6 +677,7 @@ export function useNoteVault() {
     setRoute,
     enterSearchMode,
     exitSearchMode,
+    clearSearch,
     theme,
     setTheme,
     viewMode,

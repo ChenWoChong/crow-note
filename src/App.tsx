@@ -82,6 +82,7 @@ export function App() {
     setRoute,
     enterSearchMode,
     exitSearchMode,
+    clearSearch,
     theme,
     setTheme,
     viewMode,
@@ -500,6 +501,7 @@ export function App() {
         onTypeFilterChange={setTypeFilter}
         onEnterSearch={enterSearchMode}
         onExitSearch={exitSearchMode}
+        onClearSearch={clearSearch}
         viewMode={viewMode}
         onToggleViewMode={() => setViewMode((prev) => (prev === 'grid' ? 'list' : 'grid'))}
         theme={theme}

@@ -37,6 +37,7 @@ interface AppHeaderProps {
   onTypeFilterChange: (type: SearchTypeFilter | null) => void
   onEnterSearch: () => void
   onExitSearch: () => void
+  onClearSearch: () => void
   viewMode: ViewMode
   onToggleViewMode: () => void
   theme: ThemeMode
@@ -78,6 +79,7 @@ export function AppHeader({
   onTypeFilterChange,
   onEnterSearch,
   onExitSearch,
+  onClearSearch,
   viewMode,
   onToggleViewMode,
   theme,
@@ -129,6 +131,10 @@ export function AppHeader({
   const vaultName = isDefaultVault ? '默认库' : vaultPath?.split(/[\\/]/).filter(Boolean).at(-1) ?? '笔记库'
   const inSearch = route.kind === 'search'
   const hasAnyFilter = Boolean(searchQuery || colorFilter || labelFilter || typeFilter)
+
+  useEffect(() => {
+    if (!inSearch) searchInputRef.current?.blur()
+  }, [inSearch])
 
   if (selectedCount > 0) {
     return (
@@ -327,6 +333,7 @@ export function AppHeader({
             type="text"
             className="cn-search-input"
             placeholder="搜索"
+            aria-label="搜索记事"
             value={searchQuery}
             onFocus={onEnterSearch}
             onChange={(event) => {
@@ -346,10 +353,7 @@ export function AppHeader({
               type="button"
               className="cn-icon-btn"
               onClick={() => {
-                onSearchChange('')
-                onColorFilterChange(null)
-                onLabelFilterChange(null)
-                onTypeFilterChange(null)
+                onClearSearch()
                 searchInputRef.current?.focus()
               }}
               title="清除搜索条件"
