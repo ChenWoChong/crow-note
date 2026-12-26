@@ -1,6 +1,42 @@
 import { useLayoutEffect, useState, type RefObject } from 'react'
 import { isComposing } from '../lib/shortcuts'
 
+function followTrigger(panel: HTMLElement, trigger: HTMLElement) {
+  const edge = 12
+  const gap = 4
+  const main = trigger.closest('.cn-main')
+  const place = () => {
+    const rect = trigger.getBoundingClientRect()
+    const topLimit = (main?.getBoundingClientRect().top ?? 0) + edge
+    const bottomLimit = window.innerHeight - edge
+    const rightLimit = window.innerWidth - edge
+    const below = bottomLimit - rect.bottom - gap
+    const above = rect.top - gap - topLimit
+    const flip = below < panel.scrollHeight && above > below
+    const room = Math.min(bottomLimit - topLimit, flip ? above : below)
+    panel.style.maxHeight = `${Math.max(0, room)}px`
+    const width = panel.offsetWidth
+    const height = panel.offsetHeight
+    const alignRight = panel.classList.contains('cn-settings-menu') || rect.left + width > rightLimit
+    const left = alignRight ? rect.right - width : rect.left
+    const top = flip ? rect.top - gap - height : rect.bottom + gap
+    panel.style.left = `${Math.max(edge, Math.min(left, rightLimit - width))}px`
+    panel.style.top = `${Math.max(topLimit, Math.min(top, bottomLimit - height))}px`
+  }
+  place()
+  const observer = new ResizeObserver(place)
+  observer.observe(panel)
+  observer.observe(trigger)
+  if (main) observer.observe(main)
+  window.addEventListener('resize', place)
+  window.addEventListener('scroll', place, true)
+  return () => {
+    observer.disconnect()
+    window.removeEventListener('resize', place)
+    window.removeEventListener('scroll', place, true)
+  }
+}
+
 export function usePopover<T extends string>(owner: RefObject<HTMLElement | null>) {
   const [open, setOpen] = useState<T | null>(null)
 
@@ -46,6 +82,7 @@ export function usePopover<T extends string>(owner: RefObject<HTMLElement | null
       items[(next + items.length) % items.length].focus()
     }
 
+    const stopFollowing = followTrigger(panel, trigger)
     const initial = panel.querySelector<HTMLElement>('.cn-label-search-input, .is-active')
       ?? panel.querySelector<HTMLElement>('button:enabled, input:enabled')
     initial?.focus({ preventScroll: true })
@@ -53,6 +90,7 @@ export function usePopover<T extends string>(owner: RefObject<HTMLElement | null
     document.addEventListener('focusin', outside)
     window.addEventListener('keydown', onKeyDown, true)
     return () => {
+      stopFollowing()
       document.removeEventListener('pointerdown', outside, true)
       document.removeEventListener('focusin', outside)
       window.removeEventListener('keydown', onKeyDown, true)

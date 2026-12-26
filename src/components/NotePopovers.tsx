@@ -117,7 +117,7 @@ export function LabelPickerPopover({
                 checked={checked}
                 onChange={() => onToggleLabel(label)}
               />
-              <span>{label}</span>
+              <span title={label}>{label}</span>
             </label>
           )
         })}
@@ -133,7 +133,7 @@ export function LabelPickerPopover({
           }}
         >
           <Plus size={14} />
-          <span>
+          <span title={trimmed}>
             创建“<strong>{trimmed}</strong>”
           </span>
         </button>

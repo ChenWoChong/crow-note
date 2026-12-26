@@ -1307,9 +1307,11 @@ body,
 }
 
 .cn-popover {
-  position: absolute;
-  top: calc(100% + 4px);
-  left: 0;
+  position: fixed;
+  width: max-content;
+  max-width: calc(100vw - 24px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
   background: var(--cn-surface);
   border-radius: 8px;
   box-shadow: var(--cn-shadow-popover);
@@ -1326,8 +1328,6 @@ body,
 }
 
 .cn-settings-menu {
-  left: auto;
-  right: 0;
   min-width: 210px;
 }
 
@@ -1408,7 +1408,7 @@ body,
 }
 
 .cn-label-popover {
-  min-width: 225px;
+  width: 252px;
   padding: 8px 0 6px;
 }
 
@@ -1450,6 +1450,13 @@ body,
   cursor: pointer;
 }
 
+.cn-label-option span,
+.cn-label-create-btn span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .cn-label-option:hover {
   background: var(--cn-hover);
 }
@@ -1474,7 +1481,7 @@ body,
 }
 
 .cn-reminder-popover {
-  min-width: 240px;
+  width: 280px;
 }
 
 .cn-reminder-item {
