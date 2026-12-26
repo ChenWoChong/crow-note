@@ -1,0 +1,72 @@
+import { useLayoutEffect, useRef } from 'react'
+
+// WKWebView can pan the visual viewport as well as shrink it when showing the keyboard.
+export function useViewport() {
+  const root = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const viewport = window.visualViewport
+    const element = root.current
+    if (!element || !viewport) return
+    const update = () => {
+      if (viewport.scale !== 1) return
+      const keyboard = window.innerHeight - viewport.height > 90
+      element.toggleAttribute('data-keyboard', keyboard)
+      element.style.height = keyboard ? `${viewport.height}px` : ''
+      element.style.top = keyboard ? `${viewport.offsetTop}px` : ''
+    }
+    update()
+    viewport.addEventListener('resize', update)
+    viewport.addEventListener('scroll', update)
+    window.addEventListener('resize', update)
+    return () => {
+      viewport.removeEventListener('resize', update)
+      viewport.removeEventListener('scroll', update)
+      window.removeEventListener('resize', update)
+    }
+  }, [])
+  return root
+}
+
+export function useCaretScroll() {
+  const scroll = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const container = scroll.current
+    if (!container) return
+    let frame = 0
+    const follow = () => {
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(() => {
+        const active = document.activeElement
+        if (!active || !container.contains(active)) return
+        let cursor = active.getBoundingClientRect()
+        if (active instanceof HTMLElement && active.isContentEditable) {
+          const selection = window.getSelection()
+          if (!selection?.rangeCount || !selection.isCollapsed || !active.contains(selection.focusNode)) return
+          const range = selection.getRangeAt(0)
+          const rect = range.getBoundingClientRect()
+          const parent = range.endContainer.nodeType === Node.ELEMENT_NODE
+            ? range.endContainer as HTMLElement : range.endContainer.parentElement
+          cursor = rect.height ? rect : parent?.getBoundingClientRect() ?? cursor
+        }
+        const bounds = container.getBoundingClientRect()
+        const top = cursor.top - bounds.top - 10
+        const bottom = cursor.bottom - bounds.bottom + 18
+        if (bottom > 0) container.scrollTop += bottom
+        else if (top < 0) container.scrollTop += top
+      })
+    }
+    const resize = new ResizeObserver(follow)
+    resize.observe(container)
+    document.addEventListener('selectionchange', follow)
+    container.addEventListener('input', follow)
+    container.addEventListener('focusin', follow)
+    return () => {
+      resize.disconnect()
+      cancelAnimationFrame(frame)
+      document.removeEventListener('selectionchange', follow)
+      container.removeEventListener('input', follow)
+      container.removeEventListener('focusin', follow)
+    }
+  }, [])
+  return scroll
+}

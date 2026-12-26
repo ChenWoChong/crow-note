@@ -25,10 +25,11 @@ export function TrashConfirmation({ vault, note, close }: {
   )
 }
 
-export function NoteActions({ vault, note, close }: {
+export function NoteActions({ vault, note, close, detail = false }: {
   vault: Vault
   note: Note
   close: () => void
+  detail?: boolean
 }) {
   const [confirm, setConfirm] = useState(false)
   const run = (operation: () => Promise<unknown>) => {
@@ -46,6 +47,10 @@ export function NoteActions({ vault, note, close }: {
   return (
     <>
       <Sheet title="记事操作" close={close}>
+        {detail && <div className="cn-ios-file-info">
+          <span>{note.fileName}</span>
+          <span>更新于 {new Date(note.updatedAt).toLocaleString('zh-CN')}</span>
+        </div>}
         {note.trashed ? (
           <>
             <Row icon={RotateCcw} onClick={() => run(() => vault.restoreFromTrash(note))}>还原</Row>
@@ -53,17 +58,20 @@ export function NoteActions({ vault, note, close }: {
           </>
         ) : (
           <>
-            <Row icon={note.pinned ? PinOff : Pin}
-              onClick={() => run(() => vault.patchNote(note, { pinned: !note.pinned }))}>
+            {!detail && <Row icon={note.pinned ? PinOff : Pin}
+              onClick={() => run(() => vault.patchNote(note, { pinned: !note.pinned, archived: false }))}>
               {note.pinned ? '取消置顶' : '置顶'}
-            </Row>
-            <Row icon={note.archived ? ArchiveRestore : Archive}
-              onClick={() => run(() => vault.toggleArchive(note))}>
+            </Row>}
+            <Row icon={note.archived ? ArchiveRestore : Archive} onClick={() => run(async () => {
+              if (await vault.toggleArchive(note) && detail) vault.setActiveNoteId(null)
+            })}>
               {note.archived ? '取消归档' : '归档'}
             </Row>
             <Row icon={Copy} onClick={() => run(copy)}>复制 Markdown</Row>
             <Row icon={CopyPlus} onClick={() => run(() => vault.duplicateNote(note))}>制作副本</Row>
-            <Row icon={Trash2} danger onClick={() => run(() => vault.moveToTrash(note))}>移至回收站</Row>
+            <Row icon={Trash2} danger onClick={() => run(async () => {
+              if (await vault.moveToTrash(note) && detail) vault.setActiveNoteId(null)
+            })}>移至回收站</Row>
           </>
         )}
       </Sheet>

@@ -1,18 +1,19 @@
 import { AlertCircle, X, type LucideIcon } from 'lucide-react'
-import { useRef, type ButtonHTMLAttributes, type ReactNode } from 'react'
+import { useRef, type ComponentProps, type ReactNode } from 'react'
+import { Button } from '../components/ui/button'
 import { useModalFocus } from '../hooks/useModalFocus'
 import { feedback, type Vault } from './device'
 
-type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement>
+type ButtonProps = ComponentProps<typeof Button>
 
 export function IconButton({ label, icon: Icon, className = '', ...props }: ButtonProps & {
   label: string
   icon: LucideIcon
 }) {
   return (
-    <button type="button" className={`cn-ios-icon ${className}`} aria-label={label} {...props}>
+    <Button variant="ghost" size="icon-lg" className={`cn-ios-icon ${className}`} aria-label={label} {...props}>
       <Icon size={21} aria-hidden />
-    </button>
+    </Button>
   )
 }
 
@@ -22,11 +23,11 @@ export function Row({ icon: Icon, children, trailing, danger, ...props }: Button
   danger?: boolean
 }) {
   return (
-    <button type="button" className="cn-ios-row" data-danger={danger || undefined} {...props}>
+    <Button variant={danger ? 'destructive' : 'ghost'} className="cn-ios-row" data-danger={danger || undefined} {...props}>
       <Icon size={20} aria-hidden />
       <span>{children}</span>
       {trailing !== undefined && <span className="cn-ios-trailing">{trailing}</span>}
-    </button>
+    </Button>
   )
 }
 

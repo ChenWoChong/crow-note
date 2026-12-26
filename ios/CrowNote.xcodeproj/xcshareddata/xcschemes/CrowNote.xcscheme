@@ -5,9 +5,22 @@
       <BuildActionEntry buildForTesting="YES" buildForRunning="YES" buildForProfiling="YES" buildForArchiving="YES" buildForAnalyzing="YES">
         <BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="CD0000000000000000000040" BuildableName="CrowNote.app" BlueprintName="CrowNote" ReferencedContainer="container:CrowNote.xcodeproj"/>
       </BuildActionEntry>
+      <BuildActionEntry buildForTesting="YES" buildForRunning="NO" buildForProfiling="NO" buildForArchiving="NO" buildForAnalyzing="NO">
+        <BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="CD0000000000000000000041" BuildableName="CrowNoteUITests.xctest" BlueprintName="CrowNoteUITests" ReferencedContainer="container:CrowNote.xcodeproj"/>
+      </BuildActionEntry>
     </BuildActionEntries>
   </BuildAction>
-  <TestAction buildConfiguration="Debug" shouldUseLaunchSchemeArgsEnv="YES"><Testables/></TestAction>
+  <TestAction buildConfiguration="Debug" shouldUseLaunchSchemeArgsEnv="NO">
+    <EnvironmentVariables>
+      <EnvironmentVariable key="OS_ACTIVITY_MODE" value="disable" isEnabled="YES"/>
+      <EnvironmentVariable key="OS_ACTIVITY_DT_MODE" value="NO" isEnabled="YES"/>
+    </EnvironmentVariables>
+    <Testables>
+      <TestableReference skipped="NO">
+        <BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="CD0000000000000000000041" BuildableName="CrowNoteUITests.xctest" BlueprintName="CrowNoteUITests" ReferencedContainer="container:CrowNote.xcodeproj"/>
+      </TestableReference>
+    </Testables>
+  </TestAction>
   <LaunchAction buildConfiguration="Debug" useCustomWorkingDirectory="NO" launchStyle="0" debugDocumentVersioning="YES">
     <BuildableProductRunnable runnableDebuggingMode="0">
       <BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="CD0000000000000000000040" BuildableName="CrowNote.app" BlueprintName="CrowNote" ReferencedContainer="container:CrowNote.xcodeproj"/>
