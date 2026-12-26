@@ -338,7 +338,9 @@ export const NoteCard = memo(function NoteCard({
           <Badge variant="secondary" className="cn-card-editing">编辑中</Badge>
         ) : null}
         {note.title ? (
-          <h3 className="cn-card-title">{highlightText(note.title, searchQuery)}</h3>
+          <h3 className="cn-card-title" title={expanded ? undefined : note.title}>
+            {highlightText(note.title, searchQuery)}
+          </h3>
         ) : null}
 
         {note.isChecklist ? (
