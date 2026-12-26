@@ -3,8 +3,10 @@ import type { Appearance } from '../hooks/usePhonePreferences'
 import type { useNoteVault } from '../hooks/useNoteVault'
 import type { ThemeMode } from '../types/note'
 
+export type OpenMode = 'edit' | 'color' | 'labels' | 'reminder'
+
 export type Vault = ReturnType<typeof useNoteVault> & {
-  setActiveNoteId: (id: string | null) => void
+  setActiveNoteId: (id: string | null, mode?: OpenMode) => void
 }
 
 type Feedback = 'tap' | 'impact' | 'success' | ThemeMode | 'system'

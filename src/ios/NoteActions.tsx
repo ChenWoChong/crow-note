@@ -1,9 +1,12 @@
-import { Archive, ArchiveRestore, Copy, CopyPlus, Pin, PinOff, RotateCcw, Trash2 } from 'lucide-react'
+import {
+  Archive, ArchiveRestore, Bell, Copy, CopyPlus, Hash, Palette, Pencil, Pin, PinOff, RotateCcw, Trash2,
+} from 'lucide-react'
 import { useState } from 'react'
 import { ConfirmDialog } from '../components/ConfirmDialog'
 import type { Note } from '../types/note'
+import { stripMarkdownSyntax } from '../lib/notes'
 import { Row, Sheet } from './Controls'
-import type { Vault } from './device'
+import type { OpenMode, Vault } from './device'
 
 export function TrashConfirmation({ vault, note, close }: {
   vault: Vault
@@ -32,6 +35,11 @@ export function NoteActions({ vault, note, close, detail = false }: {
   detail?: boolean
 }) {
   const [confirm, setConfirm] = useState(false)
+  const edit = (mode: OpenMode) => {
+    if (note.trashed) return
+    close()
+    vault.setActiveNoteId(note.id, mode)
+  }
   const run = (operation: () => Promise<unknown>) => {
     close()
     void operation()
@@ -47,10 +55,6 @@ export function NoteActions({ vault, note, close, detail = false }: {
   return (
     <>
       <Sheet title="记事操作" close={close}>
-        {detail && <div className="cn-ios-file-info">
-          <span>{note.fileName}</span>
-          <span>更新于 {new Date(note.updatedAt).toLocaleString('zh-CN')}</span>
-        </div>}
         {note.trashed ? (
           <>
             <Row icon={RotateCcw} onClick={() => run(() => vault.restoreFromTrash(note))}>还原</Row>
@@ -58,6 +62,9 @@ export function NoteActions({ vault, note, close, detail = false }: {
           </>
         ) : (
           <>
+            {!detail && <Row icon={Pencil} onClick={() => edit('edit')}>编辑</Row>}
+            <Row icon={Copy} onClick={() => run(copy)}>复制 Markdown</Row>
+            <Row icon={CopyPlus} onClick={() => run(() => vault.duplicateNote(note))}>制作副本</Row>
             {!detail && <Row icon={note.pinned ? PinOff : Pin}
               onClick={() => run(() => vault.patchNote(note, { pinned: !note.pinned, archived: false }))}>
               {note.pinned ? '取消置顶' : '置顶'}
@@ -67,13 +74,20 @@ export function NoteActions({ vault, note, close, detail = false }: {
             })}>
               {note.archived ? '取消归档' : '归档'}
             </Row>
-            <Row icon={Copy} onClick={() => run(copy)}>复制 Markdown</Row>
-            <Row icon={CopyPlus} onClick={() => run(() => vault.duplicateNote(note))}>制作副本</Row>
+            {!detail && <>
+              <Row icon={Hash} onClick={() => edit('labels')}>添加标签</Row>
+              <Row icon={Bell} onClick={() => edit('reminder')}>设置提醒</Row>
+              <Row icon={Palette} onClick={() => edit('color')}>记事颜色</Row>
+            </>}
             <Row icon={Trash2} danger onClick={() => run(async () => {
               if (await vault.moveToTrash(note) && detail) vault.setActiveNoteId(null)
             })}>移至回收站</Row>
           </>
         )}
+        <div className="cn-ios-file-info">
+          {detail && <span>{note.fileName}</span>}
+          <span>{Array.from(stripMarkdownSyntax(note.content)).length} 字 · 更新于 {new Date(note.updatedAt).toLocaleString('zh-CN')}</span>
+        </div>
       </Sheet>
       {confirm && <TrashConfirmation vault={vault} note={note} close={() => setConfirm(false)} />}
     </>

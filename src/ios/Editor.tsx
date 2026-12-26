@@ -1,6 +1,6 @@
 import {
   Bell, ChevronLeft, Ellipsis, Hash, ImagePlus, KeyboardOff, ListChecks, Palette,
-  Pin, Redo2, RotateCcw, Trash2, Type, Undo2, X,
+  Pin, Redo2, RotateCcw, Trash2, Type, Undo2,
 } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ConfirmDialog } from '../components/ConfirmDialog'
@@ -10,15 +10,16 @@ import { Button } from '../components/ui/button'
 import { useModalFocus } from '../hooks/useModalFocus'
 import {
   checklistToMarkdown, formatReminderDisplay, getNoteSurface, isReminderOverdue,
-  markdownToChecklist, resolveImageSrc,
+  markdownToChecklist,
 } from '../lib/notes'
 import { hasPrimaryModifier, isComposing } from '../lib/shortcuts'
 import type { Note } from '../types/note'
 import type { Creation } from './captureActions'
-import { BottomBar, IconButton, Sheet } from './Controls'
-import { feedback, type Vault } from './device'
+import { BottomBar, IconButton } from './Controls'
+import { feedback, type OpenMode, type Vault } from './device'
 import { Metadata } from './Metadata'
 import { NoteActions, TrashConfirmation } from './NoteActions'
+import { Photos } from './Photos'
 import { TouchChecklist } from './TouchChecklist'
 import { slideOut, useBackSwipe } from './useBackSwipe'
 import { useDraft } from './useDraft'
@@ -31,16 +32,16 @@ export { QuickComposer } from './QuickComposer'
 interface EditorProps extends Creation {
   vault: Vault
   note?: Note
+  mode?: OpenMode
   close: (savedId?: string) => void
 }
 
-export function Editor({ vault, note, initial, files, resume, close }: EditorProps) {
+export function Editor({ vault, note, initial, files, resume, mode, close }: EditorProps) {
   const { draft, editor, read, readOnly, change, status, save, savedNote, images, hasContent } = useDraft(vault, initial, note)
   const [format, setFormat] = useState(false)
   const [converted, setConverted] = useState(false)
   const [selection, setSelection] = useState<EditorFormat>()
-  const [panel, setPanel] = useState<Panel>(null)
-  const [photo, setPhoto] = useState<number | null>(null)
+  const [panel, setPanel] = useState<Panel>(readOnly || mode === 'edit' ? null : mode ?? null)
   const [busy, setBusy] = useState(false)
   const locking = useRef(false)
   const root = useRef<HTMLDivElement>(null)
@@ -78,7 +79,7 @@ export function Editor({ vault, note, initial, files, resume, close }: EditorPro
     setBusy(false)
   }
   useModalFocus(() => void finish(), root)
-  const swipe = useBackSwipe(async () => { if (!panel && photo === null) await finish() })
+  const swipe = useBackSwipe(async () => { if (!panel) await finish() })
 
   useLayoutEffect(() => {
     const field = title.current
@@ -166,22 +167,17 @@ export function Editor({ vault, note, initial, files, resume, close }: EditorPro
                     focusBody()
                   }} />}
             {draft.isChecklist ? (
-              <TouchChecklist initial={draft.content} autoFocus={!note || converted} readOnly={readOnly}
+              <TouchChecklist initial={draft.content} autoFocus={!note || converted || mode === 'edit'} readOnly={readOnly}
                 onChange={(content) => change({ content })} />
             ) : (
               <NoteMilkdown ref={editor} notePath={note?.path} initialValue={draft.content} resume={resume}
-                autoFocus={converted || (!note && !files)} readOnly={readOnly}
+                autoFocus={converted || mode === 'edit' || (!note && !files)} readOnly={readOnly}
                 onFormatChange={setSelection}
                 placeholder={readOnly ? '' : '写下此刻的想法…'} onChange={(content) => change({ content })} />
             )}
             {draft.images.length > 0 && (
-              <div className="cn-ios-photos">
-                {draft.images.map((src, index) => (
-                  <button key={src + index} aria-label={`查看图片 ${index + 1}`} onClick={() => setPhoto(index)}>
-                    <img src={resolveImageSrc(src)} alt="" />
-                  </button>
-                ))}
-              </div>
+              <Photos images={draft.images} remove={readOnly ? undefined : index =>
+                change({ images: draft.images.filter((_, i) => i !== index) })} />
             )}
             {hasMetadata && (
               <div className="cn-ios-tags">
@@ -242,15 +238,6 @@ export function Editor({ vault, note, initial, files, resume, close }: EditorPro
         onConfirm={() => void finish('discard')} onCancel={() => setPanel(null)} />}
       {(panel === 'labels' || panel === 'reminder' || panel === 'color') && (
         <Metadata vault={vault} draft={draft} panel={panel} change={change} close={() => setPanel(null)} />
-      )}
-      {photo !== null && (
-        <Sheet title="图片" close={() => setPhoto(null)}>
-          <img className="cn-ios-photo" src={resolveImageSrc(draft.images[photo])} alt="记事图片" />
-          {!readOnly && <button className="cn-ios-remove-photo" onClick={() => {
-            change({ images: draft.images.filter((_, i) => i !== photo) })
-            setPhoto(null)
-          }}><X size={18} />移除图片</button>}
-        </Sheet>
       )}
     </>
   )

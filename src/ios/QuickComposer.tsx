@@ -4,12 +4,13 @@ import {
 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { NoteMilkdown, type EditorFormat, type NoteFormatAction } from '../components/NoteMilkdown'
-import { formatReminderDisplay, resolveImageSrc, stripMarkdownSyntax } from '../lib/notes'
+import { formatReminderDisplay, stripMarkdownSyntax } from '../lib/notes'
 import { hasPrimaryModifier, isComposing } from '../lib/shortcuts'
 import { captureActions, type CaptureProps } from './captureActions'
 import { IconButton } from './Controls'
 import { feedback } from './device'
 import { Metadata } from './Metadata'
+import { Photos } from './Photos'
 import { useDraft } from './useDraft'
 import { useCaretScroll } from './useViewport'
 
@@ -85,13 +86,8 @@ export function QuickComposer({ vault, open, reset }: CaptureProps & { reset: ()
           <NoteMilkdown ref={editor} initialValue={draft.content} onFormatChange={setSelection}
             onChange={content => change({ content })} placeholder="记录此刻的想法…" />
           {draft.images.length > 0 && (
-            <div className="cn-ios-photos">
-              {draft.images.map((src, i) => (
-                <button key={src + i} aria-label={`查看图片 ${i + 1}`} onClick={extend}>
-                  <img src={resolveImageSrc(src)} alt="" />
-                </button>
-              ))}
-            </div>
+            <Photos images={draft.images} remove={index =>
+              change({ images: draft.images.filter((_, i) => i !== index) })} />
           )}
           {(draft.labels.length > 0 || draft.reminder) && (
             <div className="cn-ios-tags">

@@ -15,18 +15,18 @@ pub(crate) fn prepare(app_data: &Path) -> io::Result<()> {
     // Age in minutes, file stem, tags and plain Markdown. Exercise the same parser as imports.
     let samples: &[(u64, &str, &[&str], &str)] = &[
         (24, "morning", &["生活", "随想"],
-         "# 晨跑时听见的城市\n\n今天没戴耳机。过桥的时候，先听见自行车的铃声，接着是早点铺揭开蒸笼的声音。\n\n想做一张声音地图，从家门口的这条小路开始。"),
+         "# 晨跑时听见的城市\n\n今天没戴耳机。想做一张**声音地图**，从家门口这条小路开始。\n\n1. 桥上，身后两声清脆的自行车铃。\n2. 早点铺揭开蒸笼，白汽冲出来的那一秒。\n3. 巷口的修车师傅在给轮胎打气。\n4. 河边，一个小朋友在学鸟叫。\n5. 进小区前，钥匙在口袋里响。\n\n下周同一个时间再跑一次，听听哪些声音还在。"),
         (107, "reading", &["阅读", "写作"],
          "合上书以后，能用自己的话讲给朋友听的那一段，才是我真正想留下的。\n\n下次读完一章，先不划线，试试写一封只有三句话的信。"),
         (189, "weekend", &["周末计划"],
-         "# 周六去山里走走\n\n- [ ] 下载离线地图\n- [ ] 带上保温杯和两只橘子\n- [x] 订好去程的车票"),
+         "# 周六去山里走走\n\n- [ ] 下载离线地图\n- [ ] 带上保温杯和两只橘子\n- [ ] 相机充电\n- [ ] 查一下返程的末班车\n- [x] 找到旧登山杖\n- [x] 订好去程的车票"),
         (1390, "interview", &["工作", "设计"],
          "# 把这次访谈里关于「找不到之前的记录」的反馈，整理成下一轮原型测试可以直接使用的问题\n\n不要问「你觉得搜索好用吗」。请对方找一条上个月记下来的地址，观察他先点标签、翻日期，还是直接搜路名。"),
         (1900, "bookshop", &["生活", "阅读"],
          "# 巷口的二手书店\n\n老板把书架最下面的一排留给了小朋友。他说，孩子能自己挑书，就愿意在这里多待一会儿。"),
         (2850, "logo", &["设计"],
          "# 乌鸦的侧影\n\n把羽毛的细节收掉，缩到很小时，眼睛和嘴喙之间的这道留白就很重要。"),
-        (4110, "writing", &["写作"],
+        (4110, "writing", &["写作", "摄影/胶片"],
          "给下篇文章留一个开头。\n\n> 旧相机的最后一格胶卷，我一直舍不得按下快门。\n\n从那张没有拍下来的照片写起，试试第二人称。"),
         (7000, "reference", &["工作", "设计"],
          "# 移动端排版参考\n\n复查小屏幕的字号、行距和触控范围。\n\nhttps://developer.apple.com/design/human-interface-guidelines/typography"),
@@ -55,14 +55,21 @@ pub(crate) fn prepare(app_data: &Path) -> io::Result<()> {
             "bookshop" => note.color = "sand".into(),
             "coffee" => note.color = "clay".into(),
             "logo" => {
-                let asset = Path::new(META_DIR).join(ASSETS_DIR).join("crow.png");
-                fs::create_dir_all(staging.join(META_DIR).join(ASSETS_DIR))?;
-                fs::write(
-                    staging.join(&asset),
-                    include_bytes!("../../../../public/crow.png"),
-                )?;
-                note.images
-                    .push(vault.join(asset).to_string_lossy().into_owned());
+                let assets = Path::new(META_DIR).join(ASSETS_DIR);
+                fs::create_dir_all(staging.join(&assets))?;
+                let icons: [(&str, &[u8]); 2] = [
+                    ("crow.png", include_bytes!("../../../../public/crow.png")),
+                    (
+                        "crow-dark.png",
+                        include_bytes!("../../../../public/crow-dark.png"),
+                    ),
+                ];
+                for (name, image) in icons {
+                    let asset = assets.join(name);
+                    fs::write(staging.join(&asset), image)?;
+                    note.images
+                        .push(vault.join(asset).to_string_lossy().into_owned());
+                }
             }
             _ => {}
         }
@@ -86,12 +93,13 @@ mod tests {
         prepare(&app_data).unwrap();
         let notes = load_all_notes(&demo);
         assert!(notes.len() > 8 && notes[0].pinned);
+        assert!(notes[0].content.contains("**声音地图**"));
         assert!(notes.iter().any(|n| n.is_checklist && n.reminder.is_some()));
         assert!(notes.iter().any(|n| n.archived));
         assert!(notes.iter().any(|n| n.trashed));
         assert!(notes
             .iter()
-            .any(|n| n.images.iter().any(|p| Path::new(p).is_file())));
+            .any(|n| n.images.len() == 2 && n.images.iter().all(|p| Path::new(p).is_file())));
         for note in notes {
             fs::remove_file(note.path).unwrap();
         }

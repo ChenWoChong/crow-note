@@ -5,7 +5,7 @@ import { toHashRoute } from '../lib/notes'
 import { Capture } from './Capture'
 import type { Creation } from './captureActions'
 import { Empty, Notice } from './Controls'
-import { feedback, usePhoneAppearance } from './device'
+import { feedback, usePhoneAppearance, type OpenMode } from './device'
 import { Feed } from './Feed'
 import { Navigation } from './Navigation'
 import { FeedHeader, SearchHeader } from './Search'
@@ -32,7 +32,8 @@ function PhoneWorkspace({ preferences, editor }: { preferences: PhonePreferences
   const Editor = editor?.Editor
   const QuickComposer = editor?.QuickComposer
   const workspace = useNoteVault(preferences.library)
-  const [activeNoteId, setActiveNoteId] = useState<string | null>(null)
+  const [detail, setDetail] = useState<{ id: string; mode?: OpenMode } | null>(null)
+  const setActiveNoteId = (id: string | null, mode?: OpenMode) => setDetail(id ? { id, mode } : null)
   const vault = { ...workspace, setActiveNoteId }
   const [page, setPage] = useState<'navigation' | 'settings' | null>(null)
   const [creation, setCreation] = useState<Creation | null>(null)
@@ -40,8 +41,8 @@ function PhoneWorkspace({ preferences, editor }: { preferences: PhonePreferences
   const resetComposer = () => setComposerKey(current => current + 1)
   const { route } = vault
   const activeNote = vault.notes.find(note =>
-    note.id === activeNoteId && note.trashed === (route.kind === 'trash'))
-  if (activeNoteId && !activeNote) setActiveNoteId(null)
+    note.id === detail?.id && note.trashed === (route.kind === 'trash'))
+  if (detail && !activeNote) setActiveNoteId(null)
   const home = route.kind === 'home'
   const root = useViewport()
   const canCreate = vault.vaultPath && (home || route.kind === 'label' || route.kind === 'reminders')
@@ -79,7 +80,7 @@ function PhoneWorkspace({ preferences, editor }: { preferences: PhonePreferences
       </div>}
       {Editor && creation && <Editor {...creation} vault={vault} close={closeCreation} />}
       {Editor && activeNote && (
-        <Editor key={activeNote.id} note={activeNote} initial={activeNote} vault={vault}
+        <Editor key={activeNote.id} note={activeNote} initial={activeNote} vault={vault} mode={detail?.mode}
           close={() => { resetComposer(); vault.setActiveNoteId(null) }} />
       )}
       {activeNote && !Editor && (

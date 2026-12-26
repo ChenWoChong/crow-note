@@ -40,13 +40,26 @@ export function Sheet({ title, close, children, brand = false, action }: {
 }) {
   const ref = useModalFocus(close)
   const startY = useRef<number | null>(null)
+  const pressed = useRef<Element | null>(null)
   const reset = () => {
     startY.current = null
     ref.current?.style.removeProperty('transform')
   }
 
   return (
-    <div className="cn-ios-backdrop" onClick={(event) => { if (event.target === event.currentTarget) close() }}>
+    <div className="cn-ios-backdrop"
+      onPointerDownCapture={event => { pressed.current = (event.target as Element).closest('button, .cn-ios-backdrop') }}
+      onPointerCancel={() => { pressed.current = null }}
+      onClickCapture={event => {
+        // Reject a touch released into a newly opened or moving action sheet.
+        // Keyboard and assistive clicks have no pointer sequence.
+        if (event.detail && pressed.current !== (event.target as Element).closest('button, .cn-ios-backdrop')) {
+          event.preventDefault()
+          event.stopPropagation()
+        }
+        pressed.current = null
+      }}
+      onClick={(event) => { if (event.target === event.currentTarget) close() }}>
       <div className="cn-ios-sheet" ref={ref} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1}>
         <div className="cn-ios-sheet-header"
           onTouchStart={(event) => { startY.current = event.touches[0].clientY }}

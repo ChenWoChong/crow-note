@@ -3566,17 +3566,13 @@ body,
   box-shadow: var(--cn-ios-card-shadow);
 }
 
-.cn-ios-card h2,
-.cn-ios-card p {
+.cn-ios-card h2 {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   overflow: hidden;
   margin: 0;
   text-align: left;
   white-space: pre-wrap;
-}
-
-.cn-ios-card h2 {
   -webkit-line-clamp: 2;
   font-size: 17px;
   font-weight: 600;
@@ -3584,12 +3580,76 @@ body,
 }
 
 .cn-ios-card p {
-  -webkit-line-clamp: 7;
+  margin: 0;
+  white-space: pre-wrap;
   line-height: 1.66;
 }
 
-.cn-ios-card h2 + p {
+.cn-ios-card h2 + .cn-ios-brief {
   margin-top: 6px;
+}
+
+.cn-ios-brief {
+  line-height: 1.66;
+  max-height: calc(7 * 1.66em);
+  overflow: hidden;
+}
+
+.cn-ios-card[data-clipped='body'][data-expanded='false'] .cn-ios-brief {
+  mask-image: linear-gradient(to bottom, currentColor calc(100% - 1.6em), transparent);
+}
+
+.cn-ios-card[data-expanded='true'] .cn-ios-brief {
+  max-height: none;
+}
+
+.cn-ios-card[data-expanded='true'] :is(h2, .cn-ios-task span) {
+  -webkit-line-clamp: unset;
+}
+
+.cn-ios-brief :is(ul, ol) {
+  padding-left: 1.7em;
+  margin: 0;
+}
+
+.cn-ios-brief ul {
+  list-style: disc;
+}
+
+.cn-ios-brief ol {
+  list-style: decimal;
+}
+
+.cn-ios-brief li {
+  padding-left: 3px;
+}
+
+.cn-ios-brief strong {
+  font-weight: 650;
+}
+
+.cn-ios-brief blockquote {
+  border-left: 3px solid var(--cn-ios-accent);
+  margin: 5px 0;
+  padding-left: 10px;
+  color: var(--cn-text-secondary);
+}
+
+.cn-ios-brief pre {
+  margin: 0;
+  white-space: pre-wrap;
+}
+
+.cn-ios-brief code {
+  font: 14px/1.5 var(--cn-mono);
+  background: var(--cn-ios-canvas);
+  padding-inline: 3px;
+  border-radius: 4px;
+}
+
+.cn-ios-link {
+  color: var(--cn-ios-accent);
+  text-decoration: underline;
 }
 
 @keyframes cn-ios-up {
@@ -3816,14 +3876,9 @@ body,
   align-items: center;
   gap: 7px;
   margin-right: -10px;
-  color: var(--cn-text-secondary);
+  color: color-mix(in srgb, var(--cn-text-secondary) 72%, var(--cn-text-muted));
   font-size: 13px;
   font-variant-numeric: tabular-nums;
-}
-
-.cn-ios-card-meta > svg {
-  color: var(--cn-ios-accent);
-  transform: rotate(30deg);
 }
 
 .cn-ios-card-meta .cn-ios-icon {
@@ -3925,12 +3980,23 @@ body,
   overflow: hidden;
 }
 
-.cn-ios-thumbs img {
+.cn-ios-thumbs button {
+  position: relative;
   width: min(28%, 104px);
   aspect-ratio: 1;
+  overflow: hidden;
   border-radius: 10px;
-  object-fit: cover;
   background: var(--cn-ios-canvas);
+}
+
+.cn-ios-thumbs span {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-size: 20px;
+  color: var(--cn-ios-on-primary);
+  background: color-mix(in srgb, var(--cn-ios-primary) 72%, transparent);
 }
 
 .cn-ios-pull,
@@ -4268,23 +4334,56 @@ body,
   background: var(--cn-ios-canvas);
 }
 
-.cn-ios-photos img {
+.cn-ios-photos img,
+.cn-ios-thumbs img {
   object-fit: cover;
   width: 100%;
   height: 100%;
 }
 
-.cn-ios-photo {
-  display: block;
-  margin-inline: auto;
-  max-width: 100%;
-  max-height: 60vh;
-  object-fit: contain;
+.cn-ios-gallery {
+  position: absolute;
+  z-index: 120;
+  inset: 0;
+  padding: var(--cn-ios-safe-top) env(safe-area-inset-right) var(--cn-ios-safe-bottom) env(safe-area-inset-left);
+  background: var(--cn-surface);
+  display: flex;
+  flex-direction: column;
+  outline: none;
 }
 
-.cn-ios .cn-ios-remove-photo {
-  width: 100%;
-  margin-top: 12px;
+.cn-ios-gallery :is(header, footer) {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin: 4px 12px;
+  min-height: 48px;
+  font-variant-numeric: tabular-nums;
+}
+
+.cn-ios-gallery .cn-ios-remove-photo {
+  margin-inline: auto;
+  padding: 0 12px;
+}
+
+.cn-ios-photo {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  grid-template-rows: minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
+  touch-action: none;
+  -webkit-touch-callout: none;
+  background: var(--cn-ios-canvas);
+}
+
+.cn-ios-photo img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  will-change: transform;
 }
 
 .cn-ios-date,
