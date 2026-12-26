@@ -1,5 +1,5 @@
 import { Check, ChevronLeft, ChevronRight, Folder, Library, Moon, Smartphone, Sun, Tags } from 'lucide-react'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { EditLabelsModal } from '../components/EditLabelsModal'
 import { useModalFocus } from '../hooks/useModalFocus'
 import type { Appearance, PhoneLibrary, PhonePreferences } from '../hooks/usePhonePreferences'
@@ -21,12 +21,13 @@ export function Settings({ vault, preferences, close }: {
   const [labels, setLabels] = useState(false)
   const { appearance, simulator, library } = preferences
   const demo = library === 'demo'
-  const root = useModalFocus(() => void back())
+  const root = useRef<HTMLDivElement>(null)
   async function back() {
     if (labels) return
     await slideOut(root.current)
     close()
   }
+  useModalFocus(() => void back(), root)
   const swipe = useBackSwipe(back)
   const check = (value: Appearance | PhoneLibrary) =>
     (value === appearance || value === library) && <Check size={20} aria-hidden />

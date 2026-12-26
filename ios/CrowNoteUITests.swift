@@ -30,15 +30,33 @@ final class CrowNoteUITests: XCTestCase {
         return keyboard
     }
 
-    @discardableResult
-    func tap(_ label: String, file: StaticString = #filePath, line: UInt = #line) -> XCUIElement {
-        let control = app.descendants(matching: .any).matching(
+    // XCTest can briefly hide and restore the software keyboard during typeText.
+    // Wait for the control to move above the keys before measuring or tapping it.
+    func waitForKeyboardLayout(_ bottomControl: XCUIElement) {
+        let keys = app.keyboards.firstMatch
+        let ready = NSPredicate { _, _ in
+            guard keys.exists, keys.frame.height > 100, bottomControl.exists else { return false }
+            let gap = keys.frame.minY - bottomControl.frame.maxY
+            return gap >= -1 && gap < 90
+        }
+        wait(for: [expectation(for: ready, evaluatedWith: bottomControl)], timeout: 8)
+    }
+
+    func control(_ label: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(
             NSPredicate(format: "label == %@ AND (elementType == %d OR elementType == %d)",
                         label, XCUIElement.ElementType.button.rawValue, XCUIElement.ElementType.switch.rawValue)
         ).firstMatch
-        XCTAssertTrue(control.waitForExistence(timeout: 5), "找不到控件 \(label)", file: file, line: line)
-        control.tap()
-        return control
+    }
+
+    func tap(_ label: String, file: StaticString = #filePath, line: UInt = #line) {
+        let button = control(label)
+        XCTAssertTrue(button.exists || button.waitForExistence(timeout: 5), "找不到控件 \(label)", file: file, line: line)
+        button.tap()
+    }
+
+    func point(_ x: CGFloat, _ y: CGFloat) -> XCUICoordinate {
+        app.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y))
     }
 
     func settings() {
@@ -71,6 +89,7 @@ final class CrowNoteUITests: XCTestCase {
     }
 
     func testPreferencesAndLibrary() {
+        let text = "Local" + String(Int.random(in: 10000...99999))
         settings()
         capture("Settings")
         tap("深色")
@@ -81,14 +100,272 @@ final class CrowNoteUITests: XCTestCase {
         app.terminate()
         app.launch()
         XCTAssertTrue(app.staticTexts["记下第一个想法"].waitForExistence(timeout: 15))
+        tap("新建记事")
+        _ = keyboard()
+        app.typeText(text)
+        tap("保存")
+        XCTAssertTrue(app.buttons[text].waitForExistence(timeout: 5))
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(app.buttons[text].waitForExistence(timeout: 15))
+        capture("LocalNote")
         settings()
+        XCTAssertEqual(control("深色").value as? String, "1")
         capture("ReopenedSettings")
         tap("演示库")
         XCTAssertTrue(app.buttons["新建记事"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons[text].exists)
         capture("DarkHome")
         settings()
         tap("跟随系统")
         tap("返回首页")
+    }
+
+    func testSearchAndPicture() {
+        tap("搜索")
+        _ = keyboard()
+        capture("Search")
+        app.typeText("noitem527")
+        XCTAssertTrue(app.buttons["清除搜索条件"].waitForExistence(timeout: 5))
+        capture("NoResults")
+        tap("清除搜索条件")
+        tap("图片")
+        XCTAssertTrue(control("移除筛选 图片").waitForExistence(timeout: 5))
+        capture("ImageSearch")
+        tap("筛选")
+        tap("#设计")
+        capture("Filters")
+        tap("查看 1 条结果")
+        let picture = app.buttons.matching(NSPredicate(format: "label CONTAINS '乌鸦的侧影'")).firstMatch
+        XCTAssertTrue(picture.waitForExistence(timeout: 5))
+        picture.tap()
+        tap("查看图片 1")
+        capture("Picture")
+        tap("关闭")
+        tap("完成")
+        tap("返回")
+        XCTAssertTrue(app.buttons["打开导航"].waitForExistence(timeout: 5))
+    }
+
+    func testListGesturesAndUndo() {
+        point(0.45, 0.21).press(forDuration: 0.7)
+        XCTAssertTrue(app.buttons["制作副本"].waitForExistence(timeout: 4))
+        capture("Actions")
+        tap("关闭")
+        point(0.83, 0.25).press(forDuration: 0.05, thenDragTo: point(0.23, 0.25))
+        XCTAssertTrue(app.buttons["归档"].waitForExistence(timeout: 4))
+        capture("Swipe")
+        tap("归档")
+        tap("撤销")
+        point(0.47, 0.25).press(forDuration: 0.65)
+        XCTAssertTrue(app.buttons["取消置顶"].waitForExistence(timeout: 5))
+        tap("移至回收站")
+        tap("撤销")
+        XCTAssertTrue(app.buttons["打开导航"].waitForExistence(timeout: 5))
+    }
+
+    func testTrashProtection() {
+        tap("打开导航")
+        capture("Navigation")
+        tap("回收站")
+        tap("清空回收站")
+        XCTAssertTrue(app.buttons["取消"].waitForExistence(timeout: 5))
+        capture("EmptyConfirmation")
+        tap("取消")
+        let trash = app.buttons.matching(NSPredicate(format: "label CONTAINS '旧版会议提纲'")).firstMatch
+        XCTAssertTrue(trash.waitForExistence(timeout: 4))
+        trash.tap()
+        XCTAssertTrue(app.buttons["还原"].waitForExistence(timeout: 4))
+        XCTAssertFalse(app.buttons["完成"].exists)
+        XCTAssertFalse(control("格式").exists)
+        XCTAssertFalse(app.textViews["记事标题"].exists)
+        capture("ReadOnly")
+        tap("永久删除")
+        XCTAssertTrue(app.buttons["取消"].waitForExistence(timeout: 4))
+        capture("DeleteConfirmation")
+        tap("取消")
+        tap("返回列表")
+        XCTAssertTrue(trash.waitForExistence(timeout: 4))
+        trash.tap()
+        tap("还原")
+        XCTAssertTrue(app.staticTexts["回收站是空的"].waitForExistence(timeout: 5))
+        tap("返回全部记事")
+        XCTAssertTrue(trash.waitForExistence(timeout: 5))
+    }
+
+    func testQuickChecklistAndMetadata() {
+        let task = "Peaches" + String(Int.random(in: 1000...9999))
+        tap("新建清单")
+        _ = keyboard()
+        app.typeText(task + "\nTea")
+        let entered = app.textFields.matching(NSPredicate(format: "value == %@", task)).firstMatch
+        XCTAssertTrue(entered.waitForExistence(timeout: 4))
+        let second = app.textFields.matching(NSPredicate(format: "value == 'Tea'")).firstMatch
+        XCTAssertTrue(second.waitForExistence(timeout: 4))
+        waitForKeyboardLayout(app.buttons["收起键盘"])
+        capture("Checklist")
+        tap("标签")
+        XCTAssertTrue(app.textFields["标签名称"].waitForExistence(timeout: 5))
+        tap("周末计划")
+        capture("LabelPicker")
+        tap("完成")
+        tap("提醒")
+        capture("Reminder")
+        tap("明天 08:00")
+        tap("颜色")
+        capture("Palette")
+        tap("薄荷绿")
+        capture("ChecklistReady")
+        tap("保存")
+        let item = control(task)
+        XCTAssertTrue(item.waitForExistence(timeout: 5))
+        item.tap()
+        XCTAssertEqual(item.value as? String, "1")
+        capture("Checked")
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(item.waitForExistence(timeout: 15))
+        XCTAssertEqual(item.value as? String, "1")
+        XCTAssertTrue(control("Tea").exists)
+    }
+
+    func testPullToRefresh() {
+        point(0.42, 0.22).press(forDuration: 0.05, thenDragTo: point(0.42, 0.60))
+        XCTAssertTrue(app.staticTexts["已刷新"].waitForExistence(timeout: 3))
+        capture("Refreshed")
+    }
+
+    func testRetainedDraftAfterDiscard() {
+        let first = "Orchard" + String(Int.random(in: 10000...99999))
+        tap("新建记事")
+        _ = keyboard()
+        app.typeText(first)
+        tap("返回列表")
+        XCTAssertTrue(app.buttons["继续草稿"].waitForExistence(timeout: 5))
+        tap("新建清单")
+        _ = keyboard()
+        app.typeText("Apricot")
+        tap("放弃草稿")
+        tap("取消")
+        XCTAssertTrue(app.textFields.matching(NSPredicate(format: "value == 'Apricot'")).firstMatch.exists)
+        tap("放弃草稿")
+        XCTAssertTrue(app.buttons["取消"].waitForExistence(timeout: 5))
+        let confirm = app.buttons.matching(identifier: "放弃草稿").allElementsBoundByIndex.last
+        XCTAssertNotNil(confirm)
+        confirm?.tap()
+        tap("继续草稿")
+        XCTAssertTrue(app.staticTexts[first].waitForExistence(timeout: 5))
+        tap("保存")
+        XCTAssertTrue(app.buttons[first].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["继续草稿"].exists)
+    }
+
+    func testPhotoLibrary() {
+        let name = "Garden" + String(Int.random(in: 10000...99999))
+        tap("从图片新建")
+        capture("PhotoChoices")
+        let library = app.buttons.matching(NSPredicate(format: "label IN %@", ["Photo Library", "照片图库", "照片库"])).firstMatch
+        XCTAssertTrue(library.waitForExistence(timeout: 6))
+        library.tap()
+        let photo = app.images.matching(NSPredicate(format:
+            "identifier BEGINSWITH 'PXGGridLayout' OR label BEGINSWITH 'Photo,' OR label BEGINSWITH '照片，'")).firstMatch
+        XCTAssertTrue(photo.waitForExistence(timeout: 15))
+        capture("PhotoSelect")
+        photo.tap()
+        capture("PhotoSelected")
+        let confirm = app.buttons.matching(NSPredicate(format: "label IN %@", ["Add", "Done", "添加", "完成"])).firstMatch
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        confirm.tap()
+        let added = app.buttons["查看图片 1"]
+        XCTAssertTrue(added.waitForExistence(timeout: 15))
+        capture("PhotoAdded")
+        app.textViews["记事标题"].tap()
+        _ = keyboard()
+        app.typeText(name)
+        tap("保存")
+        let card = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch
+        XCTAssertTrue(card.waitForExistence(timeout: 6))
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(card.waitForExistence(timeout: 15))
+        card.tap()
+        tap("查看图片 1")
+        XCTAssertTrue(app.images["记事图片"].waitForExistence(timeout: 5))
+        capture("PhotoRestored")
+        tap("关闭")
+        tap("完成")
+    }
+
+    func testLabelManagement() {
+        let name = "Harbor" + String(Int.random(in: 1000...9999))
+        settings()
+        tap("管理标签")
+        let field = app.textFields["创建新标签"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        if !app.keyboards.firstMatch.exists { field.tap() }
+        _ = keyboard()
+        app.typeText(name)
+        waitForKeyboardLayout(control("完成"))
+        XCTAssertEqual(field.value as? String, name)
+        capture("Labels")
+        tap("完成")
+        tap("返回首页")
+        tap("打开导航")
+        tap(name)
+        XCTAssertTrue(app.staticTexts["这个标签下还没有记事"].waitForExistence(timeout: 5))
+        tap("新建记事")
+        _ = keyboard()
+        app.typeText("Breakwater")
+        XCTAssertTrue(app.buttons["#" + name].exists)
+        tap("保存")
+        XCTAssertTrue(app.buttons["Breakwater"].waitForExistence(timeout: 5))
+        capture("Labeled")
+        tap("返回全部记事")
+    }
+
+    func testLandscapeTyping() {
+        tap("新建记事")
+        let keys = keyboard()
+        XCUIDevice.shared.orientation = .landscapeLeft
+        defer { XCUIDevice.shared.orientation = .portrait }
+        tap("格式")
+        app.typeText("Landscape")
+        let bar = app.buttons["撤销输入"]
+        XCTAssertTrue(bar.waitForExistence(timeout: 5))
+        waitForKeyboardLayout(bar)
+        capture("Landscape")
+        XCTAssertTrue(keys.exists)
+        XCTAssertLessThanOrEqual(bar.frame.maxY, keys.frame.minY + 1)
+        let text = app.staticTexts["Landscape"].firstMatch
+        XCTAssertTrue(text.waitForExistence(timeout: 4))
+        XCTAssertLessThanOrEqual(text.frame.maxY, bar.frame.minY + 1)
+        XCTAssertGreaterThanOrEqual(text.frame.minY, app.buttons["返回列表"].frame.maxY)
+        tap("保存")
+        XCTAssertTrue(app.buttons["打开导航"].waitForExistence(timeout: 5))
+    }
+
+    func testLongTitleAndCaret() {
+        tap("新建记事")
+        _ = keyboard()
+        app.typeText((1...18).map { "Row\($0)" }.joined(separator: "\n") + "\nFinalLine")
+        tap("格式")
+        let line = app.staticTexts["FinalLine"].firstMatch
+        XCTAssertTrue(line.waitForExistence(timeout: 4))
+        capture("LongText")
+        XCTAssertLessThanOrEqual(line.frame.maxY, app.buttons["撤销输入"].frame.minY + 1)
+        XCTAssertGreaterThan(line.frame.minY, app.buttons["返回列表"].frame.maxY)
+        tap("收起键盘")
+        app.swipeDown()
+        let title = app.textViews["记事标题"]
+        title.tap()
+        app.typeText(String(repeating: "Title 12345 ", count: 20))
+        waitForKeyboardLayout(app.buttons["收起键盘"])
+        capture("LongTitle")
+        XCTAssertLessThan(title.frame.maxY, app.buttons["撤销输入"].frame.minY)
+        XCTAssertGreaterThanOrEqual(title.frame.minY, app.buttons["返回列表"].frame.maxY)
+        tap("保存")
+        XCTAssertTrue(app.buttons["打开导航"].waitForExistence(timeout: 5))
+        capture("LongCard")
     }
 
     func testEditorKeyboard() throws {

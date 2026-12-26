@@ -1,11 +1,12 @@
-import { useEffectEvent, useLayoutEffect, useRef } from 'react'
+import { useEffectEvent, useLayoutEffect, useRef, type RefObject } from 'react'
 
 import { isComposing } from '../lib/shortcuts'
 
 const tabStops = 'button, input, select, textarea, a[href], [contenteditable="true"], [tabindex]'
 
-export function useModalFocus(onEscape: () => void) {
-  const ref = useRef<HTMLDivElement>(null)
+export function useModalFocus(onEscape: () => void, target?: RefObject<HTMLDivElement | null>) {
+  const fallback = useRef<HTMLDivElement>(null)
+  const ref = target ?? fallback
   const escape = useEffectEvent(onEscape)
 
   useLayoutEffect(() => {
@@ -49,7 +50,7 @@ export function useModalFocus(onEscape: () => void) {
       document.removeEventListener('keydown', onKeyDown, true)
       if (opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true })
     }
-  }, [])
+  }, [ref])
 
   return ref
 }

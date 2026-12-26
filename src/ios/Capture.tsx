@@ -21,7 +21,8 @@ export function Capture({ vault, open }: { vault: Vault; open: (creation: Creati
   const shown = resume ? drafts.cards[index] : current
   const summary = shown.title || stripMarkdownSyntax(shown.content).trim() || '图片'
   const create = (isChecklist = false, files?: File[]) => {
-    const initial = { ...blankCard(route), isChecklist }
+    // Keep the first responder stable through the first keystroke and IME composition.
+    const initial = { ...blankCard(route), isChecklist, content: isChecklist ? '- [ ] ' : '' }
     drafts.activate(initial)
     open({ initial, files })
   }

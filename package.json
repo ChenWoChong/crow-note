@@ -9,6 +9,7 @@
     "build": "tsc -b && vite build",
     "build:ios": "tsc -b && vite build --config ios/vite.config.ts",
     "ios": "bash ios/run.sh",
+    "ios:test": "bash ios/test.sh",
     "preview": "vite preview",
     "tauri": "tauri",
     "tauri:dev": "tauri dev",

@@ -41,6 +41,14 @@ npm run tauri:dev
 npm run tauri:build
 ```
 
+### iPhone
+
+在装有 Xcode、iOS 模拟器、Node.js 和 Rust 的 Apple Silicon Mac 上，从仓库根目录执行 `npm run ios`。首次构建会通过 rustup 补齐所需的 iOS 编译目标。可指定 `IOS_SIMULATOR_ID`，或在 Xcode 中打开 `ios/CrowNote.xcodeproj`，选择 `CrowNote` scheme 和 iPhone 模拟器。支持 iOS 17 及以上版本。
+
+模拟器首次打开独立的演示库。通过左上角导航 → 设置 → 本机库切换到空白库。真机仅使用本机库，可在「文件」中查看 Markdown。应用内置前端资源，启动无需 Vite 服务。安装到真机需在 Xcode 选择签名团队。
+
+用 `npm run ios -- build` 仅构建，`npm run ios:test` 在临时 iPhone 16 Pro 上执行界面测试并在 `ios/build/` 保留带截图的测试结果。详见 [iPhone 开发和验收账本](IOS_PLAN.md)。
+
 ### 本机测试安装
 
 确认可以替换本机应用并退出 Crow Note 后，运行 `npm run install:local`。该命令把已验证的 release 构建安装到 `/Applications`，成功后自动导入「排版精选 10」及 12 张本地配图。调试构建用 `CROW_NOTE_PROFILE=debug npm run install:local`。正式安装包不含测试数据。

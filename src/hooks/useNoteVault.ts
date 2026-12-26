@@ -272,9 +272,11 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
       setNotes(sortNotes(ws.notes))
       setLabels(ws.labels)
       localStorage.setItem(LAST_VAULT_KEY, ws.vaultPath)
+      return true
     } catch (err) {
       console.error(err)
       setError(err instanceof Error ? err.message : '加载本地笔记库失败')
+      return false
     } finally {
       setLoading(false)
       setSyncing(false)
@@ -340,8 +342,8 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
 
   const refreshWorkspace = useCallback(async () => {
     if (!vaultPath) return
-    await loadWorkspace(vaultPath)
-  }, [loadWorkspace, vaultPath])
+    if (await loadWorkspace(vaultPath) && phoneLibrary) showToast('已刷新')
+  }, [loadWorkspace, phoneLibrary, showToast, vaultPath])
 
   const openVault = useCallback(async () => {
     if (!canPickVaultFolder) {

@@ -41,6 +41,7 @@ export function Editor({ vault, note, initial, files, close }: EditorProps) {
   const [photo, setPhoto] = useState<number | null>(null)
   const [busy, setBusy] = useState(false)
   const locking = useRef(false)
+  const root = useRef<HTMLDivElement>(null)
   const title = useRef<HTMLTextAreaElement>(null)
   const file = useRef<HTMLInputElement>(null)
   const picked = useRef(false)
@@ -74,7 +75,7 @@ export function Editor({ vault, note, initial, files, close }: EditorProps) {
     locking.current = false
     setBusy(false)
   }
-  const root = useModalFocus(() => void finish())
+  useModalFocus(() => void finish(), root)
   const swipe = useBackSwipe(async () => { if (!panel && photo === null) await finish() })
 
   useLayoutEffect(() => {
@@ -162,7 +163,7 @@ export function Editor({ vault, note, initial, files, close }: EditorProps) {
                     focusBody()
                   }} />}
             {draft.isChecklist ? (
-              <ChecklistEditor value={draft.content} autoFocusNew={!note} readOnly={readOnly}
+              <ChecklistEditor value={draft.content} autoFocusNew={!note} touchEditing readOnly={readOnly}
                 onChange={(content) => change({ content })} />
             ) : (
               <NoteMilkdown ref={editor} notePath={note?.path} initialValue={draft.content} autoFocus={!note && !files} readOnly={readOnly}

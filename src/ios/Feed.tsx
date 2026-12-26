@@ -8,14 +8,14 @@ import { NoteRow } from './NoteRow'
 import { SearchTools } from './Search'
 
 function usePullToRefresh(vault: Vault) {
-  const start = useRef<{ x: number; y: number } | null>(null)
+  const start = useRef<{ x: number; y: number; ready: boolean } | null>(null)
   const [pull, setPull] = useState(0)
   const ready = pull >= 60
   const reset = () => { start.current = null; setPull(0) }
   const onTouchStart = (event: TouchEvent<HTMLElement>) => {
-    if (vault.syncing || event.currentTarget.scrollTop > 0 || event.touches.length !== 1) return
+    if (vault.syncing || event.currentTarget.scrollTop > 0 || event.touches.length !== 1) return reset()
     const touch = event.touches[0]
-    start.current = { x: touch.clientX, y: touch.clientY }
+    start.current = { x: touch.clientX, y: touch.clientY, ready: false }
   }
   const onTouchMove = (event: TouchEvent<HTMLElement>) => {
     if (!start.current) return
@@ -26,11 +26,12 @@ function usePullToRefresh(vault: Vault) {
       return
     }
     const next = Math.min(80, dy * 0.52)
-    if (next >= 60 && !ready) feedback('impact')
+    if (next >= 60 && !start.current.ready) feedback('impact')
+    start.current.ready = next >= 60
     setPull(next)
   }
   const onTouchEnd = () => {
-    if (ready && !vault.syncing) void vault.refreshWorkspace()
+    if (start.current?.ready && !vault.syncing) void vault.refreshWorkspace()
     reset()
   }
   const indicator = (pull > 0 || vault.syncing) && (
