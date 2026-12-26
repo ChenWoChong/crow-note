@@ -1,5 +1,11 @@
 # Crow Note · iPhone 开发与验收账本
 
+## 在本机运行
+
+从仓库根目录执行 `npm run ios`，或在 Xcode 打开 [CrowNote.xcodeproj](ios/CrowNote.xcodeproj)，选择 **CrowNote** 和 iPhone 模拟器运行。首次搭建先按 [README](README.md) 安装依赖。脚本优先使用已有 iPhone 16 Pro，否则选择可用的新款 Pro。本机体验机为 iPhone 18 Pro。仅构建用 `npm run ios -- build`，隔离回归用 `npm run ios:test`。
+
+模拟器先打开含 11 条记事的演示库。点左上角导航，再点齿轮进入「设置」切换到本机库。两套库的文件与草稿分别保存。真机默认直接使用本机库。
+
 ## 盘点和取舍
 
 - 仓库基线为 Tauri 2 + Rust 2021 + React 19 / TypeScript / Vite，桌面编辑使用 Milkdown。已有静态库和 `mobile_entry_point`，尚无 iOS 工程。Xcode 27.3 位于 `/Applications/Xcode.app`，本机默认选择 Command Line Tools，构建时只在进程内设置 `DEVELOPER_DIR`。使用 Apple Silicon 上已有的 iPhone 18 Pro、iOS 27.2 模拟器。
@@ -30,8 +36,6 @@
 
 ## 构建与验收记录
 
-以下随实际验证更新。
-
 - M1 · Xcode 27.3 两次构建成功，iPhone 18 Pro（iOS 27.2）实际启动，截图核对首屏导航和状态栏间距，Documents/Crow Note 初始为空。前端 lint、桌面 build 通过。使用 `npm run ios` 构建并启动，`npm run ios -- build` 只构建。可用 `IOS_SIMULATOR_ID` 指定设备。
 - M2 · 统一图标、导航行、卡片、空态、底栏、Toast、操作面板及其尺寸。UIKit 处理触觉和窗口外观。前端 lint、桌面构建、iPhone 18 Pro 模拟器构建、安装和启动通过。已查看空态剪影和安全区截图，真实触感待设备验收。
 - M3 · iPhone 18 Pro 截图已核对时间、置顶、标题、标签和清单。沙盒中实查 11 个独立的演示 Markdown 文件（9 条首页、1 条归档、1 条回收站），默认库仍空。前端 lint、桌面与模拟器构建通过，Rust 6 项通过，含演示库隔离与清空后不补种。
@@ -39,3 +43,12 @@
 - M5 · lint、桌面与 iPhone 18 Pro 构建通过，iPhone 16 Pro 自动化验证新建正文自动聚焦、返回保留草稿、重启继续输入、正式保存后重启回读、深色外观与本机库选择跨重启保持、演示库与本机库隔离。Rust 13 项通过，需独立同步服务的双设备用例默认忽略。修复了重装改变沙盒 UUID 后的受管图片定位，新增跨库与符号链接边界测试。
 - 交互验收 · `npm run ios:test` 在新建的 iPhone 16 Pro 上通过 14 项 XCTest，截图随 `ios/build/Acceptance-*.xcresult` 保留。测试结束仅删除本次创建的临时设备。另在 iPhone SE（第三代）通过 5 项小屏检查。下拉刷新只在重读成功后提示。清单连续输入改为回车时保留原输入框的焦点，核对两行文字、勾选状态与文件内容。标签弹窗和长标题按键盘实际位置验收。已从系统相册选图、重启看大图，实查本机库的文件与演示库隔离。
 - 回归复核 · `npm run lint && npm run build`、常规 Rust 测试及 3 项本机样本测试通过。另启临时本地 Miniflare 验证 Worker 与双设备流程，含默认忽略项的 Rust 测试 14/14 通过，未访问个人同步服务。macOS 应用打包和签名校验通过。
+- 启动与键盘 · 系统启动屏和 WebView 首帧衔接使用同一枚 Crow 标识。首页主脚本约 350 kB，首帧后从应用包预加载编辑器，保留点击时同步聚焦的能力。修复长标题在键盘缩小输入区后看不到末尾光标的问题。SE 第三代实测横屏、格式栏、标签、新建草稿、清单、长文与长标题，另测中文标题和正文保存。清单换行和多草稿放弃各重复两次，四次均通过。
+- 扩展验收 · 加入中文输入和 13 个首页、编辑工具栏控件的触控尺寸检查。全新 iPhone 16 Pro 通过 15 项自动化测试。附原始模拟器截图 [导航](assets/design/ios/navigation.png)、[组合筛选](assets/design/ios/filters.png)、[编辑器与键盘](assets/design/ios/editor-keyboard.png)、[深色设置](assets/design/ios/settings-dark.png)。
+- 额外压力检查 · 模拟器一次性连续发送三行英文时，WebKit 收到部分按键但没有写入文本。常规分行输入测试通过，另行跟进高频输入回归。
+
+## 建议手动复验
+
+1. 从底栏输入中文正文，返回并重启，点「继续草稿」，加标签和图片后保存。切换本机库再切回，确认只在原库出现。
+2. 打开置顶记事，展开格式栏，输入多段正文和长标题。从左边缘右滑，重新进入并核对文件路径和内容。
+3. 搜索按「图片」和「#设计」筛选，查看图片。返回后左滑卡片归档并撤销，移入回收站，验证只读、取消永久删除和还原。

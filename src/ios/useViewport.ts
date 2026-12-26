@@ -38,6 +38,12 @@ export function useCaretScroll() {
       frame = requestAnimationFrame(() => {
         const active = document.activeElement
         if (!active || !container.contains(active)) return
+        // The keyboard can shrink a long title after WebKit has already revealed
+        // its caret. Scroll the textarea itself, without moving a mid-title selection.
+        if (active instanceof HTMLTextAreaElement && active.selectionStart === active.value.length
+          && active.scrollHeight > active.clientHeight) {
+          active.scrollTop = active.scrollHeight - active.clientHeight
+        }
         let cursor = active.getBoundingClientRect()
         if (active instanceof HTMLElement && active.isContentEditable) {
           const selection = window.getSelection()

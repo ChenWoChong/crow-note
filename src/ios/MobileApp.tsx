@@ -1,24 +1,35 @@
 import { ChevronLeft, Menu, RefreshCw, Search } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useNoteVault } from '../hooks/useNoteVault'
 import { usePhonePreferences, type PhonePreferences } from '../hooks/usePhonePreferences'
 import { routeTitle, toHashRoute } from '../lib/notes'
 import { Capture, type Creation } from './Capture'
-import { IconButton, Notice } from './Controls'
+import { Empty, IconButton, Notice } from './Controls'
 import { feedback, usePhoneAppearance } from './device'
-import { Editor } from './Editor'
 import { Feed } from './Feed'
 import { Navigation } from './Navigation'
 import { SearchHeader } from './Search'
 import { Settings } from './Settings'
 import { useViewport } from './useViewport'
 
+type EditorModule = typeof import('./Editor')
+
 export function MobileApp() {
   const preferences = usePhonePreferences()
-  return <PhoneWorkspace key={preferences.library} preferences={preferences} />
+  const [editor, setEditor] = useState<EditorModule | null>()
+  // WKWebView only presents the keyboard if the editor mounts during the tap.
+  // Warm the local chunk after first paint and show capture controls when ready.
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => {
+      void import('./Editor').then(setEditor, () => setEditor(null))
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [])
+  return <PhoneWorkspace key={preferences.library} preferences={preferences} editor={editor} />
 }
 
-function PhoneWorkspace({ preferences }: { preferences: PhonePreferences }) {
+function PhoneWorkspace({ preferences, editor }: { preferences: PhonePreferences; editor?: EditorModule | null }) {
+  const Editor = editor?.Editor
   const workspace = useNoteVault(preferences.library)
   const [activeNoteId, setActiveNoteId] = useState<string | null>(null)
   const vault = { ...workspace, setActiveNoteId }
@@ -57,15 +68,25 @@ function PhoneWorkspace({ preferences }: { preferences: PhonePreferences }) {
           </header>
         )}
         <Feed key={toHashRoute(route)} vault={vault} />
-        {canCreate && <Capture vault={vault} open={setCreation} />}
+        {canCreate && Editor && <Capture vault={vault} open={setCreation} />}
       </div>
       {page === 'navigation' && <Navigation vault={vault} preferences={preferences}
         settings={() => setPage('settings')} close={() => setPage(null)} />}
       {page === 'settings' && <Settings vault={vault} preferences={preferences} close={() => setPage(null)} />}
-      {creation && <Editor {...creation} vault={vault} close={closeCreation} />}
-      {activeNote && (
+      {editor === null && <div className="cn-ios-notice" role="alert">
+        <span>编辑器加载失败</span><button onClick={() => window.location.reload()}>重新加载</button>
+      </div>}
+      {Editor && creation && <Editor {...creation} vault={vault} close={closeCreation} />}
+      {Editor && activeNote && (
         <Editor key={activeNote.id} note={activeNote} initial={activeNote} vault={vault}
           close={() => vault.setActiveNoteId(null)} />
+      )}
+      {activeNote && !Editor && (
+        <div className="cn-ios-editor">
+          <Empty title={editor === null ? '无法打开记事' : '正在打开记事…'}>
+            <button onClick={() => setActiveNoteId(null)}>返回列表</button>
+          </Empty>
+        </div>
       )}
       <Notice vault={vault} />
     </div>

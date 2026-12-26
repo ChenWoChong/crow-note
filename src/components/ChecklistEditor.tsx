@@ -73,11 +73,14 @@ export function ChecklistEditor({
     const inputs = visibleInputs()
     const target = inputs[Math.min(inputs.length - 1, Math.max(0, idx))]
     if (target) {
+      // Return can keep the original WKWebView responder on the next row.
+      // Resetting its selection here can interrupt the next queued keystrokes.
+      if (touchEditing && target === document.activeElement && !target.value) return
       target.focus()
       const len = target.value.length
       target.setSelectionRange(len, len)
     }
-  }, [items])
+  }, [items, touchEditing])
 
   const commitItems = (next: ChecklistItem[]) => {
     onChange(serializeChecklist(next))

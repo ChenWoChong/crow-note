@@ -197,11 +197,14 @@ final class CrowNoteUITests: XCTestCase {
         let task = "Peaches" + String(Int.random(in: 1000...9999))
         tap("新建清单")
         _ = keyboard()
-        app.typeText(task + "\nTea")
+        app.typeText(task)
         let entered = app.textFields.matching(NSPredicate(format: "value == %@", task)).firstMatch
         XCTAssertTrue(entered.waitForExistence(timeout: 4))
+        app.typeText("\n")
+        app.typeText("Tea")
         let second = app.textFields.matching(NSPredicate(format: "value == 'Tea'")).firstMatch
         XCTAssertTrue(second.waitForExistence(timeout: 4))
+        XCTAssertTrue(entered.exists)
         waitForKeyboardLayout(app.buttons["收起键盘"])
         capture("Checklist")
         tap("标签")
@@ -237,6 +240,8 @@ final class CrowNoteUITests: XCTestCase {
 
     func testRetainedDraftAfterDiscard() {
         let first = "Orchard" + String(Int.random(in: 10000...99999))
+        XCTAssertTrue(app.buttons["新建记事"].waitForExistence(timeout: 10))
+        let hadDraft = app.buttons["继续草稿"].exists
         tap("新建记事")
         _ = keyboard()
         app.typeText(first)
@@ -257,7 +262,7 @@ final class CrowNoteUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts[first].waitForExistence(timeout: 5))
         tap("保存")
         XCTAssertTrue(app.buttons[first].waitForExistence(timeout: 5))
-        XCTAssertFalse(app.buttons["继续草稿"].exists)
+        XCTAssertEqual(app.buttons["继续草稿"].exists, hadDraft)
     }
 
     func testPhotoLibrary() {
@@ -358,8 +363,9 @@ final class CrowNoteUITests: XCTestCase {
         app.swipeDown()
         let title = app.textViews["记事标题"]
         title.tap()
-        app.typeText(String(repeating: "Title 12345 ", count: 20))
+        app.typeText("Start " + String(repeating: "Title 12345 ", count: 20) + "FinalWord")
         waitForKeyboardLayout(app.buttons["收起键盘"])
+        XCTAssertTrue((title.value as? String)?.hasSuffix("FinalWord") == true)
         capture("LongTitle")
         XCTAssertLessThan(title.frame.maxY, app.buttons["撤销输入"].frame.minY)
         XCTAssertGreaterThanOrEqual(title.frame.minY, app.buttons["返回列表"].frame.maxY)
@@ -368,7 +374,27 @@ final class CrowNoteUITests: XCTestCase {
         capture("LongCard")
     }
 
+    func testChineseCapture() {
+        let title = "雨后的车站" + String(Int.random(in: 1000...9999))
+        let body = "最后一班车还没来，积水里倒映着路灯。"
+        tap("新建记事")
+        _ = keyboard()
+        app.typeText(body)
+        app.textViews["记事标题"].tap()
+        app.typeText(title)
+        waitForKeyboardLayout(app.buttons["收起键盘"])
+        capture("ChineseNote")
+        tap("保存")
+        let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", title, body)).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+    }
+
     func testEditorKeyboard() throws {
+        XCTAssertTrue(app.buttons["新建记事"].waitForExistence(timeout: 10))
+        for label in ["打开导航", "刷新", "搜索", "新建记事", "新建清单", "从图片新建"] {
+            let frame = app.buttons[label].frame
+            XCTAssertGreaterThanOrEqual(min(frame.width, frame.height), 44, label)
+        }
         capture("Home")
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.43, dy: 0.24)).tap()
         XCTAssertTrue(app.buttons["返回列表"].waitForExistence(timeout: 5))
@@ -377,6 +403,11 @@ final class CrowNoteUITests: XCTestCase {
         let keys = keyboard()
         let bar = app.descendants(matching: .any)["格式"].firstMatch
         XCTAssertTrue(bar.isHittable)
+        for label in ["标签", "添加图片", "转为清单", "格式", "提醒", "颜色", "收起键盘"] {
+            let frame = control(label).frame
+            XCTAssertGreaterThanOrEqual(min(frame.width, frame.height), 44, label)
+            XCTAssertLessThanOrEqual(frame.maxY, keys.frame.minY + 1, label)
+        }
         capture("Keyboard")
         XCTAssertLessThanOrEqual(bar.frame.maxY, keys.frame.minY + 1)
         bar.tap()

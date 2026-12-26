@@ -4,11 +4,38 @@ import WebKit
 // Tauri owns UIApplication and the scene lifecycle. Keep this channel UI-only.
 final class PhoneFeedback: NSObject, WKScriptMessageHandler {
     private weak var webView: WKWebView?
+    private weak var launchCover: UIView?
+
+    // Keep the system launch mark visible until the local page has mounted.
+    private func showLaunchMark(in web: WKWebView) {
+        let cover = UIView(frame: web.bounds)
+        cover.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        cover.backgroundColor = .systemBackground
+        cover.isUserInteractionEnabled = false
+        cover.accessibilityElementsHidden = true
+        let mark = UIImageView(image: UIImage(named: "LaunchMark"))
+        mark.center = CGPoint(x: cover.bounds.midX, y: cover.bounds.midY)
+        mark.autoresizingMask = [.flexibleTopMargin, .flexibleBottomMargin, .flexibleLeftMargin, .flexibleRightMargin]
+        cover.addSubview(mark)
+        web.addSubview(cover)
+        launchCover = cover
+        // A failed web process must not leave the launch screen covering diagnostics.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 8) { [weak cover] in cover?.removeFromSuperview() }
+    }
+
+    private func revealPage() {
+        guard let cover = launchCover else { return }
+        launchCover = nil
+        UIView.animate(withDuration: UIAccessibility.isReduceMotionEnabled ? 0 : 0.16) {
+            cover.alpha = 0
+        } completion: { _ in cover.removeFromSuperview() }
+    }
 
     func install(in view: UIView) {
         if let web = view as? WKWebView {
-            guard webView !== web else { return }
+            guard webView == nil else { return }
             webView = web
+            showLaunchMark(in: web)
             web.scrollView.bounces = false
             web.configuration.userContentController.add(self, name: "crowUI")
             web.evaluateJavaScript("window.dispatchEvent(new Event('crow-ui-ready'))")
@@ -28,6 +55,7 @@ final class PhoneFeedback: NSObject, WKScriptMessageHandler {
         case "light", "dark", "system":
             webView?.window?.overrideUserInterfaceStyle =
                 command == "system" ? .unspecified : (command == "dark" ? .dark : .light)
+            revealPage()
         default: break
         }
     }
