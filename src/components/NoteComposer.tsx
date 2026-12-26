@@ -272,7 +272,7 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
           </Badge>
         )}
         {labels.map((label) => (
-          <Badge key={label} variant="secondary" className="cn-chip">
+          <Badge key={label} variant="secondary" className="cn-chip" title={label}>
             <span>{label}</span>
             <button type="button" className="cn-chip-remove" aria-label={`移除标签 ${label}`}
               onClick={() => onChange({ labels: labels.filter((l) => l !== label) })}>

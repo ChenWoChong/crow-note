@@ -1413,14 +1413,6 @@ body,
   background: var(--cn-pill-active);
 }
 
-.cn-chip--clickable {
-  cursor: pointer;
-}
-
-.cn-chip--clickable:hover {
-  filter: brightness(0.95);
-}
-
 .cn-chip span {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1428,7 +1420,15 @@ body,
 }
 
 .cn-chip-remove {
-  display: none;
+  display: inline-flex;
+  flex: none;
+  justify-content: center;
+  width: 16px;
+  height: 18px;
+  margin-right: -4px;
+  border-radius: var(--cn-radius-pill);
+  opacity: 0;
+  pointer-events: none;
   border: none;
   background: transparent;
   color: inherit;
@@ -1437,8 +1437,20 @@ body,
   align-items: center;
 }
 
-.cn-chip:hover .cn-chip-remove {
-  display: inline-flex;
+.cn-chip:is(:hover, :focus-within) .cn-chip-remove {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.cn-chip-remove:hover {
+  background: var(--cn-hover);
+}
+
+@media (hover: none) {
+  .cn-chip-remove {
+    opacity: 1;
+    pointer-events: auto;
+  }
 }
 
 /* Note Toolbar */
@@ -1586,10 +1598,6 @@ body,
 
 .cn-card-chip-action:disabled {
   cursor: default;
-}
-
-.cn-card .cn-chip:focus-within .cn-chip-remove {
-  display: inline-flex;
 }
 
 .cn-card.is-keyboard-focused,

@@ -521,7 +521,7 @@ export function NoteModal({
                   </Badge>
                 ) : null}
                 {note.labels.map((label) => (
-                  <Badge key={label} variant="secondary" className="cn-chip">
+                  <Badge key={label} variant="secondary" className="cn-chip" title={label}>
                     <span>{label}</span>
                     {!note.trashed ? (
                       <button
