@@ -47,8 +47,11 @@ export function usePopover<T extends string>(owner: RefObject<HTMLElement | null
     const trigger = anchor?.querySelector('button')
     if (!panel || !anchor || !trigger) return
 
+    let dismissedOutside = false
     const outside = (event: Event) => {
-      if (!anchor.contains(event.target as Node)) setOpen(null)
+      if (anchor.contains(event.target as Node)) return
+      dismissedOutside = true
+      setOpen(null)
     }
     const onKeyDown = (event: KeyboardEvent) => {
       if (isComposing(event)) return
@@ -94,7 +97,11 @@ export function usePopover<T extends string>(owner: RefObject<HTMLElement | null
       document.removeEventListener('pointerdown', outside, true)
       document.removeEventListener('focusin', outside)
       window.removeEventListener('keydown', onKeyDown, true)
-      if (panel.contains(document.activeElement)) trigger.focus({ preventScroll: true })
+      // React may have already removed the focused option before this cleanup.
+      if (!dismissedOutside && trigger.isConnected &&
+        (document.activeElement === document.body || panel.contains(document.activeElement))) {
+        trigger.focus({ preventScroll: true })
+      }
     }
   }, [open, owner])
 

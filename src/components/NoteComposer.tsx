@@ -358,6 +358,7 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
                   type="button"
                   className={`cn-icon-btn ${pinned ? 'is-pinned' : ''}`}
                   onClick={() => setPinned((prev) => !prev)}
+                  aria-pressed={pinned}
                   title={pinned ? '取消置顶' : '置顶记事'}
                 >
                   <Pin size={18} />
@@ -423,7 +424,8 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
                 {!isChecklist ? (
                   <button
                     type="button"
-                    className={`cn-icon-btn ${formatBarOpen ? 'is-active' : ''}`}
+                    className="cn-icon-btn"
+                    aria-pressed={formatBarOpen}
                     title="格式设置选项"
                     onClick={() => setFormatBarOpen((prev) => !prev)}
                   >

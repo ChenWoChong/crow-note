@@ -86,6 +86,49 @@ body,
   --cn-sidebar-width: 72px;
 }
 
+/* Shared controls keep their dimensions on focus and press. */
+.cn-app :where(button, a, input[type='checkbox']):focus-visible {
+  outline: 2px solid var(--cn-link);
+  outline-offset: 2px;
+}
+
+.cn-app :is(.cn-nav-item, .cn-menu-item, .cn-label-create-btn, .cn-link-preview, .cn-composer-placeholder):focus-visible {
+  outline-offset: -3px;
+}
+
+.cn-app :where(button, input[type='checkbox']):disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.cn-app :where(button, a):not(:disabled):active {
+  box-shadow: inset 0 0 0 2px var(--cn-chip-bg);
+}
+
+.cn-app :is(.cn-note-title-input, .cn-checklist-input):focus-visible {
+  box-shadow: inset 0 -1px var(--cn-link);
+}
+
+.cn-app :is(.cn-label-search-input, .cn-reminder-input):focus {
+  border-bottom-color: var(--cn-link);
+}
+
+.cn-app :is(.cn-card-completed-toggle, .cn-checklist-completed-toggle, .cn-checklist-remove, .cn-text-btn):enabled:hover {
+  background: var(--cn-hover);
+  border-radius: 4px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cn-app *,
+  .cn-app *::before,
+  .cn-app *::after {
+    transition-duration: 0s !important;
+    animation-duration: 0s !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+  }
+}
+
 /* Header: 64px height + macOS traffic-light space */
 .cn-header {
   --cn-header-action-size: clamp(34px, 3vw, 44px);
@@ -193,7 +236,12 @@ body,
 
 .cn-search-box.is-focused {
   background: var(--cn-search-focus-bg);
-  box-shadow: 0 1px 1px 0 rgba(65, 69, 73, 0.3), 0 1px 3px 1px rgba(65, 69, 73, 0.15);
+  box-shadow: var(--cn-shadow-card-hover);
+}
+
+.cn-search-box:has(.cn-search-input:focus-visible) {
+  outline: 2px solid var(--cn-link);
+  outline-offset: -2px;
 }
 
 .cn-search-input {
@@ -320,14 +368,19 @@ body,
   }
 }
 
-.cn-icon-btn:hover,
-.cn-icon-btn.is-active {
+.cn-icon-btn:enabled:hover {
   background: var(--cn-hover);
   color: var(--cn-text);
 }
 
-.cn-icon-btn.is-pinned {
-  color: var(--cn-text);
+.cn-icon-btn[aria-haspopup][aria-expanded='true'],
+.cn-icon-btn[aria-pressed='true'] {
+  background: var(--cn-pill-active);
+  color: var(--cn-pill-active-text);
+}
+
+.cn-icon-btn.is-pinned svg {
+  fill: currentColor;
 }
 
 .cn-icon-btn.is-spinning svg {
@@ -753,12 +806,18 @@ body,
   height: 26px;
   border: none;
   border-radius: 4px;
-  background: rgba(0, 0, 0, 0.58);
-  color: #ffffff;
+  background: var(--cn-surface);
+  color: var(--cn-text);
+  box-shadow: var(--cn-shadow-card-hover);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
+}
+
+.cn-image-remove:hover {
+  background: var(--cn-pill-active);
+  color: var(--cn-pill-active-text);
 }
 
 /* Milkdown editor styling */
@@ -1002,12 +1061,8 @@ body,
 }
 
 .cn-note-toolbar--modal {
-  border-top: 1px solid rgba(0, 0, 0, 0.06);
+  border-top: 1px solid var(--cn-hover);
   padding: 6px 14px;
-}
-
-:root[data-theme='dark'] .cn-note-toolbar--modal {
-  border-top-color: rgba(255, 255, 255, 0.08);
 }
 
 .cn-note-toolbar-actions {
@@ -1028,7 +1083,7 @@ body,
   cursor: pointer;
 }
 
-.cn-close-btn:hover {
+.cn-close-btn:enabled:hover {
   background: var(--cn-hover);
 }
 
@@ -1299,13 +1354,7 @@ body,
 .cn-checklist-add-row {
   align-items: center;
   padding: 4px 0 4px 21px;
-  border-top: 1px solid rgba(0, 0, 0, 0.06);
-  border-bottom: 1px solid rgba(0, 0, 0, 0.06);
-}
-
-:root[data-theme='dark'] .cn-checklist-add-row {
-  border-top-color: rgba(255, 255, 255, 0.08);
-  border-bottom-color: rgba(255, 255, 255, 0.08);
+  border-block: 1px solid var(--cn-hover);
 }
 
 .cn-checklist-plus {
@@ -1446,7 +1495,7 @@ body,
 }
 
 .cn-color-swatch.is-active {
-  border-color: #a142f4 !important;
+  border-color: var(--cn-pill-active-text) !important;
 }
 
 .cn-color-default-icon {
@@ -1460,8 +1509,8 @@ body,
   width: 15px;
   height: 15px;
   border-radius: 50%;
-  background: #a142f4;
-  color: #ffffff;
+  background: var(--cn-pill-active-text);
+  color: var(--cn-bg);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1544,7 +1593,7 @@ body,
   white-space: nowrap;
 }
 
-.cn-label-option:hover {
+.cn-label-option:is(:hover, :focus-within) {
   background: var(--cn-hover);
 }
 
@@ -1563,7 +1612,7 @@ body,
   cursor: pointer;
 }
 
-.cn-label-create-btn:hover {
+.cn-label-create-btn:enabled:hover {
   background: var(--cn-hover);
 }
 
@@ -1602,6 +1651,7 @@ body,
 }
 
 .cn-text-btn {
+  padding: 6px 8px;
   border: none;
   background: transparent;
   color: var(--cn-link);

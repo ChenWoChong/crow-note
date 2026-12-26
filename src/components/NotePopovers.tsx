@@ -234,6 +234,7 @@ export function ReminderPopover({
         <button
           type="button"
           className="cn-text-btn"
+          disabled={!customValue}
           onClick={() => {
             const clean = customValue.trim()
             if (clean) {

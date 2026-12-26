@@ -311,6 +311,7 @@ export function NoteModal({
                 type="button"
                 className={`cn-icon-btn ${note.pinned ? 'is-pinned' : ''}`}
                 onClick={() => void flushDraft({ pinned: !note.pinned, archived: false })}
+                aria-pressed={note.pinned}
                 title={note.pinned ? '取消置顶' : '置顶记事'}
               >
                 <Pin size={19} />
@@ -423,7 +424,8 @@ export function NoteModal({
               {!note.isChecklist ? (
                 <button
                   type="button"
-                  className={`cn-icon-btn ${formatBarOpen ? 'is-active' : ''}`}
+                  className="cn-icon-btn"
+                  aria-pressed={formatBarOpen}
                   title="格式设置选项"
                   onClick={() => setFormatBarOpen((prev) => !prev)}
                 >
