@@ -17,6 +17,7 @@ import type { Note } from '../types/note'
 import type { Creation } from './captureActions'
 import { BottomBar, IconButton } from './Controls'
 import { feedback, type OpenMode, type Vault } from './device'
+import { listItemView } from './listItemView'
 import { Metadata } from './Metadata'
 import { NoteActions, TrashConfirmation } from './NoteActions'
 import { Photos } from './Photos'
@@ -170,7 +171,7 @@ export function Editor({ vault, note, initial, files, resume, mode, close }: Edi
               <TouchChecklist initial={draft.content} autoFocus={!note || converted || mode === 'edit'} readOnly={readOnly}
                 onChange={(content) => change({ content })} />
             ) : (
-              <NoteMilkdown ref={editor} notePath={note?.path} initialValue={draft.content} resume={resume}
+              <NoteMilkdown ref={editor} listItemView={listItemView} notePath={note?.path} initialValue={draft.content} resume={resume}
                 autoFocus={converted || mode === 'edit' || (!note && !files)} readOnly={readOnly}
                 onFormatChange={setSelection}
                 placeholder={readOnly ? '' : '写下此刻的想法…'} onChange={(content) => change({ content })} />

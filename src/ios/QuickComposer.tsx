@@ -9,6 +9,7 @@ import { hasPrimaryModifier, isComposing } from '../lib/shortcuts'
 import { captureActions, type CaptureProps } from './captureActions'
 import { IconButton } from './Controls'
 import { feedback } from './device'
+import { listItemView } from './listItemView'
 import { Metadata } from './Metadata'
 import { Photos } from './Photos'
 import { useDraft } from './useDraft'
@@ -95,7 +96,7 @@ function QuickEditor({ vault, open, reset, hidden, setHidden }: QuickProps & {
             }
           }}>
           {draft.title && <button className="cn-ios-quick-title" onClick={extend}>{draft.title}</button>}
-          <NoteMilkdown ref={editor} initialValue={draft.content} onFormatChange={setSelection}
+          <NoteMilkdown ref={editor} listItemView={listItemView} initialValue={draft.content} onFormatChange={setSelection}
             onChange={content => change({ content })} placeholder="记录此刻的想法…" />
           {draft.images.length > 0 && (
             <Photos images={draft.images} remove={index =>

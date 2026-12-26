@@ -4436,6 +4436,57 @@ body,
   margin-bottom: 12px;
 }
 
+.cn-ios .cn-milkdown-host .ProseMirror :is(ol, ul)[data-spread] {
+  padding-inline-start: 2em;
+}
+
+.cn-ios .cn-milkdown-host .ProseMirror ol[data-spread] {
+  list-style: decimal;
+}
+
+.cn-ios .cn-milkdown-host .ProseMirror ul[data-spread] {
+  list-style: disc;
+}
+
+.cn-ios .cn-milkdown-host .ProseMirror li::marker {
+  color: var(--cn-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.cn-ios .cn-ios-md-task {
+  display: flex;
+  margin-inline-start: -2em;
+}
+
+.cn-ios-md-task > div {
+  min-width: 0;
+  flex: 1;
+  padding-block: 8px;
+}
+
+.cn-ios .cn-ios-md-task > button {
+  width: 44px;
+  height: 44px;
+  flex: none;
+  color: var(--cn-text-secondary);
+}
+
+.cn-ios-md-task > button::before {
+  content: '';
+  width: 19px;
+  height: 19px;
+  border-radius: 5px;
+  border: 1.5px solid currentColor;
+  line-height: 16px;
+}
+
+.cn-ios-md-task > button[aria-checked='true']::before {
+  content: '✓';
+  background: var(--cn-ios-primary);
+  border-color: var(--cn-ios-primary);
+  color: var(--cn-ios-on-primary);
+}
+
 .cn-ios-paper .cn-milkdown-host .milkdown .ProseMirror .crepe-placeholder::before {
   font-size: 17px;
   color: var(--cn-text-muted);

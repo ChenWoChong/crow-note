@@ -119,6 +119,33 @@ final class CrowNoteUITests: XCTestCase {
         XCTAssertFalse(app.buttons["继续草稿"].exists)
     }
 
+    func testInlineBulletsAndTasks() {
+        let field = app.textViews.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        field.tap()
+        _ = keyboard()
+        tap("无序列表")
+        let token = "Forest" + String(Int.random(in: 10000...99999))
+        app.typeText(token + "\nCedar\nMoonlight\n[ ] Visit")
+        waitForKeyboardLayout(app.buttons["保存速记"])
+        let task = control("标记为已完成")
+        XCTAssertTrue(task.waitForExistence(timeout: 4))
+        XCTAssertGreaterThanOrEqual(min(task.frame.width, task.frame.height), 44)
+        task.tap()
+        XCTAssertTrue(control("标记为未完成").waitForExistence(timeout: 4))
+        capture("MixedTasks")
+        tap("保存速记")
+        app.terminate()
+        launchWorkspace()
+        let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", token)).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 6))
+        let words = row.label.split(whereSeparator: \.isWhitespace).filter { $0.first?.isLetter == true }
+        XCTAssertEqual(words.joined(separator: " "), "\(token) Cedar Moonlight Visit")
+        row.tap()
+        XCTAssertTrue(control("标记为未完成").waitForExistence(timeout: 4))
+        tap("返回列表")
+    }
+
     func testInlineListAndScroll() {
         let field = app.textViews.firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 10))
@@ -132,6 +159,12 @@ final class CrowNoteUITests: XCTestCase {
         tap("保存速记")
         let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", token)).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 6))
+        let expected = "1. \(token) 2. Sunlight 3. River"
+        XCTAssertEqual(row.label.split(whereSeparator: \.isWhitespace).joined(separator: " "), expected)
+        app.terminate()
+        launchWorkspace()
+        XCTAssertTrue(row.waitForExistence(timeout: 6))
+        XCTAssertEqual(row.label.split(whereSeparator: \.isWhitespace).joined(separator: " "), expected)
         point(0.5, 0.78).press(forDuration: 0.05, thenDragTo: point(0.5, 0.24))
         XCTAssertTrue(app.buttons["新建记事"].waitForExistence(timeout: 5))
         XCTAssertLessThan(app.buttons["新建记事"].frame.maxY, app.frame.height)

@@ -1,5 +1,6 @@
 import { PreviewImage } from './previewImageContext'
 import type { DraftPlace } from '../hooks/useCardDrafts'
+import type { MilkdownPlugin } from '@milkdown/kit/ctx'
 import { imageBlockSchema } from '@milkdown/kit/component/image-block'
 import { Crepe } from '@milkdown/crepe'
 import { setCodeMirrorTheme } from '@milkdown/crepe/feature/code-mirror'
@@ -94,6 +95,7 @@ export interface NoteEditorHandle {
 }
 
 interface NoteMilkdownProps {
+  listItemView?: MilkdownPlugin
   notePath?: string
   resume?: DraftPlace
   initialValue: string
@@ -181,6 +183,7 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
       placeholder = '添加记事...',
       autoFocus = false,
       readOnly = false,
+      listItemView,
       onChange,
       onFormatChange,
     },
@@ -301,6 +304,7 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
         defaultValue: initialValueRef.current,
         features: {
           [Crepe.Feature.BlockEdit]: false,
+          [Crepe.Feature.ListItem]: !listItemView,
           [Crepe.Feature.Cursor]: false,
           [Crepe.Feature.TopBar]: false,
           [Crepe.Feature.Latex]: false,
@@ -394,6 +398,7 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
         .use(underlineSchema)
         .use(toggleUnderlineCommand)
 
+      if (listItemView) crepe.editor.use(listItemView)
       if (!readOnly) crepe.editor.use(nativeCaret)
       crepe.setReadonly(readOnly)
 
@@ -496,7 +501,7 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
         crepeRef.current = null
         void crepe.destroy()
       }
-    }, [autoFocus, placeholder, readOnly, runAction])
+    }, [autoFocus, listItemView, placeholder, readOnly, runAction])
 
     useImperativeHandle(ref, () => ({
       selection() {
