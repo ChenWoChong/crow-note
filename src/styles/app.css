@@ -2341,3 +2341,327 @@ body,
     transition-duration: 0.01ms !important;
   }
 }
+
+/* iPhone · search and memo stream */
+.cn-ios .cn-ios-primary {
+  color: var(--cn-ios-on-primary);
+  background: var(--cn-ios-primary);
+  width: 100%;
+  min-height: 48px;
+  margin-top: 18px;
+  font-weight: 600;
+}
+
+.cn-ios .cn-ios-primary:active:not(:disabled) {
+  background: var(--cn-ios-primary);
+}
+
+.cn-ios-query {
+  flex: 1;
+  min-width: 0;
+  border-radius: 14px;
+  background: var(--cn-surface);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-left: 12px;
+  color: var(--cn-text-secondary);
+}
+
+.cn-ios-query input {
+  padding: 0;
+  color: var(--cn-text);
+  outline: none;
+}
+
+.cn-ios-query:focus-within {
+  box-shadow: inset 0 0 0 1px var(--cn-ios-accent);
+}
+
+.cn-ios-filters .cn-ios-section {
+  margin: 14px 2px 8px;
+}
+
+.cn-ios-types {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.cn-ios-types button {
+  justify-content: flex-start;
+  background: var(--cn-surface);
+  padding: 0 16px;
+  min-height: 52px;
+}
+
+.cn-ios-types button svg {
+  color: var(--cn-ios-accent);
+}
+
+.cn-ios-types button[aria-pressed='true'],
+.cn-ios-tags button[aria-pressed='true'] span {
+  box-shadow: inset 0 0 0 1.5px var(--cn-ios-accent);
+  background: var(--cn-ios-tint);
+}
+
+.cn-ios-swatches,
+.cn-ios-tags,
+.cn-ios-criteria {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 8px;
+}
+
+.cn-ios-swatches button span {
+  display: grid;
+  place-items: center;
+  width: 33px;
+  height: 33px;
+  border: 1px solid var(--cn-ios-line);
+  border-radius: 50%;
+}
+
+.cn-ios-swatches button[aria-pressed='true'] span {
+  outline: 2px solid var(--cn-ios-accent);
+  outline-offset: 2px;
+}
+
+.cn-ios-criteria {
+  gap: 4px 8px;
+  font-size: 14px;
+  padding-top: 8px;
+}
+
+.cn-ios-criteria button {
+  padding: 0 10px;
+  background: var(--cn-surface);
+  color: var(--cn-ios-accent);
+  max-width: 100%;
+}
+
+.cn-ios-criteria button span {
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.cn-ios-criteria > span {
+  margin-left: auto;
+  color: var(--cn-text-secondary);
+}
+
+.cn-ios-feed {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  max-width: 680px;
+  margin-inline: auto;
+}
+
+.cn-ios-feed > h2 {
+  margin-block: 10px 0;
+}
+
+.cn-ios-swipe {
+  border-radius: 16px;
+  overflow: hidden;
+  position: relative;
+  box-shadow: var(--cn-ios-card-shadow);
+}
+
+.cn-ios-swipe-options {
+  position: absolute;
+  display: flex;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 152px;
+  background: var(--cn-surface);
+}
+
+.cn-ios-swipe-options button {
+  flex-direction: column;
+  flex: 1;
+  border-radius: 0;
+  font-size: 14px;
+  background: var(--cn-ios-tint);
+  color: var(--cn-ios-accent);
+}
+
+.cn-ios-swipe-options button:last-child {
+  background: var(--cn-reminder-overdue-bg);
+  color: var(--cn-reminder-overdue-text);
+}
+
+.cn-ios-swipe .cn-ios-card {
+  position: relative;
+  padding: 4px 16px 14px;
+  box-shadow: none;
+  touch-action: pan-y pinch-zoom;
+  transition: transform 180ms ease-out;
+  -webkit-touch-callout: none;
+}
+
+.cn-ios-swipe .cn-ios-card:has(.cn-ios-tags) {
+  padding-bottom: 6px;
+}
+
+.cn-ios-swipe .cn-ios-card:has(.cn-ios-preview:active) {
+  filter: brightness(0.97);
+}
+
+.cn-ios-card-meta {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-right: -10px;
+  color: var(--cn-text-secondary);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.cn-ios-card-meta > svg {
+  color: var(--cn-ios-accent);
+  transform: rotate(30deg);
+}
+
+.cn-ios-card-meta .cn-ios-icon {
+  margin-left: auto;
+}
+
+.cn-ios-preview {
+  min-height: 44px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  border-radius: 6px;
+}
+
+.cn-ios-preview:has(h2:only-child) {
+  justify-content: flex-start;
+}
+
+.cn-ios mark {
+  border-radius: 3px;
+  color: inherit;
+  background: color-mix(in srgb, var(--cn-ios-accent) 22%, transparent);
+}
+
+.cn-ios-full-text {
+  white-space: pre-wrap;
+  padding: 0 8px;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.cn-ios-tags button {
+  font-size: 14px;
+  min-width: 44px;
+  max-width: 100%;
+  color: var(--cn-ios-accent);
+  border-radius: 8px;
+}
+
+.cn-ios-tags button span {
+  max-width: 100%;
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  padding: 3px 8px;
+  border-radius: 7px;
+  line-height: 1.45;
+  background: var(--cn-ios-tint);
+}
+
+.cn-ios-tags button[data-overdue='true'] span {
+  color: var(--cn-reminder-overdue-text);
+  background: var(--cn-reminder-overdue-bg);
+}
+
+.cn-ios-card .cn-ios-tags {
+  margin-top: 4px;
+}
+
+.cn-ios-tags svg,
+.cn-ios-task svg {
+  flex: none;
+}
+
+.cn-ios .cn-ios-task {
+  width: 100%;
+  justify-content: flex-start;
+  text-align: left;
+}
+
+.cn-ios-task svg {
+  color: var(--cn-text-secondary);
+}
+
+.cn-ios-task[aria-pressed='true'] svg {
+  color: var(--cn-ios-accent);
+}
+
+.cn-ios-task[aria-pressed='true'] span {
+  color: var(--cn-text-secondary);
+  text-decoration: line-through;
+}
+
+.cn-ios-task span {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+
+.cn-ios-task:disabled {
+  opacity: 1;
+}
+
+.cn-ios .cn-ios-more,
+.cn-ios-empty button {
+  color: var(--cn-ios-accent);
+  font-size: 15px;
+}
+
+.cn-ios-thumbs {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+  overflow: hidden;
+}
+
+.cn-ios-thumbs img {
+  width: min(28%, 104px);
+  aspect-ratio: 1;
+  border-radius: 10px;
+  object-fit: cover;
+  background: var(--cn-ios-canvas);
+}
+
+.cn-ios-pull,
+.cn-ios-trash-tools {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  gap: 8px;
+  font-size: 14px;
+  color: var(--cn-text-secondary);
+}
+
+.cn-ios-pull svg {
+  transition: transform 120ms ease;
+}
+
+.cn-ios-trash-tools {
+  justify-content: space-between;
+  margin: 0 4px 8px;
+}
+
+.cn-ios-trash-tools button {
+  flex-shrink: 0;
+  color: var(--cn-reminder-overdue-text);
+}

@@ -13,7 +13,7 @@ esac
 if ! rustup target list --installed | grep -qx "$target"; then
   rustup target add "$target"
 fi
-npm run build:ios
+VITE_CROW_PLATFORM="$PLATFORM_NAME" npm run build:ios
 export TAURI_ENV_TARGET_TRIPLE="$target"
 export CARGO_TARGET_DIR="$PWD/src-tauri/target"
 profile=debug

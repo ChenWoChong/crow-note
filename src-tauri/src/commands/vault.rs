@@ -8,6 +8,9 @@ use tauri::{AppHandle, Manager};
 
 use crate::models::{Note, NoteWorkspace, SaveNotePayload};
 
+#[cfg(any(test, all(target_os = "ios", target_abi = "sim")))]
+pub(crate) mod ios_demo;
+
 const META_DIR: &str = ".crow-note";
 const LABELS_FILE: &str = "labels.json";
 const ASSETS_DIR: &str = "assets";

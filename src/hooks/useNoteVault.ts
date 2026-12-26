@@ -15,6 +15,7 @@ import {
   emptyTrash as emptyTrashApi,
   getDefaultVault,
   getDefaultVaultPath,
+  getPhoneVault,
   loadWorkspace as loadWorkspaceApi,
   pickVaultFolder,
   renameLabel as renameLabelApi,
@@ -77,7 +78,7 @@ function sortNotes(notes: Note[]): Note[] {
   })
 }
 
-export function useNoteVault() {
+export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
   const [vaultPath, setVaultPath] = useState<string | null>(null)
   const [defaultVaultPath, setDefaultVaultPath] = useState<string | null>(null)
   const [notes, setNotes] = useState<Note[]>([])
@@ -261,6 +262,17 @@ export function useNoteVault() {
       })
 
     async function bootstrap() {
+      if (phoneLibrary) {
+        try {
+          const path = await getPhoneVault(phoneLibrary)
+          if (!cancelled) await loadWorkspace(path)
+        } catch {
+          if (cancelled) return
+          setError('无法打开本机笔记库')
+          setLoading(false)
+        }
+        return
+      }
       const remembered = localStorage.getItem(LAST_VAULT_KEY)
       if (remembered) {
         try {
@@ -294,7 +306,7 @@ export function useNoteVault() {
     return () => {
       cancelled = true
     }
-  }, [loadWorkspace])
+  }, [loadWorkspace, phoneLibrary])
 
   const refreshWorkspace = useCallback(async () => {
     if (!vaultPath) return

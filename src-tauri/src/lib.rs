@@ -8,7 +8,18 @@ use commands::vault::{
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(all(target_os = "ios", target_abi = "sim"))]
+    let builder = builder.setup(|app| {
+        use tauri::Manager;
+        if let Ok(root) = app.path().app_data_dir() {
+            if let Err(error) = commands::vault::ios_demo::prepare(&root) {
+                eprintln!("无法准备演示库: {error}");
+            }
+        }
+        Ok(())
+    });
+    builder
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
             get_default_vault,

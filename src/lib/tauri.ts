@@ -47,6 +47,12 @@ export async function getDefaultVault(): Promise<string> {
   return invoke<string>('get_default_vault')
 }
 
+// iOS may move the sandbox on an app update. Resolve roots each launch.
+export async function getPhoneVault(library: 'demo' | 'device'): Promise<string> {
+  if (library === 'device' || !isTauri()) return getDefaultVault()
+  return `${(await appDataDir()).replace(/\/+$/, '')}/Demo`
+}
+
 export async function pickVaultFolder(): Promise<string | null> {
   if (!isTauri()) {
     return readBrowserWorkspace().vaultPath
