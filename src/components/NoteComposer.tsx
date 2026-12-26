@@ -281,17 +281,11 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
         />
 
         {!expanded ? (
-          <div
-            className="cn-composer-collapsed"
-            onClick={() => openComposer()}
-            role="button"
-            tabIndex={0}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter' || event.key === ' ') openComposer()
-            }}
-          >
-            <span className="cn-composer-placeholder">添加记事...</span>
-            <div className="cn-composer-quick-actions" onClick={(e) => e.stopPropagation()}>
+          <div className="cn-composer-collapsed">
+            <button type="button" className="cn-composer-placeholder" onClick={() => openComposer()}>
+              添加记事…
+            </button>
+            <div className="cn-composer-quick-actions">
               <button
                 type="button"
                 className="cn-icon-btn cn-icon-btn--lg"
@@ -353,10 +347,10 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
                 value={title}
                 onChange={(event) => setTitle(event.target.value)}
                 onKeyDown={(event) => {
-                  if (!isComposing(event.nativeEvent) && event.key === 'Enter' && !hasPrimaryModifier(event.nativeEvent)) {
-                    event.preventDefault()
-                    editorRef.current?.focus()
-                  }
+                  if (isComposing(event.nativeEvent) || event.key !== 'Enter') return
+                  event.preventDefault()
+                  if (isChecklist) containerRef.current?.querySelector<HTMLInputElement>('.cn-checklist-input')?.focus()
+                  else editorRef.current?.focus()
                 }}
               />
               <button

@@ -282,15 +282,23 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
 
       crepeRef.current = crepe
 
-      void crepe.create().then(() => {
+      const initialFocus = document.activeElement
+      let created = false
+      // A StrictMode mount can be disposed before the asynchronous editor is ready.
+      queueMicrotask(async () => {
+        if (disposed) return
+        await crepe.create()
         if (disposed) {
-          void crepe.destroy()
+          await crepe.destroy()
           return
         }
-        initialDocRef.current = crepe.editor.action((ctx) => ctx.get(editorViewCtx).state.doc)
-        if (autoFocus && !readOnly) {
-          const editable = root.querySelector<HTMLElement>('.ProseMirror')
-          editable?.focus()
+        created = true
+        const view = crepe.editor.action((ctx) => ctx.get(editorViewCtx))
+        initialDocRef.current = view.state.doc
+        view.dom.setAttribute('aria-label', '记事正文')
+        if (autoFocus && !readOnly && (document.activeElement === initialFocus || document.activeElement === document.body)) {
+          view.focus()
+          root.closest('.cn-composer-wrap')?.scrollIntoView({ block: 'nearest' })
         }
       })
 
@@ -298,7 +306,7 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
         disposed = true
         crepeRef.current = null
         initialDocRef.current = null
-        void crepe.destroy()
+        if (created) void crepe.destroy()
       }
     }, [autoFocus, placeholder, readOnly])
 
@@ -331,8 +339,7 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
         }
       },
       focus() {
-        const editable = containerRef.current?.querySelector<HTMLElement>('.ProseMirror')
-        editable?.focus()
+        if (initialDocRef.current) crepeRef.current?.editor.action((ctx) => ctx.get(editorViewCtx).focus())
       },
     }))
 

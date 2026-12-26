@@ -295,6 +295,12 @@ export function NoteModal({
               value={title}
               readOnly={note.trashed}
               data-initial-focus={note.isChecklist && !note.trashed ? true : undefined}
+              onKeyDown={(event) => {
+                if (note.trashed || isComposing(event.nativeEvent) || event.key !== 'Enter') return
+                event.preventDefault()
+                if (note.isChecklist) modalRef.current?.querySelector<HTMLInputElement>('.cn-checklist-input')?.focus()
+                else editorRef.current?.focus()
+              }}
               onChange={(event) => {
                 setTitle(event.target.value)
                 scheduleDraftSave()
