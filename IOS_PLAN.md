@@ -6,6 +6,17 @@
 
 模拟器先打开含 11 条记事的演示库。点左上角导航，再点齿轮进入「设置」切换到本机库。两套库的文件与草稿分别保存。真机默认直接使用本机库。
 
+### 模拟器实拍
+
+| 场景 | 截图 | 主要检查项 |
+| --- | --- | --- |
+| iPhone 18 Pro 首屏 | [浅色](assets/design/ios/home-light.png) · [深色](assets/design/ios/home-dark.png) | 安全区、单栏卡片、置顶、标签、清单和底部记录栏 |
+| iPhone 16 Pro 导航与筛选 | [分类导航](assets/design/ios/navigation.png) · [筛选](assets/design/ios/filters.png) | 底部面板、类别计数、按图片和标签组合查找 |
+| iPhone 16 Pro 编辑与偏好 | [键盘和格式栏](assets/design/ios/editor-keyboard.png) · [深色设置](assets/design/ios/settings-dark.png) | 工具栏在键盘上方、状态与外观、库选择 |
+| iPhone SE 第三代 | [长清单](assets/design/ios/checklist-se.png) | 中文长行、勾选和删除按钮、输入光标 |
+
+截图来自不同的测试库，筛选和设置页的条数会随测试中新建的记事变化。每次完整回归还会在本机的 `ios/build/Acceptance-*.xcresult` 保存原始截图和断言结果。
+
 ## 盘点和取舍
 
 - 仓库基线为 Tauri 2 + Rust 2021 + React 19 / TypeScript / Vite，桌面编辑使用 Milkdown。已有静态库和 `mobile_entry_point`，尚无 iOS 工程。Xcode 27.3 位于 `/Applications/Xcode.app`，本机默认选择 Command Line Tools，构建时只在进程内设置 `DEVELOPER_DIR`。使用 Apple Silicon 上已有的 iPhone 18 Pro、iOS 27.2 模拟器。
@@ -32,7 +43,7 @@
 - [x] M3 列表与搜索。隔离演示数据、筛选和空态、手势、回收站保护和撤销。
 - [x] M4 详情与编辑。正文 / 清单、选区插入、键盘上方工具栏、滚动跟随、返回与可靠保存。
 - [x] M5 新建与设置。新建各入口、偏好与本机库切换、标签管理、重启读写。
-- [ ] 验收。模拟器截图、交互与边界检查，`npm run lint && npm run build`、`cargo test --manifest-path src-tauri/Cargo.toml` 和 macOS 应用构建。
+- [x] 验收。模拟器截图、交互与边界检查，`npm run lint && npm run build`、`cargo test --manifest-path src-tauri/Cargo.toml` 和 macOS 应用构建。
 
 ## 构建与验收记录
 
@@ -44,9 +55,20 @@
 - 交互验收 · `npm run ios:test` 在新建的 iPhone 16 Pro 上通过 14 项 XCTest，截图随 `ios/build/Acceptance-*.xcresult` 保留。测试结束仅删除本次创建的临时设备。另在 iPhone SE（第三代）通过 5 项小屏检查。下拉刷新只在重读成功后提示。清单连续输入改为回车时保留原输入框的焦点，核对两行文字、勾选状态与文件内容。标签弹窗和长标题按键盘实际位置验收。已从系统相册选图、重启看大图，实查本机库的文件与演示库隔离。
 - 回归复核 · `npm run lint && npm run build`、常规 Rust 测试及 3 项本机样本测试通过。另启临时本地 Miniflare 验证 Worker 与双设备流程，含默认忽略项的 Rust 测试 14/14 通过，未访问个人同步服务。macOS 应用打包和签名校验通过。
 - 启动与键盘 · 系统启动屏和 WebView 首帧衔接使用同一枚 Crow 标识。首页主脚本约 350 kB，首帧后从应用包预加载编辑器，保留点击时同步聚焦的能力。修复长标题在键盘缩小输入区后看不到末尾光标的问题。SE 第三代实测横屏、格式栏、标签、新建草稿、清单、长文与长标题，另测中文标题和正文保存。清单换行和多草稿放弃各重复两次，四次均通过。
-- 扩展验收 · 加入中文输入和 13 个首页、编辑工具栏控件的触控尺寸检查。全新 iPhone 16 Pro 通过 15 项自动化测试。附原始模拟器截图 [导航](assets/design/ios/navigation.png)、[组合筛选](assets/design/ios/filters.png)、[编辑器与键盘](assets/design/ios/editor-keyboard.png)、[深色设置](assets/design/ios/settings-dark.png)。
+- 扩展验收 · 加入中文输入和 13 个首页、编辑工具栏控件的触控尺寸检查。全新 iPhone 16 Pro 通过 15 项自动化测试。
 - 连续清单输入 · 压力测试曾复现回车后漏字。改为每组共用一个原生多行输入区，按行保留 44 pt 勾选和删除按钮，桌面清单编辑器沿用原实现。iPhone SE 上连续输入三行、勾选再还原、追加第四项、重启回读及正文互转均已通过。核对过最终 Markdown 的四行顺序。另用 11 项清单验证长中文换行、删除末行和键盘避让，见[小屏实测](assets/design/ios/checklist-se.png)。
 - 双端构建 · iOS 真机 arm64 无签名编译成功，二进制最低版本为 17.0，未包含演示笔记。真机安装、触觉强度和相机拍摄仍需实体设备。macOS 对本次代码做独立打包，排除了工作区内并行开发的桌面改动。已通过 `npm run install:local` 更新确认过的 0.2.0 本机测试版，签名与安装目录逐文件比对通过，重启后窗口为 1340 × 860，既有排版样本 32 份文件的校验和不变。
+
+### 最终验收结果
+
+- iPhone 16 Pro（iOS 27.2）独立设备执行 `npm run ios:test`，18 项通过，0 失败，0 跳过。含单栏导航、横竖屏、中文与长标题、连续输入、正文和清单互转、图片、标签、草稿、偏好、列表手势、搜索和删除保护。测试库的 Markdown 实查确认原路径保留、四行清单完整，演示库与本机库各自保存。
+- iPhone 18 Pro 在 `npm run ios` 后已安装并启动。冷启动复查演示库 11 个文件校验和不变，首页 9 条、归档和回收站各 1 条，本机库 0 条。检查系统深色后恢复浅色。
+- iOS Debug、Release 通过未签名 arm64 设备编译。前端 lint、桌面 build、Rust 常规测试（13 通过、1 个需要服务的用例默认忽略）和 macOS 打包通过。临时同步服务下 14 项 Rust 测试全通过。Vite 仍提示部分分块大于 500 kB。
+- 本轮无阻塞项。实机签名和触觉、相机体验未在模拟器上验收。
+
+## 交付边界
+
+采用 flomo 的移动端信息层级和记录动线。由于指定页面要求登录，未比对登录后的私有界面。保留 Crow Note 的标题、清单、配色和本地 Markdown，不接入 flomo 账号。当前版本支持应用内到期提醒，未实现系统后台通知。iPhone 暂不提供 macOS 的云同步、外部目录选择和多窗口。
 
 ## 建议手动复验
 
