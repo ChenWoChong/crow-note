@@ -159,31 +159,32 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
     void toggleFullscreen().catch(() => showToast('无法切换窗口全屏'))
   }
 
-  const setRoute = useCallback((nextRoute: AppRoute) => {
-    if (nextRoute.kind !== 'search') {
-      lastNonSearchRouteRef.current = nextRoute
-    }
+  const clearSearch = useCallback(() => {
     setSearchQuery('')
     setColorFilter(null)
     setLabelFilter(null)
     setTypeFilter(null)
+  }, [])
+
+  const applyRoute = useCallback((nextRoute: AppRoute) => {
+    if (nextRoute.kind !== 'search') lastNonSearchRouteRef.current = nextRoute
+    clearSearch()
     setRouteState(nextRoute)
     setSelectedIds([])
+  }, [clearSearch])
+
+  const setRoute = useCallback((nextRoute: AppRoute) => {
+    applyRoute(nextRoute)
     const targetHash = toHashRoute(nextRoute)
     if (window.location.hash !== targetHash) {
       window.location.hash = targetHash
     }
-  }, [])
+  }, [applyRoute])
 
   const exitSearchMode = useCallback(() => {
-    setSearchQuery('')
-    setColorFilter(null)
-    setLabelFilter(null)
-    setTypeFilter(null)
-    if (route.kind === 'search') {
-      setRoute(lastNonSearchRouteRef.current)
-    }
-  }, [route.kind, setRoute])
+    if (route.kind === 'search') setRoute(lastNonSearchRouteRef.current)
+    else clearSearch()
+  }, [clearSearch, route.kind, setRoute])
 
   useEffect(() => {
     if (!window.location.hash) {
@@ -191,15 +192,11 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
     }
     const onHashChange = () => {
       const parsed = parseHashRoute(window.location.hash)
-      if (parsed.kind !== 'search') {
-        lastNonSearchRouteRef.current = parsed
-      }
-      setRouteState(parsed)
-      setSelectedIds([])
+      if (toHashRoute(parsed) !== toHashRoute(route)) applyRoute(parsed)
     }
     window.addEventListener('hashchange', onHashChange)
     return () => window.removeEventListener('hashchange', onHashChange)
-  }, [route])
+  }, [applyRoute, route])
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme
