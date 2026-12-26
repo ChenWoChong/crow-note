@@ -407,7 +407,7 @@ export function App() {
 
       if (hasPrimaryModifier(event) || event.altKey) return
       if (isEditableTarget(event.target)) return
-      if (event.key === 'Enter' && event.target instanceof Element && event.target.closest('button')) return
+      if (event.key === 'Enter' && event.target instanceof Element && event.target.closest('button, a[href]')) return
 
       const code = event.code
       const key = event.key
@@ -452,9 +452,17 @@ export function App() {
         return
       }
 
-      if ((code === 'KeyJ' || code === 'KeyK') && orderedVisibleNotes.length > 0) {
+      const cardNavigation = !split && !event.shiftKey && event.target instanceof Element &&
+        event.target.matches('body, .cn-card')
+      if (cardNavigation && (key === 'Home' || key === 'End') && orderedVisibleNotes.length) {
         event.preventDefault()
-        const delta: -1 | 1 = code === 'KeyJ' ? 1 : -1
+        setFocusedNoteId(orderedVisibleNotes[key === 'Home' ? 0 : orderedVisibleNotes.length - 1].id)
+        return
+      }
+      const arrow = cardNavigation && (key === 'ArrowDown' || key === 'ArrowUp')
+      if ((code === 'KeyJ' || code === 'KeyK' || arrow) && orderedVisibleNotes.length > 0) {
+        event.preventDefault()
+        const delta: -1 | 1 = code === 'KeyJ' || key === 'ArrowDown' ? 1 : -1
 
         // Shift + j / k: reorder focused note within its section
         if (event.shiftKey) {

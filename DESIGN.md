@@ -178,6 +178,7 @@
 | 列表态（非输入） | `Esc` | 依次取消多选 → 取消卡片聚焦 → 退出搜索 | `App.tsx` |
 | 卡片 | `⌘S` / `⌘Enter` / `⌘N` | 保存后恢复上一张草稿，⌘N 直接进入新卡 | `App.tsx` |
 | 草稿刻度 | `↑` / `↓` / `Home` / `End` | 切换到相邻或首尾草稿 | `DraftRail.tsx` |
+| 历史卡片 | `↑` / `↓` / `Home` / `End` | 移动到相邻或首尾卡片，内部链接和按钮保留自己的回车操作 | `App.tsx` |
 | 列表目录 | `↑` / `↓` / `Home` / `End` | 移动焦点，Enter 打开 | `NoteIndex.tsx` |
 | 编辑器（创建栏/详情） | `Esc` / `⌘Enter` | Esc 关闭菜单、缩小或失焦，⌘Enter 保存当前卡片，列表保持自动保存 | `NoteComposer.tsx`, `NoteModal.tsx` |
 | 编辑器（创建栏/详情） | `⌘⇧8` / `⌘⇧9` | 切换清单模式与普通 Markdown 模式 | `NoteComposer.tsx`, `NoteModal.tsx` |
