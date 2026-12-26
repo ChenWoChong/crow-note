@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import {
   appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync,
-  rmSync, symlinkSync, writeFileSync,
+  rmSync, symlinkSync, unlinkSync, writeFileSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -83,7 +83,7 @@ test('不能通过符号链接写入或清理其他库', (t) => {
   symlinkSync(external, target)
   run('auto', 1)
   run('delete', 1)
-  rmSync(target)
+  unlinkSync(target)
   symlinkSync(external, join(vault, '.crow-note'))
   run('import', 1)
   assert.deepEqual(readdirSync(external), [])
