@@ -2409,16 +2409,25 @@ body,
 }
 
 /* Empty State */
+.cn-main:has(> .cn-empty-state) {
+  display: flex;
+  flex-direction: column;
+  padding-block: 16px;
+}
+
 .cn-empty-state {
-  margin-top: 96px;
+  margin-block: auto;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 16px;
+  gap: 8px;
+  text-align: center;
+  overflow-wrap: anywhere;
   color: var(--cn-text-muted);
 }
 
 .cn-empty-icon {
+  display: flex;
   opacity: 0.35;
 }
 
@@ -2432,7 +2441,13 @@ body,
 }
 
 .cn-empty-text {
-  font-size: 20px;
+  max-width: 100%;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  font-size: 16px;
+  line-height: 1.5;
   font-weight: 400;
   color: var(--cn-text-secondary);
 }

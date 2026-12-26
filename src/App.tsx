@@ -1,4 +1,5 @@
 import { useInteractionFeedback } from './hooks/useInteractionFeedback'
+import { Button } from './components/ui/button'
 import { PaneEdge } from './components/PaneEdge'
 import { Archive, Bell, Search, Tag, Trash2, X } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
@@ -602,6 +603,7 @@ export function App() {
   }
 
   const emptyIcon = () => {
+    if (hasSearchCriteria) return <Search size={96} strokeWidth={1.1} />
     switch (route.kind) {
       case 'reminders':
         return <Bell size={96} strokeWidth={1.1} />
@@ -630,7 +632,8 @@ export function App() {
       case 'label':
         return `尚无带有“${route.label}”标签的记事`
       default:
-        return '您添加的记事会显示在这里'
+        if (split || compact) return '还没有笔记'
+        return hasDraft ? '保存后，笔记会出现在这里' : '在上方写下第一篇笔记，点击「保存」'
     }
   }
 
@@ -819,8 +822,18 @@ export function App() {
               />
             ) : visibleNotes.length === 0 ? (
               <div className="cn-empty-state">
-                <div className="cn-empty-icon">{emptyIcon()}</div>
-                <div className="cn-empty-text">{emptyText()}</div>
+                <div className="cn-empty-icon" aria-hidden="true">{emptyIcon()}</div>
+                <div className="cn-empty-text" role="status" title={route.kind === 'label' ? route.label : undefined}>
+                  {emptyText()}
+                </div>
+                {hasSearchCriteria ? (
+                  <Button variant="outline" size="sm" onClick={() => {
+                    exitSearchMode()
+                    enterSearchMode()
+                  }}>清除搜索条件</Button>
+                ) : canCreate && (split || compact) ? (
+                  <Button size="sm" onClick={() => void createNote()}>新建笔记</Button>
+                ) : null}
               </div>
             ) : searching ? (
               <div className="cn-notes-container">
