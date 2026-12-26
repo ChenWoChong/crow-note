@@ -46,8 +46,13 @@ export function parseHashRoute(hash: string): AppRoute {
   if (clean === 'trash') return { kind: 'trash' }
   if (clean === 'search') return { kind: 'search' }
   if (clean.startsWith('label/')) {
-    const label = decodeURIComponent(clean.slice('label/'.length))
-    return label ? { kind: 'label', label } : { kind: 'home' }
+    try {
+      const label = decodeURIComponent(clean.slice('label/'.length))
+      if (label) return { kind: 'label', label }
+    } catch {
+      // An incomplete percent escape in a pasted link must not break startup.
+      return { kind: 'home' }
+    }
   }
   return { kind: 'home' }
 }

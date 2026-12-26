@@ -84,9 +84,7 @@ export function useNoteVault() {
   const [labels, setLabels] = useState<string[]>([])
   const [route, setRouteState] = useState<AppRoute>(() => parseHashRoute(window.location.hash))
   const lastNonSearchRouteRef = useRef<AppRoute>(
-    parseHashRoute(window.location.hash).kind === 'search'
-      ? { kind: 'home' }
-      : parseHashRoute(window.location.hash),
+    route.kind === 'search' ? { kind: 'home' } : route,
   )
 
   const [theme, setTheme] = useState<ThemeMode>(loadInitialTheme)
@@ -162,6 +160,10 @@ export function useNoteVault() {
 
   useEffect(() => {
     if (!window.location.hash) window.location.hash = toHashRoute(route)
+    if (route.kind === 'home' && /^#\/?label\//.test(window.location.hash) &&
+        parseHashRoute(window.location.hash).kind === 'home') {
+      window.history.replaceState(window.history.state, '', '#home')
+    }
     const onHashChange = () => applyRoute(parseHashRoute(window.location.hash))
     window.addEventListener('hashchange', onHashChange)
     return () => window.removeEventListener('hashchange', onHashChange)

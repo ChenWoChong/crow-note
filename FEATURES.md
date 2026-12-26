@@ -20,7 +20,7 @@
 ### 1.2 路由导航与布局视图
 - **Hash 路由切换**
   - 触发入口：左侧导航栏（`AppSidebar`）、卡片标签胶囊点击、搜索框聚焦、`window.location.hash` 变更。
-  - 预期行为：无 Hash 时默认进入 `#home`；支持 6 类视图并双向同步 URL Hash：`#home`（非回收站且非归档）、`#reminders`（非回收站且含 `reminder`）、`#label/<encoded>`（非回收站且含该标签）、`#archive`（非回收站且 `archived=true`）、`#trash`（`trashed=true`）、`#search`（探索页/搜索结果页）；切换路由清空多选态；同步更新 `document.title`（标签页为 `<label> · Crow Note`，其余为 `Crow Note`）。
+  - 预期行为：无 Hash 或标签链接编码无效时进入 `#home`；支持 6 类视图并双向同步 URL Hash：`#home`（非回收站且非归档）、`#reminders`（非回收站且含 `reminder`）、`#label/<encoded>`（非回收站且含该标签）、`#archive`（非回收站且 `archived=true`）、`#trash`（`trashed=true`）、`#search`（探索页/搜索结果页）；切换路由清空多选态；同步更新 `document.title`（标签页为 `<label> · Crow Note`，其余为 `Crow Note`）。
 - **侧边栏折叠与悬停展开**
   - 触发入口：顶部左上角主菜单按钮（`Menu`）切换折叠态；折叠态下鼠标移入左侧图标栏（`72px`）。
   - 预期行为：展开宽度 `280px`，折叠宽度 `72px`；折叠态鼠标悬停以浮层形式（`z-index: 45`）临时展开 `280px`，移出收回。
