@@ -14,6 +14,9 @@ import { estimateNoteHeight, toHashRoute } from './lib/notes'
 import { hasPrimaryModifier, isComposing, isEditableTarget } from './lib/shortcuts'
 import type { Note } from './types/note'
 
+const CARD_WIDTH = 240
+const COLUMN_GAP = 16
+
 function useMasonryColumnCount(
   containerRef: React.RefObject<HTMLDivElement | null>,
   viewMode: 'grid' | 'list',
@@ -25,14 +28,11 @@ function useMasonryColumnCount(
     const element = containerRef.current
     if (!element) return
 
-    const update = () => {
-      const width = element.clientWidth
-      const next = Math.max(1, Math.floor((width + 16) / (240 + 16)))
-      setGridColumns(Math.min(5, next))
-    }
-
-    update()
-    const observer = new ResizeObserver(update)
+    const observer = new ResizeObserver(([entry]) => {
+      const available = entry.contentRect.width + COLUMN_GAP
+      const next = Math.floor(available / (CARD_WIDTH + COLUMN_GAP))
+      setGridColumns(Math.max(1, Math.min(5, next)))
+    })
     observer.observe(element)
     return () => observer.disconnect()
   }, [containerRef, viewMode])
@@ -52,7 +52,7 @@ function distributeMasonryColumns(notes: Note[], columnCount: number): Note[][] 
       }
     }
     cols[shortestIdx].push(note)
-    heights[shortestIdx] += estimateNoteHeight(note) + 16
+    heights[shortestIdx] += estimateNoteHeight(note) + COLUMN_GAP
   }
 
   return cols
@@ -433,15 +433,18 @@ export function App() {
   const renderSection = (sectionNotes: Note[], heading?: string) => {
     if (sectionNotes.length === 0) return null
     const cols = distributeMasonryColumns(sectionNotes, columnCount)
+    const maxWidth = viewMode === 'grid'
+      ? columnCount * (CARD_WIDTH + COLUMN_GAP) - COLUMN_GAP
+      : 'var(--cn-composer-width)'
 
     return (
-      <section className="cn-section">
+      <section className="cn-section" style={{ maxWidth }}>
         {heading ? <div className="cn-section-heading">{heading}</div> : null}
         <div
           className={`cn-masonry ${viewMode === 'list' ? 'is-list' : ''}`}
           style={
             viewMode === 'grid'
-              ? { gridTemplateColumns: `repeat(${columnCount}, 240px)` }
+              ? { gridTemplateColumns: `repeat(${columnCount}, minmax(0, 1fr))`, columnGap: COLUMN_GAP }
               : undefined
           }
         >
