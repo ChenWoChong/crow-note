@@ -1816,6 +1816,9 @@ body,
 /* Edit Labels Modal */
 .cn-edit-labels-modal {
   width: 300px;
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100vh - 48px);
   background: var(--cn-surface);
   border-radius: 4px;
   box-shadow: var(--cn-shadow-modal);
@@ -1828,8 +1831,15 @@ body,
   font-weight: 500;
 }
 
+.cn-edit-labels-error {
+  padding: 0 16px 8px;
+  color: var(--cn-reminder-overdue-text);
+  font-size: 13px;
+}
+
 .cn-edit-labels-list {
   max-height: 320px;
+  overscroll-behavior: contain;
   overflow-y: auto;
   padding: 0 0 8px;
 }
@@ -1856,7 +1866,7 @@ body,
 }
 
 .cn-edit-labels-input:focus {
-  border-bottom-color: var(--cn-divider);
+  border-bottom-color: var(--cn-link);
 }
 
 .cn-edit-labels-name {
@@ -1873,11 +1883,11 @@ body,
   display: none;
 }
 
-.cn-edit-labels-item:hover .cn-label-swap-tag {
+.cn-edit-labels-item:is(:hover, :focus-within) .cn-label-swap-tag {
   display: none;
 }
 
-.cn-edit-labels-item:hover .cn-label-swap-trash {
+.cn-edit-labels-item:is(:hover, :focus-within) .cn-label-swap-trash {
   display: inline-block;
 }
 
