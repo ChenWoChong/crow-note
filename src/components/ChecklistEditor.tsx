@@ -2,6 +2,7 @@ import type { DraftPlace } from '../hooks/useCardDrafts'
 import { ChevronDown, ChevronRight, GripVertical, Plus, X } from 'lucide-react'
 import {
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -56,11 +57,16 @@ export function ChecklistEditor({
     if (body && resume) body.scrollTop = resume.scroll
   }, [autoFocusNew, readOnly, resume])
 
-  useEffect(() => {
+  const visibleInputs = () => [
+    ...rowInputRefs.current, newInputRef.current, ...checkedInputRefs.current,
+  ].filter((input): input is HTMLInputElement => Boolean(input))
+
+  useLayoutEffect(() => {
     const idx = pendingFocusIdxRef.current
     if (idx === null) return
     pendingFocusIdxRef.current = null
-    const target = rowInputRefs.current[idx]
+    const inputs = visibleInputs()
+    const target = inputs[Math.min(inputs.length - 1, Math.max(0, idx))]
     if (target) {
       target.focus()
       const len = target.value.length
@@ -78,14 +84,16 @@ export function ChecklistEditor({
     )
   }
 
-  const removeItem = (targetIdx: number, focusUncheckedPos?: number) => {
-    if (typeof focusUncheckedPos === 'number') {
-      if (focusUncheckedPos >= 0 && uncheckedItems.length > 1) {
-        pendingFocusIdxRef.current = focusUncheckedPos
-      } else {
-        window.requestAnimationFrame(() => newInputRef.current?.focus())
-      }
-    }
+  const toggleItem = (targetIdx: number, checked: boolean) => {
+    if (readOnly) return
+    const position = uncheckedItems.filter(row => row.idx < targetIdx).length
+    // Continue on the next task when checking, or follow the restored task.
+    pendingFocusIdxRef.current = checked ? Math.max(0, Math.min(position, uncheckedItems.length - 2)) : position
+    updateItem(targetIdx, { checked })
+  }
+
+  const removeItem = (targetIdx: number, focusPos: number) => {
+    pendingFocusIdxRef.current = focusPos
     commitItems(items.filter((_, idx) => idx !== targetIdx))
   }
 
@@ -103,11 +111,7 @@ export function ChecklistEditor({
   }
 
   const focusChecklistAtOffset = (currentPos: number, delta: -1 | 1) => {
-    const allTargets: Array<HTMLInputElement | null> = [
-      ...uncheckedItems.map((_, i) => rowInputRefs.current[i] ?? null),
-      newInputRef.current,
-      ...(completedOpen ? checkedItems.map((_, i) => checkedInputRefs.current[i] ?? null) : []),
-    ].filter(Boolean)
+    const allTargets = visibleInputs()
     if (allTargets.length === 0) return
     const nextIdx = (currentPos + delta + allTargets.length) % allTargets.length
     allTargets[nextIdx]?.focus()
@@ -227,7 +231,7 @@ export function ChecklistEditor({
             className="cn-checkbox"
             checked={false}
             disabled={readOnly}
-            onCheckedChange={() => updateItem(idx, { checked: true })}
+            onCheckedChange={() => toggleItem(idx, true)}
           />
           <input
             ref={(el) => {
@@ -295,7 +299,7 @@ export function ChecklistEditor({
                     className="cn-checkbox"
                     checked
                     disabled={readOnly}
-                    onCheckedChange={() => updateItem(idx, { checked: false })}
+                    onCheckedChange={() => toggleItem(idx, false)}
                   />
                   <input
                     ref={(el) => {
@@ -312,7 +316,7 @@ export function ChecklistEditor({
                     <button
                       type="button"
                       className="cn-checklist-remove"
-                      onClick={() => removeItem(idx)}
+                      onClick={() => removeItem(idx, uncheckedItems.length + 1 + checkedPos)}
                       aria-label="删除清单项"
                     >
                       <X size={14} />
