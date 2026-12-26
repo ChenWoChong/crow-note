@@ -211,7 +211,7 @@ export function NoteCard({
 
       <div className="cn-card-inner">
         {note.title ? (
-          <h3 className="cn-card-title">{highlightText(note.title, searchQuery)}</h3>
+          <h3 className="cn-card-title" title={note.title}>{highlightText(note.title, searchQuery)}</h3>
         ) : null}
 
         {note.isChecklist ? (

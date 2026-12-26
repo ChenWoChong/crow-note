@@ -190,7 +190,7 @@ export function stripMarkdownSyntax(markdown: string): string {
 export function estimateNoteHeight(note: Note): number {
   let height = 74
   if (note.images.length > 0) height += 170
-  if (note.title) height += Math.ceil(note.title.length / 18) * 24 + 8
+  if (note.title) height += Math.min(3, Math.ceil(note.title.length / 18)) * 22 + 8
   if (note.isChecklist) {
     const lines = note.content ? note.content.split('\n').length : 1
     height += Math.min(lines, 12) * 24 + 20
