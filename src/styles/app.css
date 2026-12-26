@@ -2336,6 +2336,10 @@ body,
   border-bottom-color: var(--cn-primary);
 }
 
+.cn-edit-labels-input[aria-invalid='true'] {
+  border-bottom-color: var(--cn-danger);
+}
+
 .cn-edit-labels-name {
   flex: 1;
   font-size: 14px;
@@ -2350,11 +2354,11 @@ body,
   display: none;
 }
 
-.cn-edit-labels-item:hover .cn-label-swap-tag {
+.cn-edit-labels-item:is(:hover, :focus-within) .cn-label-swap-tag {
   display: none;
 }
 
-.cn-edit-labels-item:hover .cn-label-swap-trash {
+.cn-edit-labels-item:is(:hover, :focus-within) .cn-label-swap-trash {
   display: inline-block;
 }
 

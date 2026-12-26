@@ -29,6 +29,9 @@ export function EditLabelsModal({
   const [busy, setBusy] = useState(false)
   const dialog = useRef<HTMLDivElement>(null)
   const newInput = useRef<HTMLInputElement>(null)
+  const duplicate = labels.includes(newLabel.trim())
+  const emptyRename = editingLabel !== null && !editingValue.trim()
+  const validation = emptyRename ? '标签名称不能为空' : duplicate ? '该标签已存在' : ''
   useDialogFocus(dialog, true, () => {
     if (busy) return
     if (editingLabel) {
@@ -106,6 +109,9 @@ export function EditLabelsModal({
             type="text"
             className="cn-edit-labels-input"
             placeholder="创建新标签"
+            aria-label="创建新标签"
+            aria-invalid={duplicate}
+            aria-describedby={duplicate ? 'cn-label-validation' : undefined}
             value={newLabel}
             ref={newInput}
             data-initial-focus
@@ -117,13 +123,13 @@ export function EditLabelsModal({
             onKeyDown={(event) => {
               if (isComposing(event.nativeEvent) || event.key !== 'Enter') return
               event.preventDefault()
-              if (newLabel.trim()) submit(null)
+              if (newLabel.trim() && !duplicate) submit(null)
             }}
           />
           <Button
             variant="ghost"
             size="icon"
-            disabled={!newLabel.trim() || busy}
+            disabled={!newLabel.trim() || duplicate || busy}
             onClick={() => submit(null)}
             title="创建标签"
           >
@@ -153,6 +159,9 @@ export function EditLabelsModal({
                     type="text"
                     className="cn-edit-labels-input"
                     value={editingValue}
+                    aria-label={`重命名标签 ${label}`}
+                    aria-invalid={emptyRename}
+                    aria-describedby={emptyRename ? 'cn-label-validation' : undefined}
                     autoFocus
                     readOnly={busy}
                     onChange={(event) => {
@@ -168,6 +177,7 @@ export function EditLabelsModal({
                 ) : (
                   <span
                     className="cn-edit-labels-name"
+                    title={label}
                     onClick={() => {
                       if (busy) return
                       setEditingLabel(label)
@@ -181,7 +191,7 @@ export function EditLabelsModal({
                 <Button
                   variant="ghost"
                   size="icon"
-                  disabled={busy}
+                  disabled={busy || (isEditing && (emptyRename || editingValue.trim() === label))}
                   onClick={() => {
                     if (isEditing) {
                       submit(label)
@@ -200,8 +210,10 @@ export function EditLabelsModal({
         </div>
 
         <div className="cn-edit-labels-footer">
-          {error && <span className="cn-danger-text" role="alert">{error}</span>}
-          <Button size="sm" disabled={busy} onClick={() => {
+          {(error || validation) && (
+            <span id="cn-label-validation" className="cn-danger-text" role="status">{error || validation}</span>
+          )}
+          <Button size="sm" disabled={busy || emptyRename || (!editingLabel && duplicate)} onClick={() => {
             if (editingLabel) submit(editingLabel, !newLabel.trim())
             else if (newLabel.trim()) submit(null, true)
             else onClose()
