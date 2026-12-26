@@ -2,21 +2,27 @@
 
 基于 **Tauri v2 + Rust + Milkdown** 构建的本地优先（Local-first）Markdown 记事应用，所有记事均以带 YAML Frontmatter 的纯文本 `.md` 文件保存在本地目录（新库默认 `~/Documents/Crow Note`）。
 
-首次启动会打开或创建默认笔记库。点击右上角「默认库」可选择已有的 Markdown 目录，之后启动时会优先打开上次使用的库。切换目录不会移动笔记或附件。
+首次启动会打开或创建默认笔记库。点击侧栏底部「默认库」可选择已有的 Markdown 目录，之后启动时会优先打开上次使用的库。切换目录不会移动笔记或附件。
 
 ## 核心特性
 
-- **界面与路由**：
-  - `64px` 顶部融合标题栏（`#label/<name>` 视图显示标签名，`#home` 显示 Crow Note 标志，居中 `搜索` 框支持关键词与颜色筛选，支持网格/列表视图切换、刷新、深浅色主题切换）
-  - `280px` 左侧导航栏（`记事`、`提醒`、标签列表、`修改标签`、`归档`、`回收站`，支持折叠为图标栏与蓝紫色胶囊高亮）
-  - `600px` 顶部「添加记事…」创建栏（支持直接新建清单、带格式记事、含图片记事；在 `#label/<name>` 视图下新建自动附带当前标签）
-  - `240px` 多列瀑布流网格与 `600px` 列表视图（`已固定` / `其他` 分区）
+- **个人云同步**默认关闭。在 macOS 的「设置 → 云同步」中填写服务地址与令牌，即可在多台 Mac 间同步已保存的笔记、标签和应用导入的附件。离线仍可编辑，冲突时保留副本。服务端可读取内容，首次试用建议选择独立目录。详见 [Cloudflare 部署、试用与换云说明](cloudflare/README.md)。
+- **卡片**为首次启动的默认视图。打开即可写正文。输入自动暂存在本机，按笔记库隔离，重启可继续。点击保存或按 ⌘Enter / ⌘S 写入 Markdown 文件，⌘N 保存后另起一张。
+- **调整工作区**。搜索框左侧切换卡片和列表。鼠标移到侧栏右边缘，单击箭头收展，按住拖动调宽。收起时悬停图标栏可临时展开。列表目录也可单独调整，双击分隔线恢复默认宽度。长文左侧的刻度可跳转章节。
+- **查阅与修改**。在左上搜索或筛选历史卡片。点击可同时展开多张，铅笔将历史笔记放入输入区，未完成的草稿依次堆叠。点击卡片右侧刻度，或把鼠标移到刻度上滚动即可切换草稿。放大可专注写作，缩小保留内容。双击顶栏空白处或左上角品牌可切换窗口全屏。
+- **列表**用 ⌘G 切换，左侧单行目录，右侧文档自动保存。已有卡片草稿时继续编辑草稿，需主动保存。未填写标题时目录显示正文前五字。
 - **交互与富文本**：
   - 卡片支持悬停多选、置顶、12 色调色板、提醒预设、标签管理、归档/回收站（含左下角「撤销」Snackbar）、链接预览条与卡片内直接勾选清单项
-  - 弹窗编辑器内嵌 **Milkdown Crepe** 所见即所得 Markdown 编辑器与可折叠已完成清单编辑器
-  - 所有图片保存至本地 `.crow-note/assets/`，标签顺序保存至 `.crow-note/labels.json`，每条记事保存为标准 `.md` 文件
+  - 列表与输入卡片共用 **Milkdown Crepe** 所见即所得 Markdown 编辑器与可折叠已完成清单编辑器
+  - 桌面端通过添加或粘贴导入的图片保存至本地 `.crow-note/assets/`，标签顺序保存至 `.crow-note/labels.json`，每条记事保存为标准 `.md` 文件
+
+桌面端也可直接打开含相对图片路径的 Markdown 文件，例如 `![湖面](./images/lake.png)`。图片放在文档所在目录或其子目录，移动文档时请一起移动。附件记录在文件头的 `images` 数组中，正文相对链接保留原位置。
+
+![卡片工作区](assets/design/fusion-light.png)
 
 功能基线、技术架构与视觉/交互规范见 [FEATURES.md](FEATURES.md)、[ARCHITECTURE.md](ARCHITECTURE.md)、[DESIGN.md](DESIGN.md)。
+
+准备精简功能时，可查阅 [macOS 功能实测与裁剪清单](FEATURE_INVENTORY.md)，并在 [裁剪决策表](FEATURE_DECISIONS.csv) 中逐项记录决定。
 
 [品牌图标使用指南](assets/brand/README.md) 提供图标预览、深浅主题对应关系、矢量稿用途和导出步骤。
 
@@ -35,10 +41,19 @@ npm run tauri:dev
 npm run tauri:build
 ```
 
+### 本机测试安装
+
+确认可以替换本机应用并退出 Crow Note 后，运行 `npm run install:local`。该命令把已验证的 release 构建安装到 `/Applications`，成功后自动导入「排版精选 10」及 12 张本地配图。调试构建用 `CROW_NOTE_PROFILE=debug npm run install:local`。正式安装包不含测试数据。
+
+样本只放在 `~/Documents/Crow Note/Crow-Note-10`，重复安装保留已有内容。用 `npm run samples -- delete` 把这一组移到废纸篓，后续安装也会跳过。用 `npm run samples -- import` 恢复原始样本并重新开启自动导入。应用已打开时，刷新默认库即可查看。若默认库已开启云同步，样本笔记也可能同步，脚本仅清理本机。
+
 ## 校验
 
 ```bash
 npm run lint
 npm run build
+node --test scripts/sample-notes.test.mjs
 cargo test --manifest-path src-tauri/Cargo.toml
 ```
+
+常规 Rust 测试会跳过需要同步服务的双设备用例。按 [本地验证](cloudflare/README.md#本地验证) 启动临时 Worker，可一起验证接口、并发写入和两台设备之间的同步。

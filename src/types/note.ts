@@ -14,6 +14,7 @@ export type NoteColorId =
 
 export interface Note {
   id: string
+  revision?: string
   path: string
   fileName: string
   title: string
@@ -39,6 +40,7 @@ export interface NoteWorkspace {
 
 export interface SaveNotePayload {
   id?: string
+  revision?: string
   path?: string
   title: string
   content: string

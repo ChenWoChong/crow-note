@@ -1,5 +1,6 @@
 mod commands;
 mod models;
+mod sync;
 
 use commands::vault::{
     delete_label, delete_note_forever, empty_trash, get_default_vault, load_workspace,
@@ -31,6 +32,12 @@ pub fn run() {
             rename_label,
             delete_label,
             save_note_image,
+            sync::cloud_status,
+            sync::cloud_connect,
+            sync::cloud_disconnect,
+            sync::cloud_sync,
+            sync::cloud_history,
+            sync::cloud_restore,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Crow Note");

@@ -1,8 +1,8 @@
 import { Check, Pencil, Plus, Tag, Trash2, X } from 'lucide-react'
 import { useRef, useState } from 'react'
-import { useModalFocus } from '../hooks/useModalFocus'
-import { isComposing } from '../lib/shortcuts'
+import { useDialogFocus } from '../hooks/useDialogFocus'
 import { ConfirmDialog } from './ConfirmDialog'
+import { Button } from './ui/button'
 
 interface EditLabelsModalProps {
   labels: string[]
@@ -22,226 +22,218 @@ export function EditLabelsModal({
   const [newLabel, setNewLabel] = useState('')
   const [editingLabel, setEditingLabel] = useState<string | null>(null)
   const [editingValue, setEditingValue] = useState('')
-  const [pending, setPending] = useState<{ label: string; mergeInto?: string } | null>(null)
-  const [saving, setSaving] = useState(false)
+  const [pendingDelete, setPendingDelete] = useState<string | null>(null)
+  const [confirmMerge, setConfirmMerge] = useState(false)
   const [error, setError] = useState('')
-  const createInput = useRef<HTMLInputElement>(null)
-  const listRef = useRef<HTMLDivElement>(null)
-  const name = newLabel.trim()
-  const duplicate = labels.includes(name)
-  const renamed = editingValue.trim()
-  const canRename = renamed !== '' && renamed !== editingLabel
-
-  const focusLabel = (label: string) => {
-    requestAnimationFrame(() => {
-      const buttons = listRef.current?.querySelectorAll<HTMLButtonElement>('[data-edit-label]')
-      const target = Array.from(buttons ?? []).find((button) => button.dataset.editLabel === label)
-      target?.focus()
-    })
-  }
-
-  const cancelRename = () => {
-    if (editingLabel) focusLabel(editingLabel)
-    setEditingLabel(null)
-    setError('')
-  }
-
-  const dialogRef = useModalFocus(() => {
-    if (saving) return
-    if (editingLabel !== null) cancelRename()
-    else onClose()
+  const [busy, setBusy] = useState(false)
+  const dialog = useRef<HTMLDivElement>(null)
+  const newInput = useRef<HTMLInputElement>(null)
+  useDialogFocus(dialog, true, () => {
+    if (busy) return
+    if (editingLabel) {
+      setEditingLabel(null)
+      setError('')
+      newInput.current?.focus()
+    } else onClose()
   })
 
-  const save = async (action: () => Promise<void>, success: () => void) => {
-    if (saving) return
-    setSaving(true)
+  const save = async (action: () => Promise<void>, close = false) => {
+    if (busy) return
+    setBusy(true)
     setError('')
     try {
       await action()
-      success()
+      if (close) onClose()
+      else newInput.current?.focus()
     } catch {
-      setError('标签保存失败，请检查笔记库后重试')
+      setError('未能保存标签，请重试')
     } finally {
-      setSaving(false)
+      setBusy(false)
     }
   }
 
-  const submitCreate = () => {
-    if (!name || duplicate) return
-    void save(() => onCreateLabel(name), () => {
-      setNewLabel('')
-      createInput.current?.focus()
-    })
-  }
-
-  const rename = (from: string, to: string) => {
-    void save(() => onRenameLabel(from, to), () => {
-      setEditingLabel(null)
-      focusLabel(to)
-    })
-  }
-
-  const submitRename = (label: string) => {
-    if (!canRename) return
-    if (labels.includes(renamed)) setPending({ label, mergeInto: renamed })
-    else rename(label, renamed)
+  const submit = (oldName: string | null, close = false) => {
+    const clean = (oldName ? editingValue : newLabel).trim()
+    if (!clean) {
+      setError('标签名称不能为空')
+      return
+    }
+    if (!confirmMerge && oldName !== clean && labels.includes(clean)) {
+      if (oldName) setConfirmMerge(true)
+      else setError('该标签已存在')
+      return
+    }
+    setConfirmMerge(false)
+    void save(async () => {
+      if (oldName) {
+        if (clean !== oldName) await onRenameLabel(oldName, clean)
+        setEditingLabel(null)
+      } else {
+        await onCreateLabel(clean)
+        setNewLabel('')
+      }
+    }, close)
   }
 
   return (
-    <div className="cn-modal-backdrop" onClick={() => { if (!saving) onClose() }} role="presentation">
+    <div className="cn-modal-backdrop" onClick={() => !busy && onClose()} role="presentation">
       <div
-        ref={dialogRef}
-        tabIndex={-1}
+        ref={dialog}
         className="cn-edit-labels-modal"
         onClick={(event) => event.stopPropagation()}
         role="dialog"
         aria-modal="true"
         aria-label="修改标签"
-        aria-busy={saving}
       >
         <div className="cn-edit-labels-header">修改标签</div>
 
         <div className="cn-edit-labels-row">
-          <button
-            type="button"
-            className="cn-icon-btn"
-            disabled={saving}
+          <Button
+            variant="ghost"
+            size="icon"
+            disabled={busy}
             onClick={() => {
               setNewLabel('')
               setError('')
-              createInput.current?.focus()
+              newInput.current?.focus()
             }}
             title={newLabel ? '清除' : '新建'}
           >
             {newLabel ? <X size={16} /> : <Plus size={16} />}
-          </button>
+          </Button>
           <input
             type="text"
             className="cn-edit-labels-input"
-            ref={createInput}
             placeholder="创建新标签"
-            aria-label="创建新标签"
-            aria-invalid={duplicate}
-            readOnly={saving}
             value={newLabel}
+            ref={newInput}
             data-initial-focus
+            readOnly={busy}
             onChange={(event) => {
-              setError('')
               setNewLabel(event.target.value)
+              setError('')
             }}
             onKeyDown={(event) => {
-              if (isComposing(event.nativeEvent) || event.key !== 'Enter') return
+              if (event.nativeEvent.isComposing || event.key !== 'Enter') return
               event.preventDefault()
-              submitCreate()
+              if (newLabel.trim()) submit(null)
             }}
           />
-          <button
-            type="button"
-            className="cn-icon-btn"
-            disabled={!name || duplicate || saving}
-            onClick={submitCreate}
+          <Button
+            variant="ghost"
+            size="icon"
+            disabled={!newLabel.trim() || busy}
+            onClick={() => submit(null)}
             title="创建标签"
           >
             <Check size={16} />
-          </button>
+          </Button>
         </div>
 
-        {error || duplicate ? (
-          <div className="cn-edit-labels-error" role="alert">{error || '该标签已存在'}</div>
-        ) : null}
-
-        <div className="cn-edit-labels-list" ref={listRef}>
+        <div className="cn-edit-labels-list">
           {labels.map((label) => {
             const isEditing = editingLabel === label
-            const startRename = () => {
-              if (saving) return
-              setError('')
-              setEditingLabel(label)
-              setEditingValue(label)
-            }
             return (
               <div key={label} className="cn-edit-labels-row cn-edit-labels-item">
-                <button
-                  type="button"
-                  className="cn-icon-btn cn-label-delete-swap"
-                  disabled={saving}
-                  onClick={() => isEditing ? cancelRename() : setPending({ label })}
-                  title={isEditing ? '取消重命名' : '删除标签'}
-                  aria-label={isEditing ? '取消重命名' : `删除标签 ${label}`}
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="cn-label-delete-swap"
+                  disabled={busy}
+                  onClick={() => setPendingDelete(label)}
+                  title="删除标签"
                 >
-                  {isEditing ? <X size={15} /> : (
-                    <>
-                      <Tag size={15} className="cn-label-swap-tag" />
-                      <Trash2 size={15} className="cn-label-swap-trash" />
-                    </>
-                  )}
-                </button>
+                  <Tag size={15} className="cn-label-swap-tag" />
+                  <Trash2 size={15} className="cn-label-swap-trash" />
+                </Button>
 
                 {isEditing ? (
                   <input
                     type="text"
                     className="cn-edit-labels-input"
                     value={editingValue}
-                    aria-label={`重命名 ${label}`}
-                    readOnly={saving}
                     autoFocus
-                    onFocus={(event) => event.target.select()}
+                    readOnly={busy}
                     onChange={(event) => {
-                      setError('')
                       setEditingValue(event.target.value)
+                      setError('')
                     }}
                     onKeyDown={(event) => {
-                      if (isComposing(event.nativeEvent) || event.key !== 'Enter') return
+                      if (event.nativeEvent.isComposing || event.key !== 'Enter') return
                       event.preventDefault()
-                      submitRename(label)
+                      submit(label)
                     }}
                   />
                 ) : (
                   <span
                     className="cn-edit-labels-name"
-                    title={label}
-                    onClick={startRename}
+                    onClick={() => {
+                      if (busy) return
+                      setEditingLabel(label)
+                      setEditingValue(label)
+                    }}
                   >
                     {label}
                   </span>
                 )}
 
-                <button
-                  type="button"
-                  className="cn-icon-btn"
-                  data-edit-label={label}
-                  disabled={saving || (isEditing && !canRename)}
-                  onClick={() => isEditing ? submitRename(label) : startRename()}
-                  aria-label={isEditing ? '保存标签名' : `重命名标签 ${label}`}
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  disabled={busy}
+                  onClick={() => {
+                    if (isEditing) {
+                      submit(label)
+                    } else {
+                      setEditingLabel(label)
+                      setEditingValue(label)
+                    }
+                  }}
                   title={isEditing ? '保存标签名' : '重命名标签'}
                 >
                   {isEditing ? <Check size={15} /> : <Pencil size={15} />}
-                </button>
+                </Button>
               </div>
             )
           })}
         </div>
 
         <div className="cn-edit-labels-footer">
-          <button type="button" className="cn-close-btn" disabled={saving} onClick={onClose}>
+          {error && <span className="cn-danger-text" role="alert">{error}</span>}
+          <Button size="sm" disabled={busy} onClick={() => {
+            if (editingLabel) submit(editingLabel, !newLabel.trim())
+            else if (newLabel.trim()) submit(null, true)
+            else onClose()
+          }}>
             完成
-          </button>
+          </Button>
         </div>
       </div>
 
-      {pending ? (
+      {confirmMerge && editingLabel && (
         <ConfirmDialog
-          title={pending.mergeInto ? '要合并标签吗？' : '要删除标签吗？'}
-          message={pending.mergeInto
-            ? `“${pending.mergeInto}”已存在。所有“${pending.label}”标签都会替换为“${pending.mergeInto}”，此操作无法撤销。`
-            : `将从所有记事中移除“${pending.label}”标签。记事会保留。`}
-          confirmLabel={pending.mergeInto ? '合并' : '删除'}
+          title="合并同名标签？"
+          message={`所有使用“${editingLabel}”的笔记将改用已有标签“${editingValue.trim()}”。`}
+          confirmLabel="合并"
           destructive
-          onCancel={() => setPending(null)}
+          onCancel={() => setConfirmMerge(false)}
+          onConfirm={() => submit(editingLabel)}
+        />
+      )}
+
+      {pendingDelete ? (
+        <ConfirmDialog
+          title="要删除标签吗？"
+          message={`我们将删除“${pendingDelete}”标签并从您的所有记事中移除该标签。系统不会删除您的记事。`}
+          confirmLabel="删除"
+          destructive
+          onCancel={() => setPendingDelete(null)}
           onConfirm={() => {
-            setPending(null)
-            if (pending.mergeInto) rename(pending.label, pending.mergeInto)
-            else void save(() => onDeleteLabel(pending.label), () => createInput.current?.focus())
+            void save(async () => {
+              await onDeleteLabel(pendingDelete)
+              if (editingLabel === pendingDelete) setEditingLabel(null)
+            })
+            setPendingDelete(null)
           }}
         />
       ) : null}

@@ -55,7 +55,7 @@ function NoNotes({ vault }: { vault: Vault }) {
     if (!vault.hasSearchCriteria) return null
     return (
       <Empty title="没有找到相关记事" hint="试试其他关键词，或减少筛选条件。" icon={Search}>
-        <button onClick={vault.clearSearch}>清除搜索条件</button>
+        <button onClick={() => vault.setRoute({ kind: 'search' })}>清除搜索条件</button>
       </Empty>
     )
   }

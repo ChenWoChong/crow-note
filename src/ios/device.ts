@@ -2,7 +2,9 @@ import { useEffect } from 'react'
 import type { useNoteVault } from '../hooks/useNoteVault'
 import type { ThemeMode } from '../types/note'
 
-export type Vault = ReturnType<typeof useNoteVault>
+export type Vault = ReturnType<typeof useNoteVault> & {
+  setActiveNoteId: (id: string | null) => void
+}
 
 type Feedback = 'tap' | 'impact' | 'success' | ThemeMode | 'system'
 

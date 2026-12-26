@@ -1,0 +1,44 @@
+import { useEffectEvent, useLayoutEffect, type RefObject } from 'react'
+
+const focusable = 'button, input, textarea, select, a[href], [contenteditable="true"], [tabindex]'
+
+export function useDialogFocus(ref: RefObject<HTMLElement | null>, enabled = true, onEscape?: () => void) {
+  const escape = useEffectEvent((event: KeyboardEvent) => {
+    if (!onEscape) return
+    event.preventDefault()
+    event.stopPropagation()
+    onEscape()
+  })
+
+  useLayoutEffect(() => {
+    const dialog = ref.current
+    if (!dialog || !enabled) return
+    const previous = document.activeElement
+    const targets = () => Array.from(dialog.querySelectorAll<HTMLElement>(focusable))
+      .filter(el => el.tabIndex >= 0 && !el.matches(':disabled') && !el.closest('[inert]') && el.getClientRects().length)
+    const initial = dialog.querySelector<HTMLElement>('[data-initial-focus]') ?? targets()[0]
+    initial?.focus({ preventScroll: true })
+
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing || (event.key !== 'Tab' && event.key !== 'Escape')) return
+      // A confirmation can sit above the label editor or the document reader.
+      const dialogs = document.querySelectorAll('[aria-modal="true"]')
+      if (dialogs[dialogs.length - 1] !== dialog) return
+      if (event.key === 'Escape') return escape(event)
+      const controls = targets()
+      const first = controls[0]
+      const last = controls[controls.length - 1]
+      const active = document.activeElement
+      if (!dialog.contains(active) || active === (event.shiftKey ? first : last)) {
+        event.preventDefault()
+        const next = event.shiftKey ? last : first
+        next?.focus()
+      }
+    }
+    document.addEventListener('keydown', onKeyDown)
+    return () => {
+      document.removeEventListener('keydown', onKeyDown)
+      if (previous instanceof HTMLElement && previous.isConnected) previous.focus({ preventScroll: true })
+    }
+  }, [ref, enabled])
+}

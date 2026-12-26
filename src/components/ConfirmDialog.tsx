@@ -1,6 +1,8 @@
 import { X } from 'lucide-react'
-import { useModalFocus } from '../hooks/useModalFocus'
+import { useRef } from 'react'
+import { useDialogFocus } from '../hooks/useDialogFocus'
 import { SHORTCUT_GROUPS } from '../lib/shortcuts'
+import { Button } from './ui/button'
 
 interface ConfirmDialogProps {
   title: string
@@ -21,20 +23,16 @@ export function ConfirmDialog({
   onConfirm,
   onCancel,
 }: ConfirmDialogProps) {
-  const dialogRef = useModalFocus(onCancel)
+  const dialog = useRef<HTMLDivElement>(null)
+  useDialogFocus(dialog, true, onCancel)
 
   return (
-    <div
-      className="cn-modal-backdrop cn-modal-backdrop--confirm"
-      onClick={(event) => {
-        event.stopPropagation()
-        onCancel()
-      }}
-      role="presentation"
-    >
+    <div className="cn-modal-backdrop cn-modal-backdrop--confirm" onClick={event => {
+      event.stopPropagation()
+      onCancel()
+    }} role="presentation">
       <div
-        ref={dialogRef}
-        tabIndex={-1}
+        ref={dialog}
         className="cn-confirm-dialog"
         onClick={(event) => event.stopPropagation()}
         role="alertdialog"
@@ -45,18 +43,19 @@ export function ConfirmDialog({
         <div id="cn-confirm-title" className="cn-confirm-title">
           {title}
         </div>
-        <div id="cn-confirm-message" className="cn-confirm-message">{message}</div>
+        <div className="cn-confirm-message" id="cn-confirm-message">{message}</div>
         <div className="cn-confirm-actions">
-          <button type="button" className="cn-dialog-btn" data-initial-focus onClick={onCancel}>
+          <Button variant="ghost" size="sm" onClick={onCancel}>
             {cancelLabel}
-          </button>
-          <button
-            type="button"
-            className={`cn-dialog-btn ${destructive ? 'cn-dialog-btn--danger' : 'cn-dialog-btn--primary'}`}
+          </Button>
+          <Button
+            variant={destructive ? 'destructive' : 'default'}
+            size="sm"
             onClick={onConfirm}
+            data-initial-focus={destructive ? undefined : true}
           >
             {confirmLabel}
-          </button>
+          </Button>
         </div>
       </div>
     </div>
@@ -68,13 +67,13 @@ interface ShortcutsModalProps {
 }
 
 export function ShortcutsModal({ onClose }: ShortcutsModalProps) {
-  const dialogRef = useModalFocus(onClose)
+  const dialog = useRef<HTMLDivElement>(null)
+  useDialogFocus(dialog, true, onClose)
 
   return (
     <div className="cn-modal-backdrop" onClick={onClose} role="presentation">
       <div
-        ref={dialogRef}
-        tabIndex={-1}
+        ref={dialog}
         className="cn-shortcuts-modal"
         onClick={(event) => event.stopPropagation()}
         role="dialog"
@@ -83,18 +82,17 @@ export function ShortcutsModal({ onClose }: ShortcutsModalProps) {
       >
         <div className="cn-shortcuts-header">
           <span>键盘快捷键</span>
-          <button
-            type="button"
-            className="cn-icon-btn"
+          <Button
+            variant="ghost"
+            size="icon"
             onClick={onClose}
             title="关闭"
             aria-label="关闭"
-            data-initial-focus
           >
             <X size={18} />
-          </button>
+          </Button>
         </div>
-        <div className="cn-shortcuts-scroll" tabIndex={0}>
+        <div className="cn-shortcuts-scroll">
           <table className="cn-shortcuts-table" aria-label="键盘快捷键一览表">
             <tbody>
               {SHORTCUT_GROUPS.map((group) => (

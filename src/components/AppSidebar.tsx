@@ -1,29 +1,42 @@
-import { Archive, Bell, Pencil, StickyNote, Tag, Trash2 } from 'lucide-react'
-import { useState, type KeyboardEvent } from 'react'
-import { isComposing } from '../lib/shortcuts'
+import { PaneEdge } from './PaneEdge'
+import { Archive, Bell, Pencil, FileText, Plus, Search, FolderOpen, Trash2 } from 'lucide-react'
+import type { useSidebar } from '../hooks/useSidebar'
+import { APP_NAME } from '../lib/brand'
+import { Button } from './ui/button'
+import { windowDragRegion } from './windowDragRegion'
 import type { AppRoute } from '../types/note'
 
 interface AppSidebarProps {
-  collapsed: boolean
+  sidebar: ReturnType<typeof useSidebar>
+  onToggleWindowFullscreen: () => void
   route: AppRoute
   labels: string[]
   vaultPath: string | null
+  isDefaultVault: boolean
+  onOpenVault: () => void
+  onNew: () => void
+  onSearch: () => void
   onNavigate: (route: AppRoute) => void
   onOpenEditLabels: () => void
 }
 
 export function AppSidebar({
-  collapsed,
+  sidebar,
+  onToggleWindowFullscreen,
   route,
   labels,
   vaultPath,
+  isDefaultVault,
+  onOpenVault,
+  onNew,
+  onSearch,
   onNavigate,
   onOpenEditLabels,
 }: AppSidebarProps) {
-  const [hoverExpanded, setHoverExpanded] = useState(false)
+  const { collapsed, preview } = sidebar
 
-  const [keyboardExpanded, setKeyboardExpanded] = useState(false)
-  const isExpanded = !collapsed || hoverExpanded || keyboardExpanded
+  const vaultName = isDefaultVault ? '默认库' : vaultPath?.split(/[\\/]/).filter(Boolean).at(-1) ?? '笔记库'
+  const isExpanded = !collapsed || preview
 
   const isRouteActive = (target: AppRoute) => {
     if (target.kind !== route.kind) return false
@@ -33,67 +46,45 @@ export function AppSidebar({
     return true
   }
 
-  const navItemProps = (target: AppRoute) => {
-    const active = isRouteActive(target)
-    return {
-      className: `cn-nav-item ${active ? 'is-active' : ''}`,
-      'aria-current': active ? 'page' as const : undefined,
-      onClick: () => onNavigate(target),
-    }
-  }
-
-  const navigateByKey = (event: KeyboardEvent<HTMLElement>) => {
-    if (isComposing(event.nativeEvent) || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
-    const items = Array.from(event.currentTarget.querySelectorAll('button'))
-    const index = items.findIndex((item) => item === event.target)
-    if (index < 0) return
-    let next: number
-    if (event.key === 'ArrowDown') next = (index + 1) % items.length
-    else if (event.key === 'ArrowUp') next = (index + items.length - 1) % items.length
-    else if (event.key === 'Home') next = 0
-    else if (event.key === 'End') next = items.length - 1
-    else return
-    event.preventDefault()
-    event.stopPropagation()
-    items[next].focus()
-  }
-
   return (
-    <div
-      className="cn-sidebar-slot"
-      onMouseEnter={() => {
-        if (collapsed) setHoverExpanded(true)
-      }}
-      onMouseLeave={() => setHoverExpanded(false)}
-    >
+    <div className={`cn-sidebar-panel${preview ? ' is-hover-overlay' : ''}`}
+      onMouseLeave={event => sidebar.leavePreview(event.relatedTarget)}>
       <aside
-        id="cn-sidebar"
-        className={`cn-sidebar ${!isExpanded ? 'is-collapsed' : ''} ${collapsed && isExpanded ? 'is-hover-overlay' : ''}`}
+        id="cn-navigation"
+        className={`cn-sidebar${isExpanded ? '' : ' is-collapsed'}`}
+        onMouseEnter={sidebar.showPreview}
         aria-label="主导航"
       >
-        <nav
-          className="cn-sidebar-nav"
-          aria-label="记事导航"
-          onKeyDown={navigateByKey}
-          onFocus={(event) => setKeyboardExpanded(event.target.matches(':focus-visible'))}
-          onBlur={(event) => {
-            if (!event.currentTarget.contains(event.relatedTarget)) setKeyboardExpanded(false)
-          }}
-        >
+        <nav className="cn-sidebar-nav">
+          <div className="cn-brand" {...windowDragRegion(onToggleWindowFullscreen)}>
+            <span className="cn-logo-mark" aria-hidden="true" />
+            {isExpanded && <span className="cn-brand-title">{APP_NAME}</span>}
+          </div>
+          <Button className="cn-create" aria-label="新建笔记" title="新建笔记 (⌘N)" onClick={onNew}>
+            <Plus />{isExpanded && <>新建笔记<kbd>⌘ N</kbd></>}
+          </Button>
+          <button type="button" className={`cn-nav-item ${route.kind === 'search' ? 'is-active' : ''}`}
+            title="搜索" onClick={onSearch}>
+            <span className="cn-nav-icon"><Search /></span>
+            <span className="cn-nav-label">搜索</span>
+            {isExpanded && <kbd>⌘ K</kbd>}
+          </button>
           <button
             type="button"
-            {...navItemProps({ kind: 'home' })}
-            title="记事"
+            className={`cn-nav-item ${isRouteActive({ kind: 'home' }) ? 'is-active' : ''}`}
+            onClick={() => onNavigate({ kind: 'home' })}
+            title="全部笔记"
           >
             <span className="cn-nav-icon">
-              <StickyNote size={20} />
+              <FileText size={20} />
             </span>
-            <span className="cn-nav-label">记事</span>
+            <span className="cn-nav-label">全部笔记</span>
           </button>
 
           <button
             type="button"
-            {...navItemProps({ kind: 'reminders' })}
+            className={`cn-nav-item cn-nav-item--divider ${isRouteActive({ kind: 'reminders' }) ? 'is-active' : ''}`}
+            onClick={() => onNavigate({ kind: 'reminders' })}
             title="提醒"
           >
             <span className="cn-nav-icon">
@@ -102,15 +93,17 @@ export function AppSidebar({
             <span className="cn-nav-label">提醒</span>
           </button>
 
-          {labels.map((label) => (
+          <span className="cn-label-heading">标签</span>
+          {labels.map((label, index) => (
             <button
               key={label}
               type="button"
-              {...navItemProps({ kind: 'label', label })}
+              className={`cn-nav-item ${isRouteActive({ kind: 'label', label }) ? 'is-active' : ''}`}
+              onClick={() => onNavigate({ kind: 'label', label })}
               title={label}
             >
               <span className="cn-nav-icon">
-                <Tag size={20} />
+                <i className="cn-label-dot" data-tone={index % 5} />
               </span>
               <span className="cn-nav-label">{label}</span>
             </button>
@@ -118,7 +111,7 @@ export function AppSidebar({
 
           <button
             type="button"
-            className="cn-nav-item"
+            className="cn-nav-item cn-nav-item--divider"
             onClick={onOpenEditLabels}
             title="修改标签"
           >
@@ -130,7 +123,8 @@ export function AppSidebar({
 
           <button
             type="button"
-            {...navItemProps({ kind: 'archive' })}
+            className={`cn-nav-item ${isRouteActive({ kind: 'archive' }) ? 'is-active' : ''}`}
+            onClick={() => onNavigate({ kind: 'archive' })}
             title="归档"
           >
             <span className="cn-nav-icon">
@@ -141,7 +135,8 @@ export function AppSidebar({
 
           <button
             type="button"
-            {...navItemProps({ kind: 'trash' })}
+            className={`cn-nav-item ${isRouteActive({ kind: 'trash' }) ? 'is-active' : ''}`}
+            onClick={() => onNavigate({ kind: 'trash' })}
             title="回收站"
           >
             <span className="cn-nav-icon">
@@ -151,12 +146,11 @@ export function AppSidebar({
           </button>
         </nav>
 
-        {isExpanded ? (
-          <div className="cn-sidebar-footer" title={vaultPath ?? ''}>
-            <span>本地 Markdown 笔记库</span>
-          </div>
-        ) : null}
+        <Button variant="ghost" className="cn-sidebar-footer" title={vaultPath ?? '切换笔记库'} onClick={onOpenVault}>
+          <FolderOpen />{isExpanded && <span>{vaultName}</span>}
+        </Button>
       </aside>
+      <PaneEdge pane={sidebar} />
     </div>
   )
 }

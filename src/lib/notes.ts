@@ -1,36 +1,30 @@
 import { convertFileSrc, isTauri } from '@tauri-apps/api/core'
 import { APP_NAME } from './brand'
-import type { ChecklistItem, NoteColorId, Note, AppRoute, ThemeMode } from '../types/note'
+import type { ChecklistItem, NoteColorId, Note, AppRoute, SaveNotePayload } from '../types/note'
 
 export interface NoteColorSwatch {
   id: NoteColorId
   label: string
-  lightBg: string
-  lightBorder: string
-  darkBg: string
-  darkBorder: string
 }
 
 export const NOTE_COLORS: NoteColorSwatch[] = [
-  { id: 'default', label: '默认', lightBg: '#ffffff', lightBorder: '#e0e0e0', darkBg: '#202124', darkBorder: '#5f6368' },
-  { id: 'coral', label: '珊瑚红', lightBg: '#faafa8', lightBorder: '#faafa8', darkBg: '#77172e', darkBorder: '#77172e' },
-  { id: 'peach', label: '桃色', lightBg: '#f39f76', lightBorder: '#f39f76', darkBg: '#692b17', darkBorder: '#692b17' },
-  { id: 'sand', label: '沙色', lightBg: '#fff8b8', lightBorder: '#fff8b8', darkBg: '#7c4a03', darkBorder: '#7c4a03' },
-  { id: 'mint', label: '薄荷绿', lightBg: '#e2f6d3', lightBorder: '#e2f6d3', darkBg: '#264d3b', darkBorder: '#264d3b' },
-  { id: 'sage', label: '鼠尾草绿', lightBg: '#b4ddd3', lightBorder: '#b4ddd3', darkBg: '#0c625d', darkBorder: '#0c625d' },
-  { id: 'fog', label: '雾色', lightBg: '#d4e4ed', lightBorder: '#d4e4ed', darkBg: '#256377', darkBorder: '#256377' },
-  { id: 'storm', label: '暴风蓝', lightBg: '#aeccdc', lightBorder: '#aeccdc', darkBg: '#284255', darkBorder: '#284255' },
-  { id: 'dusk', label: '暮光紫', lightBg: '#d3bfdb', lightBorder: '#d3bfdb', darkBg: '#472e5b', darkBorder: '#472e5b' },
-  { id: 'blossom', label: '花朵粉', lightBg: '#f6e2dd', lightBorder: '#f6e2dd', darkBg: '#6c394f', darkBorder: '#6c394f' },
-  { id: 'clay', label: '陶土棕', lightBg: '#e9e3d4', lightBorder: '#e9e3d4', darkBg: '#4b443a', darkBorder: '#4b443a' },
-  { id: 'chalk', label: '粉笔灰', lightBg: '#efeff1', lightBorder: '#efeff1', darkBg: '#232427', darkBorder: '#232427' },
+  { id: 'default', label: '默认' },
+  { id: 'coral', label: '珊瑚红' },
+  { id: 'peach', label: '桃色' },
+  { id: 'sand', label: '沙色' },
+  { id: 'mint', label: '薄荷绿' },
+  { id: 'sage', label: '鼠尾草绿' },
+  { id: 'fog', label: '雾色' },
+  { id: 'storm', label: '暴风蓝' },
+  { id: 'dusk', label: '暮光紫' },
+  { id: 'blossom', label: '花朵粉' },
+  { id: 'clay', label: '陶土棕' },
+  { id: 'chalk', label: '粉笔灰' },
 ]
 
-export function getNoteSurface(colorId: string, theme: ThemeMode): { background: string; borderColor: string } {
-  const found = NOTE_COLORS.find((item) => item.id === colorId) ?? NOTE_COLORS[0]
-  return theme === 'dark'
-    ? { background: found.darkBg, borderColor: found.darkBorder }
-    : { background: found.lightBg, borderColor: found.lightBorder }
+export function getNoteSurface(colorId: string): string {
+  const swatch = NOTE_COLORS.find((item) => item.id === colorId) ?? NOTE_COLORS[0]
+  return `var(--cn-paper-${swatch.id})`
 }
 
 export function getColorLabel(colorId: string): string {
@@ -46,13 +40,8 @@ export function parseHashRoute(hash: string): AppRoute {
   if (clean === 'trash') return { kind: 'trash' }
   if (clean === 'search') return { kind: 'search' }
   if (clean.startsWith('label/')) {
-    try {
-      const label = decodeURIComponent(clean.slice('label/'.length))
-      if (label) return { kind: 'label', label }
-    } catch {
-      // An incomplete percent escape in a pasted link must not break startup.
-      return { kind: 'home' }
-    }
+    const label = decodeURIComponent(clean.slice('label/'.length))
+    return label ? { kind: 'label', label } : { kind: 'home' }
   }
   return { kind: 'home' }
 }
@@ -89,6 +78,11 @@ export function routeTitle(route: AppRoute): string {
     case 'label':
       return route.label
   }
+}
+
+export function hasCardContent(card: SaveNotePayload) {
+  const text = card.isChecklist ? card.content.replace(/^\s*[-*] \[[ xX]\]/gm, '') : card.content
+  return Boolean(card.path || card.title.trim() || text.trim() || card.images.length)
 }
 
 export function parseChecklist(markdown: string): ChecklistItem[] {
@@ -185,22 +179,6 @@ export function stripMarkdownSyntax(markdown: string): string {
     .replace(/`{1,3}([^`]+)`{1,3}/g, '$1')
     .replace(/(\*\*|__|\*|_|~~)/g, '')
     .trim()
-}
-
-export function estimateNoteHeight(note: Note): number {
-  let height = 74
-  if (note.images.length > 0) height += 170
-  if (note.title) height += Math.min(3, Math.ceil(note.title.length / 18)) * 22 + 8
-  if (note.isChecklist) {
-    const lines = note.content ? note.content.split('\n').length : 1
-    height += Math.min(lines, 12) * 24 + 20
-  } else {
-    const len = note.content.length
-    height += Math.min(340, Math.max(24, Math.ceil(len / 22) * 20))
-  }
-  if (note.labels.length > 0 || note.reminder) height += 34
-  height += extractLinks(`${note.title}\n${note.content}`).length * 44
-  return height
 }
 
 export function formatEditedTime(timestamp: number): string {
@@ -346,6 +324,19 @@ export function getReminderPresets(now = new Date()): { label: string; time: str
       value: formatReminderDateTime(nextMonday),
     },
   ]
+}
+
+// Only rewrite the rendered URL. The Markdown serializer keeps the original relative link.
+export function resolveMarkdownImage(url: string, notePath?: string): string {
+  if (!notePath || !isTauri() || /^(?:[a-z][a-z0-9+.-]*:|\/)/i.test(url)) return url
+  const directory = notePath.slice(0, notePath.lastIndexOf('/'))
+  try {
+    const relative = decodeURIComponent(url.split(/[?#]/)[0])
+    if (!relative || relative.split('/').includes('..')) return url
+    return convertFileSrc(directory + '/' + relative.replace(/^\.\//, ''))
+  } catch {
+    return url
+  }
 }
 
 export function resolveImageSrc(src: string): string {

@@ -65,7 +65,7 @@ function Filters({ vault }: { vault: Vault }) {
             {vault.availableSearchColors.map((color) => (
               <button key={color} aria-label={getColorLabel(color)} aria-pressed={vault.colorFilter === color}
                 onClick={() => vault.setColorFilter(vault.colorFilter === color ? null : color)}>
-                <span style={getNoteSurface(color, vault.theme)}>
+                <span style={{ backgroundColor: getNoteSurface(color) }}>
                   {vault.colorFilter === color && <Check size={18} />}
                 </span>
               </button>

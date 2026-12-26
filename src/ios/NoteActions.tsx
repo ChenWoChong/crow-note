@@ -10,6 +10,7 @@ export function TrashConfirmation({ vault, note, close }: {
   note?: Note
   close: () => void
 }) {
+  const [targets] = useState(() => vault.notes.filter(item => item.trashed))
   return (
     <ConfirmDialog destructive title={note ? '永久删除这条记事？' : '清空回收站？'}
       message={note
@@ -18,7 +19,7 @@ export function TrashConfirmation({ vault, note, close }: {
       confirmLabel={note ? '永久删除' : '清空回收站'} onCancel={close}
       onConfirm={() => {
         if (note?.trashed) void vault.deleteForever(note)
-        else if (!note) void vault.emptyTrash()
+        else if (!note) void vault.emptyTrash(targets)
         close()
       }} />
   )

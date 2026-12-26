@@ -9,9 +9,12 @@ import { Navigation } from './Navigation'
 import { SearchHeader } from './Search'
 
 export function MobileApp() {
-  const vault = useNoteVault(import.meta.env.VITE_CROW_PLATFORM === 'iphonesimulator' ? 'demo' : 'device')
+  const workspace = useNoteVault(import.meta.env.VITE_CROW_PLATFORM === 'iphonesimulator' ? 'demo' : 'device')
+  const [activeNoteId, setActiveNoteId] = useState<string | null>(null)
+  const vault = { ...workspace, setActiveNoteId }
   const [navigation, setNavigation] = useState(false)
-  const { route, activeNote } = vault
+  const { route } = vault
+  const activeNote = vault.notes.find(note => note.id === activeNoteId)
   const home = route.kind === 'home'
   usePhoneAppearance(vault.theme)
 
@@ -26,7 +29,7 @@ export function MobileApp() {
             : <IconButton label="返回全部记事" icon={ChevronLeft} onClick={() => vault.setRoute({ kind: 'home' })} />}
           <h1>{home ? '全部记事' : routeTitle(route)}</h1>
           <IconButton label="刷新" icon={RefreshCw} disabled={vault.syncing} onClick={vault.refreshWorkspace} />
-          <IconButton label="搜索" icon={Search} onClick={vault.enterSearchMode} />
+          <IconButton label="搜索" icon={Search} onClick={() => vault.setRoute({ kind: 'search' })} />
         </header>
       )}
       <Feed key={toHashRoute(route)} vault={vault} />

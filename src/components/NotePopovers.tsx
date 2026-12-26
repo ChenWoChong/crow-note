@@ -1,18 +1,35 @@
-import { ArrowLeft, Check, DropletOff, Plus, Search, X } from 'lucide-react'
+import {
+  Archive, ArchiveRestore, ArrowLeft, Bell, Check, CheckSquare, ChevronRight, Copy,
+  DropletOff, Files, Image as ImageIcon, Palette, Plus, Search, Tag, Trash2, X,
+} from 'lucide-react'
+import type { Note, SaveNotePayload } from '../types/note'
 import { useMemo, useState } from 'react'
-import { getReminderPresets, NOTE_COLORS, toDateTimeLocalValue } from '../lib/notes'
-import { isComposing } from '../lib/shortcuts'
-import type { ThemeMode } from '../types/note'
+import { getNoteSurface, getReminderPresets, NOTE_COLORS, toDateTimeLocalValue } from '../lib/notes'
+import { Button } from './ui/button'
+import { Checkbox } from './ui/checkbox'
+
+function PanelHeading({ title, onBack }: { title: string; onBack?: () => void }) {
+  return (
+    <div className="cn-popover-header-row">
+      {onBack && (
+        <Button variant="ghost" size="icon-sm" onClick={onBack} aria-label="返回">
+          <ArrowLeft size={14} />
+        </Button>
+      )}
+      <div className="cn-popover-title">{title}</div>
+    </div>
+  )
+}
 
 interface ColorPalettePopoverProps {
-  currentColor: string | null
-  theme: ThemeMode
+  onBack?: () => void
+  currentColor: string
   onSelect: (colorId: string) => void
 }
 
 export function ColorPalettePopover({
   currentColor,
-  theme,
+  onBack,
   onSelect,
 }: ColorPalettePopoverProps) {
   return (
@@ -22,20 +39,18 @@ export function ColorPalettePopover({
       role="dialog"
       aria-label="背景选项"
     >
+      {onBack && <PanelHeading title="背景选项" onBack={onBack} />}
       <div className="cn-color-grid">
         {NOTE_COLORS.map((swatch) => {
-          const active = currentColor === swatch.id
-          const bg = theme === 'dark' ? swatch.darkBg : swatch.lightBg
-          const border = theme === 'dark' ? swatch.darkBorder : swatch.lightBorder
+          const active = (currentColor || 'default') === swatch.id
           return (
             <button
               key={swatch.id}
               type="button"
               className={`cn-color-swatch ${active ? 'is-active' : ''}`}
-              style={{ backgroundColor: bg, borderColor: border }}
+              style={{ backgroundColor: getNoteSurface(swatch.id) }}
               title={swatch.label}
               aria-label={swatch.label}
-              aria-pressed={active}
               onClick={() => onSelect(swatch.id)}
             >
               {swatch.id === 'default' && !active ? (
@@ -74,24 +89,23 @@ export function LabelPickerPopover({
   const filtered = allLabels.filter((label) =>
     label.toLowerCase().includes(trimmed.toLowerCase()),
   )
-  const exact = allLabels.find((label) => label.toLowerCase() === trimmed.toLowerCase())
+  const exactMatch = allLabels.find((label) => label.toLowerCase() === trimmed.toLowerCase())
   const [creating, setCreating] = useState(false)
-  const [failed, setFailed] = useState(false)
+  const [error, setError] = useState('')
 
-  const submit = async () => {
+  const chooseLabel = async () => {
     if (!trimmed || creating) return
-    if (exact) {
-      onToggleLabel(exact)
+    if (exactMatch) {
+      onToggleLabel(exactMatch)
       setQuery('')
       return
     }
     setCreating(true)
-    setFailed(false)
     try {
       await onCreateAndAddLabel(trimmed)
       setQuery('')
     } catch {
-      setFailed(true)
+      setError('未能创建标签，请重试')
     } finally {
       setCreating(false)
     }
@@ -104,19 +118,7 @@ export function LabelPickerPopover({
       role="dialog"
       aria-label="添加标签"
     >
-      <div className="cn-popover-header-row">
-        {onBack ? (
-          <button
-            type="button"
-            className="cn-icon-btn cn-icon-btn--sm"
-            onClick={onBack}
-            aria-label="返回"
-          >
-            <ArrowLeft size={14} />
-          </button>
-        ) : null}
-        <div className="cn-popover-title">为记事添加标签</div>
-      </div>
+      <PanelHeading title="为记事添加标签" onBack={onBack} />
 
       <div className="cn-label-search-row">
         <input
@@ -124,16 +126,17 @@ export function LabelPickerPopover({
           className="cn-label-search-input"
           placeholder="输入标签名称"
           value={query}
-          aria-label="输入标签名称"
+          autoFocus
           readOnly={creating}
           onChange={(event) => {
-            setFailed(false)
             setQuery(event.target.value)
+            setError('')
           }}
           onKeyDown={(event) => {
-            if (event.key !== 'Enter' || isComposing(event.nativeEvent)) return
+            if (event.nativeEvent.isComposing || event.key !== 'Enter' || event.repeat) return
             event.preventDefault()
-            void submit()
+            event.stopPropagation()
+            void chooseLabel()
           }}
         />
         <Search size={14} className="cn-label-search-icon" />
@@ -144,27 +147,27 @@ export function LabelPickerPopover({
           const checked = selectedLabels.includes(label)
           return (
             <label key={label} className="cn-label-option">
-              <input
-                type="checkbox"
+              <Checkbox
+                aria-label={label}
                 checked={checked}
-                onChange={() => onToggleLabel(label)}
+                onCheckedChange={() => onToggleLabel(label)}
               />
-              <span title={label}>{label}</span>
+              <span>{label}</span>
             </label>
           )
         })}
       </div>
 
-      {failed ? <div className="cn-popover-title cn-danger-text" role="alert">标签创建失败，请重试</div> : null}
-      {trimmed && !exact ? (
+      {error && <div className="cn-danger-text" role="alert">{error}</div>}
+      {trimmed && !exactMatch ? (
         <button
           type="button"
           className="cn-label-create-btn"
+          onClick={chooseLabel}
           disabled={creating}
-          onClick={() => void submit()}
         >
           <Plus size={14} />
-          <span title={trimmed}>
+          <span>
             创建“<strong>{trimmed}</strong>”
           </span>
         </button>
@@ -174,6 +177,7 @@ export function LabelPickerPopover({
 }
 
 interface ReminderPopoverProps {
+  onBack?: () => void
   reminder: string | null
   onChange: (nextReminder: string | null) => void
   onClose: () => void
@@ -188,6 +192,7 @@ function requestBrowserNotificationPermission() {
 }
 
 export function ReminderPopover({
+  onBack,
   reminder,
   onChange,
   onClose,
@@ -208,7 +213,7 @@ export function ReminderPopover({
       role="dialog"
       aria-label="提醒我"
     >
-      <div className="cn-popover-title">提醒</div>
+      <PanelHeading title="提醒" onBack={onBack} />
       <div className="cn-reminder-list">
         {presets.map((preset) => (
           <button
@@ -230,6 +235,12 @@ export function ReminderPopover({
           aria-label="自定义提醒日期与时间"
           value={customValue}
           onChange={(event) => setCustomValue(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' && !event.nativeEvent.isComposing && customValue) {
+              event.preventDefault()
+              applyReminder(customValue.replace('T', ' '))
+            }
+          }}
         />
         <button
           type="button"
@@ -263,54 +274,85 @@ export function ReminderPopover({
   )
 }
 
+export type NotePanel = 'more' | 'color' | 'reminder' | 'labels'
+
 interface NoteMoreMenuProps {
-  isChecklist: boolean
-  canDuplicate?: boolean
-  canDelete?: boolean
-  onDelete?: () => void
-  onOpenLabels: () => void
-  onDuplicate?: () => void
+  panel: NotePanel
+  onPanel: (panel: NotePanel | null) => void
+  note: Note
+  allLabels: string[]
+  onCreateLabel: (label: string) => Promise<void>
+  onPatch: (note: Note, patch: Partial<SaveNotePayload>) => Promise<unknown>
+  onDelete: () => void
+  onDuplicate: () => void
   onToggleChecklist: () => void
-  onCopyText?: () => void
+  onCopyText: () => void
+  onAddImage: () => void
+  onToggleArchive: () => void
 }
 
 export function NoteMoreMenu({
-  isChecklist,
-  canDuplicate = true,
-  canDelete = true,
-  onDelete,
-  onOpenLabels,
-  onDuplicate,
-  onToggleChecklist,
-  onCopyText,
+  panel, onPanel, note, allLabels, onCreateLabel, onPatch,
+  onDelete, onDuplicate, onToggleChecklist, onCopyText, onAddImage, onToggleArchive,
 }: NoteMoreMenuProps) {
+  const back = () => onPanel('more')
+  const close = () => onPanel(null)
+  if (panel === 'color') {
+    return <ColorPalettePopover currentColor={note.color} onBack={back} onSelect={color => {
+      void onPatch(note, { color })
+      close()
+    }} />
+  }
+  if (panel === 'reminder') {
+    return <ReminderPopover reminder={note.reminder} onBack={back} onClose={close}
+      onChange={reminder => void onPatch(note, { reminder })} />
+  }
+  if (panel === 'labels') {
+    return (
+      <LabelPickerPopover
+        allLabels={allLabels}
+        selectedLabels={note.labels}
+        onBack={back}
+        onToggleLabel={label => {
+          const labels = note.labels.includes(label)
+            ? note.labels.filter(l => l !== label)
+            : [...note.labels, label]
+          void onPatch(note, { labels })
+        }}
+        onCreateAndAddLabel={async label => {
+          await onCreateLabel(label)
+          if (!note.labels.includes(label)) await onPatch(note, { labels: [...note.labels, label] })
+        }}
+      />
+    )
+  }
+
+  const action = (label: string, Icon: typeof Bell, run: () => void) => (
+    <button type="button" className="cn-menu-item" role="menuitem" onClick={() => {
+      close()
+      run()
+    }}>
+      <Icon size={15} />{label}
+    </button>
+  )
+  const submenu = (label: string, Icon: typeof Bell, next: NotePanel) => (
+    <button type="button" className="cn-menu-item" role="menuitem" aria-haspopup="dialog"
+      onClick={() => onPanel(next)}>
+      <Icon size={15} />{label}<ChevronRight size={13} />
+    </button>
+  )
   return (
-    <div
-      className="cn-popover cn-more-menu"
-      onClick={(event) => event.stopPropagation()}
-      role="menu"
-    >
-      {canDelete && onDelete ? (
-        <button type="button" className="cn-menu-item" role="menuitem" onClick={onDelete}>
-          删除记事
-        </button>
-      ) : null}
-      <button type="button" className="cn-menu-item" role="menuitem" onClick={onOpenLabels}>
-        添加标签
-      </button>
-      {canDuplicate && onDuplicate ? (
-        <button type="button" className="cn-menu-item" role="menuitem" onClick={onDuplicate}>
-          制作副本
-        </button>
-      ) : null}
-      <button type="button" className="cn-menu-item" role="menuitem" onClick={onToggleChecklist}>
-        {isChecklist ? '隐藏复选框' : '显示复选框'}
-      </button>
-      {onCopyText ? (
-        <button type="button" className="cn-menu-item" role="menuitem" onClick={onCopyText}>
-          复制 Markdown 文本
-        </button>
-      ) : null}
+    <div className="cn-popover cn-more-menu" onClick={event => event.stopPropagation()} role="menu">
+      {submenu('提醒我', Bell, 'reminder')}
+      {submenu('背景选项', Palette, 'color')}
+      {submenu('添加标签', Tag, 'labels')}
+      {action('添加图片', ImageIcon, onAddImage)}
+      {action(note.isChecklist ? '隐藏复选框' : '显示复选框', CheckSquare, onToggleChecklist)}
+      <hr />
+      {action('复制 Markdown 文本', Copy, onCopyText)}
+      {note.path && action('制作副本', Files, onDuplicate)}
+      {note.path && action(note.archived ? '取消归档' : '归档', note.archived ? ArchiveRestore : Archive, onToggleArchive)}
+      {note.path && action('删除记事', Trash2, onDelete)}
     </div>
   )
 }

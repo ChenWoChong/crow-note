@@ -13,7 +13,7 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
     title: '导航',
     items: [
       { keys: 'j / k', desc: '转到下一条/上一条记事' },
-      { keys: 'Enter', desc: '打开当前聚焦的记事' },
+      { keys: 'Enter', desc: '展开或收起历史卡片，列表打开文档' },
       { keys: 'Shift + j / k', desc: '将记事移至下一个/上一个位置' },
       { keys: '⌘ + o / p', desc: '转至下一个/上一个清单项' },
       { keys: '⌘ + Shift + o / p', desc: '将清单项移至下一个/上一个位置' },
@@ -22,7 +22,8 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
   {
     title: '应用',
     items: [
-      { keys: 'c', desc: '新建记事' },
+      { keys: 'c', desc: '聚焦输入卡片或新建文档' },
+      { keys: '⌘ + n', desc: '保存当前卡片，开始新笔记' },
       { keys: 'l', desc: '创建新清单' },
       { keys: '/, ⌘ + k', desc: '搜索记事' },
       { keys: '⌘ + a', desc: '选择所有记事' },
@@ -36,14 +37,14 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
       { keys: '#, Delete, Backspace', desc: '将记事移到回收站' },
       { keys: 'f', desc: '置顶或取消置顶记事' },
       { keys: 'x', desc: '选择记事' },
-      { keys: '⌘ + g', desc: '在列表和网格视图之间切换' },
+      { keys: '⌘ + g', desc: '切换卡片与列表' },
     ],
   },
   {
     title: '编辑器',
     items: [
-      { keys: 'Esc', desc: '完成修改' },
-      { keys: '⌘ + Enter', desc: '完成修改（创建/保存并关闭）' },
+      { keys: 'Esc', desc: '关闭菜单、缩小或退出输入，保留草稿' },
+      { keys: '⌘ + Enter / ⌘ + s', desc: '保存卡片并恢复上一张草稿，或保存列表文档' },
       { keys: '⌘ + Shift + 8 / 9', desc: '切换复选框' },
       { keys: '⌘ + ] / [', desc: '缩进/减少缩进列表项' },
       { keys: '⌘ + b', desc: '粗体' },
@@ -71,7 +72,7 @@ export function isEditableTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false
   const tag = target.tagName
   if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true
-  return target.isContentEditable || Boolean(target.closest('.ProseMirror'))
+  return target.isContentEditable || Boolean(target.closest('.ProseMirror, [role="checkbox"]'))
 }
 
 export function focusToolbarFirstButton(container: HTMLElement | null): boolean {

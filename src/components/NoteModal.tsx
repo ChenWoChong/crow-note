@@ -1,61 +1,60 @@
+import { Attachment } from './ImagePreview'
+import { DocumentRail } from './DocumentRail'
 import {
-  Archive,
-  ArchiveRestore,
-  Baseline,
-  Bell,
   Clock,
-  Image as ImageIcon,
-  MoreVertical,
-  Palette,
+  Maximize2,
+  Minimize2,
+  Copy,
+  Ellipsis,
+  Tag,
   Pin,
-  Redo2,
   RotateCcw,
   Trash2,
-  Undo2,
   X,
 } from 'lucide-react'
 import {
   useEffect,
-  useLayoutEffect,
   useRef,
   useState,
   type ChangeEvent,
+  type ClipboardEvent as ReactClipboardEvent,
   type KeyboardEvent as ReactKeyboardEvent,
 } from 'react'
+import { useDialogFocus } from '../hooks/useDialogFocus'
 import {
   checklistToMarkdown,
   formatEditedTime,
   formatReminderDisplay,
-  getNoteSurface,
+  hasCardContent,
   isReminderOverdue,
   markdownToChecklist,
-  resolveImageSrc,
 } from '../lib/notes'
-import { usePopover } from '../hooks/usePopover'
-import { useImageUpload } from '../hooks/useImageUpload'
-import { useModalFocus } from '../hooks/useModalFocus'
-import { focusToolbarFirstButton, hasPrimaryModifier, isComposing } from '../lib/shortcuts'
-import type { Note, SaveNotePayload, ThemeMode } from '../types/note'
+import { focusToolbarFirstButton, hasPrimaryModifier } from '../lib/shortcuts'
+import type { Note, SaveNotePayload } from '../types/note'
 import { ChecklistEditor } from './ChecklistEditor'
-import { FormatBar } from './FormatBar'
-import { NoteMilkdown, type NoteEditorHandle } from './NoteMilkdown'
-import {
-  ColorPalettePopover,
-  LabelPickerPopover,
-  NoteMoreMenu,
-  ReminderPopover,
-} from './NotePopovers'
+import { DocumentInfo, DocumentStatus, DocumentTitle, DocumentToolbar } from './DocumentToolbar'
+import { NoteMilkdown, type NoteEditorHandle, type EditorFormat } from './NoteMilkdown'
+import { NoteMoreMenu, type NotePanel } from './NotePopovers'
+import { Badge } from './ui/badge'
+import { Button } from './ui/button'
+
+function newDocumentFields(note: Note): SaveNotePayload {
+  const { id, title, content, color, pinned, archived, trashed, isChecklist, labels, reminder, images } = note
+  return { id, title, content, color, pinned, archived, trashed, isChecklist, labels, reminder, images }
+}
 
 interface NoteModalProps {
+  embedded?: boolean
   note: Note
-  error: string | null
-  theme: ThemeMode
   allLabels: string[]
   onClose: () => void
-  onPatch: (note: Note, patch: Partial<SaveNotePayload>) => Promise<Note | null>
-  onToggleArchive: (note: Note) => Promise<boolean>
-  onMoveToTrash: (note: Note) => Promise<boolean>
-  onRestore: (note: Note) => Promise<boolean>
+  onOpenShortcuts: () => void
+  onCreate?: (payload: SaveNotePayload) => Promise<Note | null>
+  onCreated?: (saved: Note) => void
+  onPatch: (note: Note, patch: Partial<SaveNotePayload>) => Promise<unknown>
+  onToggleArchive: (note: Note) => Promise<void>
+  onMoveToTrash: (note: Note) => Promise<void>
+  onRestore: (note: Note) => Promise<void>
   onRequestDeleteForever: (note: Note) => void
   onDuplicate: (note: Note) => Promise<void>
   onCopyText: (note: Note) => void
@@ -64,12 +63,14 @@ interface NoteModalProps {
 }
 
 export function NoteModal({
-  note,
-  error,
-  theme,
+  embedded = false,
+  note: source,
   allLabels,
   onClose,
-  onPatch,
+  onOpenShortcuts,
+  onCreate,
+  onCreated,
+  onPatch: patchNote,
   onToggleArchive,
   onMoveToTrash,
   onRestore,
@@ -79,24 +80,37 @@ export function NoteModal({
   onCreateLabel,
   onAttachImage,
 }: NoteModalProps) {
+  const [focusEditor, setFocusEditor] = useState(!source.path)
+  const [pendingNote, setPendingNote] = useState(source)
+  const note = source.path ? source : pendingNote
+  const creating = useRef(false)
+  const [expanded, setExpanded] = useState(false)
   const [title, setTitle] = useState(note.title)
   const [content, setContent] = useState(note.content)
-  const [closing, setClosing] = useState(false)
-  const [formatBarOpen, setFormatBarOpen] = useState(false)
-  const [editorResetKey, setEditorResetKey] = useState(0)
+  const draft = { ...note, title, content }
+  const [format, setFormat] = useState<EditorFormat>()
+  const [popover, setPopover] = useState<NotePanel | null>(null)
 
+  const more = useRef<HTMLButtonElement>(null)
+  const scroll = useRef<HTMLDivElement>(null)
+  const modalRef = useRef<HTMLDivElement>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const editorRef = useRef<NoteEditorHandle>(null)
   const latestNoteRef = useRef(note)
   const latestTitleRef = useRef(title)
   const latestContentRef = useRef(content)
-  const pendingSaveRef = useRef<Promise<Note | null> | null>(null)
-  const closingRef = useRef(false)
+  const lastSavedTitleRef = useRef(note.title)
+  const lastSavedContentRef = useRef(note.content)
   const saveTimerRef = useRef<number | null>(null)
 
+  useDialogFocus(modalRef, !embedded || expanded)
+
   useEffect(() => {
-    latestNoteRef.current = note
-  }, [note])
+    if (!source.path) return
+    latestNoteRef.current = source
+    lastSavedTitleRef.current = source.title
+    lastSavedContentRef.current = source.content
+  }, [source])
 
   useEffect(() => {
     latestTitleRef.current = title
@@ -106,95 +120,178 @@ export function NoteModal({
     latestContentRef.current = content
   }, [content])
 
-  const readDraft = () => ({
-    title: latestTitleRef.current,
-    content: editorRef.current?.readMarkdown() ?? latestContentRef.current,
-  })
+  const onPatch = async (target: Note, patch: Partial<SaveNotePayload>) => {
+    if (target.path) return patchNote(target, patch)
+    const current = latestNoteRef.current
+    if (current.path) return patchNote(current, patch)
+    const next = {
+      ...current,
+      title: latestTitleRef.current,
+      content: latestContentRef.current,
+      ...patch,
+    }
+    latestNoteRef.current = next
+    setPendingNote(next)
+    if (!onCreate || creating.current || !hasCardContent(next)) return
 
-  const flushDraft = (patch?: Partial<SaveNotePayload>) => {
+    // A blur or a second edit can arrive before the first write returns a path.
+    creating.current = true
+    const saved = await onCreate(newDocumentFields(next))
+    creating.current = false
+    if (!saved) {
+      lastSavedTitleRef.current = ''
+      lastSavedContentRef.current = ''
+      return
+    }
+    const queued = latestNoteRef.current
+    const changes = queued === next ? null : newDocumentFields(queued)
+    const created = changes ? { ...saved, ...changes } : saved
+    latestNoteRef.current = created
+    setPendingNote(created)
+    if (modalRef.current) onCreated?.(created)
+    if (changes) await patchNote(saved, changes)
+  }
+
+  const clearScheduledSave = () => {
     if (saveTimerRef.current !== null) {
       window.clearTimeout(saveTimerRef.current)
       saveTimerRef.current = null
     }
-    const draft = readDraft()
-    // A metadata action must build on the last completed write, including any pending autosave.
-    const save = async () => {
-      const target = latestNoteRef.current
-      if (target.trashed) return target
-      if (!patch && draft.title === target.title && draft.content === target.content) return target
-      const saved = await onPatch(target, { ...draft, ...patch })
-      if (saved) latestNoteRef.current = saved
-      return saved
-    }
-    const pending = pendingSaveRef.current
-    const result = pending ? pending.then(save) : save()
-    pendingSaveRef.current = result
-    void result.finally(() => {
-      if (pendingSaveRef.current === result) pendingSaveRef.current = null
-    })
-    return result
   }
 
-  const { upload, onPaste, uploading, waitForImages } = useImageUpload(onAttachImage, async (paths) => {
-    const images = [...latestNoteRef.current.images, ...paths]
-    return Boolean(await flushDraft({ images }))
-  })
+  const flushDraft = async () => {
+    clearScheduledSave()
+    const target = latestNoteRef.current
+    if (target.trashed) return
+    const nextTitle = latestTitleRef.current
+    const nextContent = latestContentRef.current
+    if (nextTitle !== lastSavedTitleRef.current || nextContent !== lastSavedContentRef.current) {
+      lastSavedTitleRef.current = nextTitle
+      lastSavedContentRef.current = nextContent
+      const saved = await onPatch(target, {
+        title: nextTitle,
+        content: nextContent,
+      })
+      if (saved === null) {
+        lastSavedTitleRef.current = target.title
+        lastSavedContentRef.current = target.content
+      }
+    }
+  }
+
+  // These actions already write the current text. A second write on unmount
+  // would restore the old archive/trash flags.
+  const moveDocument = (move: (current: Note) => Promise<void>) => {
+    clearScheduledSave()
+    lastSavedTitleRef.current = title
+    lastSavedContentRef.current = content
+    void move(draft)
+    onClose()
+  }
 
   const scheduleDraftSave = () => {
-    if (note.trashed || closingRef.current) return
-    if (saveTimerRef.current !== null) {
-      window.clearTimeout(saveTimerRef.current)
-    }
+    if (note.trashed) return
+    clearScheduledSave()
     saveTimerRef.current = window.setTimeout(() => {
       void flushDraft()
     }, 450)
   }
 
-  const handleClose = async (action?: (saved: Note) => Promise<boolean>) => {
-    if (closingRef.current) return
-    closingRef.current = true
-    setClosing(true)
-    const saved = await waitForImages() && await flushDraft()
-    if (!saved || (action && !(await action(saved)))) {
-      closingRef.current = false
-      setClosing(false)
-      return
-    }
-    onClose()
+  const handleClose = async () => {
+    await flushDraft()
+    if (embedded) {
+      setExpanded(false)
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
+    } else onClose()
   }
 
+  const handleCloseRef = useRef(handleClose)
   const flushDraftRef = useRef(flushDraft)
   useEffect(() => {
+    handleCloseRef.current = handleClose
     flushDraftRef.current = flushDraft
   })
 
-  useLayoutEffect(() => {
+  useEffect(() => {
+    const flush = () => void flushDraftRef.current()
+    const onVisibilityChange = () => {
+      if (document.hidden) flush()
+    }
+    window.addEventListener('pagehide', flush)
+    document.addEventListener('visibilitychange', onVisibilityChange)
     return () => {
-      if (!closingRef.current) void flushDraftRef.current()
+      window.removeEventListener('pagehide', flush)
+      document.removeEventListener('visibilitychange', onVisibilityChange)
+      flush()
     }
   }, [])
 
-  const modalRef = useModalFocus(() => void handleClose())
-  const [popover, setPopover] = usePopover<'color' | 'reminder' | 'more' | 'labels'>(modalRef)
+  useEffect(() => {
+    if (!popover) return
+    const closeOutside = (event: PointerEvent) => {
+      if (!(event.target instanceof Element) || !event.target.closest('.cn-document-actions:has(.cn-popover)')) {
+        setPopover(null)
+      }
+    }
+    document.addEventListener('pointerdown', closeOutside)
+    return () => document.removeEventListener('pointerdown', closeOutside)
+  }, [popover])
 
-  const toggleChecklistMode = async () => {
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !event.isComposing && !event.defaultPrevented) {
+        const topModal = document.querySelectorAll('[aria-modal="true"]')
+        if (topModal.length && topModal[topModal.length - 1] !== modalRef.current) return
+        if (embedded && !expanded && !popover && !modalRef.current?.contains(event.target as Node)) return
+        event.preventDefault()
+        if (popover) {
+          setPopover(null)
+          more.current?.focus({ preventScroll: true })
+        } else {
+          void handleCloseRef.current()
+        }
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => {
+      window.removeEventListener('keydown', onKeyDown)
+    }
+  }, [embedded, expanded, popover])
+
+  const toggleChecklistMode = () => {
     if (note.trashed) return
     const nextContent = note.isChecklist
       ? checklistToMarkdown(content)
-      : markdownToChecklist(editorRef.current?.readMarkdown() ?? content)
-    const saved = await flushDraft({ isChecklist: !note.isChecklist, content: nextContent })
-    if (!saved) return
+      : markdownToChecklist(content)
     setContent(nextContent)
-    setEditorResetKey((k) => k + 1)
+    setFocusEditor(true)
+    void onPatch(draft, {
+      title,
+      isChecklist: !note.isChecklist,
+      content: nextContent,
+    })
     setPopover(null)
   }
 
   const handleModalKeyDownCapture = (event: ReactKeyboardEvent<HTMLDivElement>) => {
-    if (isComposing(event.nativeEvent)) return
+    if (event.nativeEvent.isComposing || (event.target as Element).closest('.cn-format-popover')) return
+    if (event.key === 'Escape' && !popover) {
+      if (event.target instanceof Element && event.target.closest('.cn-outline')) return
+      event.preventDefault()
+      event.stopPropagation()
+      void handleClose()
+      return
+    }
+    if (hasPrimaryModifier(event.nativeEvent) && !event.altKey && !event.shiftKey && event.code === 'KeyS') {
+      event.preventDefault()
+      event.stopPropagation()
+      void flushDraft()
+      return
+    }
     if (hasPrimaryModifier(event.nativeEvent) && !event.altKey && !event.shiftKey && event.key === 'Enter') {
       event.preventDefault()
       event.stopPropagation()
-      queueMicrotask(() => void handleClose())
+      void handleClose()
       return
     }
 
@@ -207,7 +304,7 @@ export function NoteModal({
     ) {
       event.preventDefault()
       event.stopPropagation()
-      queueMicrotask(toggleChecklistMode)
+      toggleChecklistMode()
       return
     }
 
@@ -222,32 +319,79 @@ export function NoteModal({
     }
   }
 
-  const handleImagePick = (event: ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0]
-    event.target.value = ''
-    if (file && !note.trashed) upload([file])
+  const appendImages = (images: string[]) => {
+    const target = latestNoteRef.current
+    return onPatch(target, {
+      title: latestTitleRef.current,
+      content: latestContentRef.current,
+      images: [...target.images, ...images],
+    })
   }
 
-  const surface = getNoteSurface(note.color, theme)
+  const handleImagePick = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    if (!file) return
+    const saved = await onAttachImage(file)
+    if (saved) {
+      await appendImages([saved])
+    }
+  }
+
+  const handlePasteCapture = (event: ReactClipboardEvent<HTMLDivElement>) => {
+    if (note.trashed) return
+    const items = event.clipboardData?.items
+    if (!items) return
+    const imageFiles: File[] = []
+    for (const item of Array.from(items)) {
+      if (item.kind === 'file' && item.type.startsWith('image/')) {
+        const file = item.getAsFile()
+        if (file) imageFiles.push(file)
+      }
+    }
+    if (imageFiles.length === 0) return
+    event.preventDefault()
+    event.stopPropagation()
+    void (async () => {
+      const uploaded: string[] = []
+      for (const file of imageFiles) {
+        const saved = await onAttachImage(file)
+        if (saved) uploaded.push(saved)
+      }
+      if (uploaded.length > 0) {
+        await appendImages(uploaded)
+      }
+    })()
+  }
+
+  const changed = title !== note.title || content !== note.content
+  const saved = Boolean(note.path) && !changed && !note.trashed
+  const status = note.trashed ? '回收站 · 只读' : changed ? '待保存' : !note.path ? null : (
+    <time title={formatEditedTime(note.updatedAt)}>
+      已保存 {new Date(note.updatedAt).toLocaleTimeString('zh-CN', { hour12: false })}
+    </time>
+  )
 
   return (
     <div
-      className="cn-modal-backdrop"
+      className={embedded && !expanded ? 'cn-reader' : 'cn-modal-backdrop'}
       onClick={() => void handleClose()}
       role="presentation"
     >
       <div
         ref={modalRef}
-        tabIndex={-1}
-        className="cn-modal"
-        inert={closing}
-        aria-busy={closing || uploading}
-        style={{ backgroundColor: surface.background, borderColor: surface.borderColor }}
-        onClick={(event) => event.stopPropagation()}
+        className={embedded && !expanded ? 'cn-modal cn-editor-page cn-page' : 'cn-modal cn-editor-page'}
+        onClick={(event) => {
+          event.stopPropagation()
+          if (popover) setPopover(null)
+        }}
+        onBlurCapture={(event) => {
+          if (embedded && !event.currentTarget.contains(event.relatedTarget)) void flushDraft()
+        }}
         onKeyDownCapture={handleModalKeyDownCapture}
-        onPasteCapture={note.trashed ? undefined : onPaste}
-        role="dialog"
-        aria-modal="true"
+        onPasteCapture={handlePasteCapture}
+        role={embedded && !expanded ? 'region' : 'dialog'}
+        aria-modal={embedded && !expanded ? undefined : true}
         aria-label={title || '编辑记事'}
       >
         <input
@@ -258,322 +402,187 @@ export function NoteModal({
           onChange={(event) => void handleImagePick(event)}
         />
 
-        {error ? (
-          <div className="cn-error-banner" role="alert">{error}。请重试。</div>
-        ) : null}
-
-        <div className="cn-modal-scroll">
-          {note.images.length > 0 ? (
-            <div className="cn-note-images">
-              {note.images.map((src, idx) => (
-                <div key={`${src}-${idx}`} className="cn-note-image-wrap">
-                  <img src={resolveImageSrc(src)} alt="" className="cn-note-image" />
-                  {!note.trashed ? (
-                    <button
-                      type="button"
-                      className="cn-image-remove"
-                      onClick={() =>
-                        void flushDraft({
-                          images: note.images.filter((_, i) => i !== idx),
-                        })
-                      }
-                      title="移除图片"
-                    >
-                      <X size={13} />
-                    </button>
-                  ) : null}
+        <div className="cn-note-toolbar cn-note-toolbar--modal cn-document-header">
+          <DocumentInfo name={title.trim() || note.fileName || '新建笔记'} color={note.color}
+            path={note.path} status={status} saved={saved} />
+          <div className="cn-note-toolbar-actions cn-document-actions" onClick={event => event.stopPropagation()}>
+            {note.trashed ? (
+              <>
+                <Button variant="ghost" size="icon" title="彻底删除" aria-label="彻底删除"
+                  onClick={() => onRequestDeleteForever(note)}>
+                  <Trash2 />
+                </Button>
+                <Button variant="ghost" size="icon" title="还原" aria-label="还原"
+                  onClick={() => {
+                    void onRestore(note)
+                    onClose()
+                  }}>
+                  <RotateCcw />
+                </Button>
+              </>
+            ) : (
+              <>
+                <Button variant="ghost" size="icon" className={note.pinned ? 'is-pinned' : ''}
+                  onClick={() => void onPatch(draft, { pinned: !note.pinned, archived: false })}
+                  title={note.pinned ? '取消置顶' : '置顶记事'} aria-label={note.pinned ? '取消置顶' : '置顶记事'}>
+                  <Pin />
+                </Button>
+                <Button variant="ghost" size="icon" title="复制 Markdown 文本" aria-label="复制 Markdown 文本"
+                  className="cn-document-copy" onClick={() => onCopyText(draft)}>
+                  <Copy />
+                </Button>
+                <Button variant="ghost" size="icon" title="添加标签" aria-label="添加标签"
+                  aria-expanded={popover === 'labels'} onClick={() => setPopover(popover === 'labels' ? null : 'labels')}>
+                  <Tag />
+                </Button>
+                <div className="cn-popover-anchor">
+                  <Button variant="ghost" size="icon" title="更多" aria-label="更多" ref={more}
+                    aria-expanded={Boolean(popover)} aria-haspopup="menu"
+                    onClick={() => setPopover(popover ? null : 'more')}>
+                    <Ellipsis />
+                  </Button>
+                  {popover && (
+                    <NoteMoreMenu panel={popover} onPanel={setPopover}
+                      note={draft} allLabels={allLabels} onCreateLabel={onCreateLabel} onPatch={onPatch}
+                      onAddImage={() => fileInputRef.current?.click()}
+                      onToggleArchive={() => moveDocument(onToggleArchive)}
+                      onDelete={() => moveDocument(onMoveToTrash)}
+                      onDuplicate={() => void onDuplicate(draft)}
+                      onCopyText={() => onCopyText(draft)}
+                      onToggleChecklist={toggleChecklistMode}
+                    />
+                  )}
                 </div>
-              ))}
-            </div>
-          ) : null}
-
-          <div className="cn-modal-title-row">
-            <input
-              type="text"
-              className="cn-note-title-input cn-note-title-input--modal"
-              placeholder={note.trashed ? '' : '标题'}
-              value={title}
-              readOnly={note.trashed}
-              data-initial-focus={note.isChecklist && !note.trashed ? true : undefined}
-              onKeyDown={(event) => {
-                if (note.trashed || isComposing(event.nativeEvent) || event.key !== 'Enter') return
-                event.preventDefault()
+              </>
+            )}
+            {embedded ? (
+              <Button variant="ghost" size="icon" onClick={() => setExpanded(!expanded)}
+                data-initial-focus
+                aria-label={expanded ? '返回列表' : '单独阅读'} title={expanded ? '返回列表' : '单独阅读'}>
+                {expanded ? <Minimize2 /> : <Maximize2 />}
+              </Button>
+            ) : (
+              <Button size="sm" onClick={() => void handleClose()} title="完成修改 (⌘Enter)">
+                关闭
+              </Button>
+            )}
+          </div>
+        </div>
+        {!note.trashed && (
+          <DocumentToolbar editor={editorRef} format={format} checklist={note.isChecklist}
+            onChecklist={toggleChecklistMode} onImage={() => fileInputRef.current?.click()} />
+        )}
+        <div className="cn-document">
+          {!note.isChecklist && <DocumentRail scroll={scroll} />}
+          <div ref={scroll} className="cn-modal-scroll">
+            <DocumentTitle title={title} readOnly={note.trashed}
+              onEnter={() => {
                 if (note.isChecklist) modalRef.current?.querySelector<HTMLInputElement>('.cn-checklist-input')?.focus()
                 else editorRef.current?.focus()
               }}
-              onChange={(event) => {
-                setTitle(event.target.value)
+              onChange={next => {
+                setTitle(next)
                 scheduleDraftSave()
-              }}
-            />
-            {!note.trashed ? (
-              <button
-                type="button"
-                className={`cn-icon-btn ${note.pinned ? 'is-pinned' : ''}`}
-                onClick={() => void flushDraft({ pinned: !note.pinned, archived: false })}
-                aria-pressed={note.pinned}
-                title={note.pinned ? '取消置顶' : '置顶记事'}
-              >
-                <Pin size={19} />
-              </button>
+              }} />
+
+            {note.labels.length > 0 || note.reminder ? (
+              <div className="cn-chip-row">
+                {note.reminder ? (
+                  <Badge
+                    variant={isReminderOverdue(note.reminder) ? 'destructive' : 'warning'}
+                    className="cn-chip cn-chip--reminder"
+                    title={note.reminder}
+                  >
+                    <Clock size={12} />
+                    <span>{formatReminderDisplay(note.reminder)}</span>
+                    {!note.trashed ? (
+                      <button
+                        type="button"
+                        className="cn-chip-remove"
+                        onClick={() => void onPatch(draft, { reminder: null })}
+                        aria-label="移除提醒"
+                      >
+                        <X size={11} />
+                      </button>
+                    ) : null}
+                  </Badge>
+                ) : null}
+                {note.labels.map((label) => (
+                  <Badge key={label} variant="secondary" className="cn-chip">
+                    <span>{label}</span>
+                    {!note.trashed ? (
+                      <button
+                        type="button"
+                        className="cn-chip-remove"
+                        onClick={() =>
+                          void onPatch(draft, {
+                            labels: note.labels.filter((l) => l !== label),
+                          })
+                        }
+                        aria-label={`移除标签 ${label}`}
+                      >
+                        <X size={11} />
+                      </button>
+                    ) : null}
+                  </Badge>
+                ))}
+              </div>
             ) : null}
-          </div>
 
-          <div className="cn-modal-body">
-            {note.isChecklist ? (
-              <ChecklistEditor
-                value={content}
-                readOnly={note.trashed}
-                onChange={(next) => {
-                  setContent(next)
-                  scheduleDraftSave()
-                }}
-              />
-            ) : (
-              <NoteMilkdown
-                ref={editorRef}
-                key={`${note.id}-${editorResetKey}`}
-                initialValue={content}
-                autoFocus={!note.trashed}
-                readOnly={note.trashed}
-                onChange={(next) => {
-                  setContent(next)
-                  scheduleDraftSave()
-                }}
-              />
-            )}
-          </div>
-
-          {note.labels.length > 0 || note.reminder ? (
-            <div className="cn-chip-row">
-              {note.reminder ? (
-                <span
-                  className={`cn-chip cn-chip--reminder ${isReminderOverdue(note.reminder) ? 'cn-chip--overdue' : ''}`}
-                  title={note.reminder}
-                >
-                  <Clock size={12} />
-                  <span>{formatReminderDisplay(note.reminder)}</span>
-                  {!note.trashed ? (
-                    <button
-                      type="button"
-                      className="cn-chip-remove"
-                      onClick={() => void flushDraft({ reminder: null })}
-                      aria-label="移除提醒"
-                    >
-                      <X size={11} />
-                    </button>
-                  ) : null}
-                </span>
-              ) : null}
-              {note.labels.map((label) => (
-                <span key={label} className="cn-chip">
-                  <span>{label}</span>
-                  {!note.trashed ? (
-                    <button
-                      type="button"
-                      className="cn-chip-remove"
-                      onClick={() =>
-                        void flushDraft({
-                          labels: note.labels.filter((l) => l !== label),
-                        })
-                      }
-                      aria-label={`移除标签 ${label}`}
-                    >
-                      <X size={11} />
-                    </button>
-                  ) : null}
-                </span>
-              ))}
-            </div>
-          ) : null}
-
-          <div className="cn-modal-meta">
-            <span title={note.path}>
-              {note.trashed ? '无法在回收站中修改记事' : note.fileName}
-            </span>
-            <span>{formatEditedTime(note.updatedAt)}</span>
-          </div>
-        </div>
-
-        {!note.trashed && !note.isChecklist && formatBarOpen ? (
-          <FormatBar onAction={(action) => editorRef.current?.exec(action)} />
-        ) : null}
-
-        <div className="cn-note-toolbar cn-note-toolbar--modal">
-          {note.trashed ? (
-            <div className="cn-note-toolbar-actions">
-              <button
-                type="button"
-                className="cn-icon-btn"
-                title="彻底删除"
-                onClick={() => onRequestDeleteForever(note)}
-              >
-                <Trash2 size={16} />
-              </button>
-              <button
-                type="button"
-                className="cn-icon-btn"
-                title="还原"
-                onClick={() => void handleClose(onRestore)}
-              >
-                <RotateCcw size={16} />
-              </button>
-            </div>
-          ) : (
-            <div className="cn-note-toolbar-actions" onClick={(e) => e.stopPropagation()}>
-              {!note.isChecklist ? (
-                <button
-                  type="button"
-                  className="cn-icon-btn"
-                  aria-pressed={formatBarOpen}
-                  title="格式设置选项"
-                  onClick={() => setFormatBarOpen((prev) => !prev)}
-                >
-                  <Baseline size={16} />
-                </button>
-              ) : null}
-
-              <div className="cn-popover-anchor">
-                <button
-                  type="button"
-                  className="cn-icon-btn"
-                  title="背景选项"
-                  aria-haspopup="dialog"
-                  aria-expanded={popover === 'color'}
-                  onClick={() => setPopover((p) => (p === 'color' ? null : 'color'))}
-                >
-                  <Palette size={16} />
-                </button>
-                {popover === 'color' ? (
-                  <ColorPalettePopover
-                    currentColor={note.color}
-                    theme={theme}
-                    onSelect={(nextColor) => {
-                      void flushDraft({ color: nextColor })
-                      setPopover(null)
-                    }}
-                  />
-                ) : null}
+            {note.images.length > 0 ? (
+              <div className="cn-note-images">
+                {note.images.map((src, idx) => (
+                  <div key={`${src}-${idx}`} className="cn-note-image-wrap">
+                    <Attachment src={src} />
+                    {!note.trashed ? (
+                      <button
+                        type="button"
+                        className="cn-image-remove"
+                        onClick={() =>
+                          void onPatch(draft, {
+                            images: note.images.filter((_, i) => i !== idx),
+                          })
+                        }
+                        title="移除图片"
+                      >
+                        <X size={13} />
+                      </button>
+                    ) : null}
+                  </div>
+                ))}
               </div>
+            ) : null}
 
-              <div className="cn-popover-anchor">
-                <button
-                  type="button"
-                  className="cn-icon-btn"
-                  title="提醒我"
-                  aria-haspopup="dialog"
-                  aria-expanded={popover === 'reminder'}
-                  onClick={() => setPopover((p) => (p === 'reminder' ? null : 'reminder'))}
-                >
-                  <Bell size={16} />
-                </button>
-                {popover === 'reminder' ? (
-                  <ReminderPopover
-                    reminder={note.reminder}
-                    onChange={(next) => void flushDraft({ reminder: next })}
-                    onClose={() => setPopover(null)}
-                  />
-                ) : null}
-              </div>
-
-              <button
-                type="button"
-                className="cn-icon-btn"
-                title="添加图片"
-                onClick={() => fileInputRef.current?.click()}
-              >
-                <ImageIcon size={16} />
-              </button>
-
-              <button
-                type="button"
-                className="cn-icon-btn"
-                title={note.archived ? '取消归档' : '归档'}
-                onClick={() => void handleClose(onToggleArchive)}
-              >
-                {note.archived ? <ArchiveRestore size={16} /> : <Archive size={16} />}
-              </button>
-
-              <div className="cn-popover-anchor">
-                <button
-                  type="button"
-                  className="cn-icon-btn"
-                  title="更多"
-                  aria-haspopup="menu"
-                  aria-expanded={popover === 'more' || popover === 'labels'}
-                  onClick={() => setPopover((p) => (p === 'more' ? null : 'more'))}
-                >
-                  <MoreVertical size={16} />
-                </button>
-                {popover === 'more' ? (
-                  <NoteMoreMenu
-                    isChecklist={note.isChecklist}
-                    onDelete={() => void handleClose(onMoveToTrash)}
-                    onOpenLabels={() => setPopover('labels')}
-                    onDuplicate={() => {
-                      void onDuplicate({ ...latestNoteRef.current, ...readDraft() })
-                      setPopover(null)
-                    }}
-                    onCopyText={() => {
-                      onCopyText({ ...latestNoteRef.current, ...readDraft() })
-                      setPopover(null)
-                    }}
-                    onToggleChecklist={toggleChecklistMode}
-                  />
-                ) : null}
-                {popover === 'labels' ? (
-                  <LabelPickerPopover
-                    allLabels={allLabels}
-                    selectedLabels={note.labels}
-                    onBack={() => setPopover('more')}
-                    onToggleLabel={(label) => {
-                      const nextLabels = note.labels.includes(label)
-                        ? note.labels.filter((l) => l !== label)
-                        : [...note.labels, label]
-                      void flushDraft({ labels: nextLabels })
-                    }}
-                    onCreateAndAddLabel={async (label) => {
-                      await onCreateLabel(label)
-                      void flushDraft({
-                        labels: note.labels.includes(label) ? note.labels : [...note.labels, label],
-                      })
-                    }}
-                  />
-                ) : null}
-              </div>
-
-              {!note.isChecklist ? (
-                <>
-                  <button
-                    type="button"
-                    className="cn-icon-btn"
-                    title="撤销"
-                    onClick={() => editorRef.current?.undo()}
-                  >
-                    <Undo2 size={16} />
-                  </button>
-                  <button
-                    type="button"
-                    className="cn-icon-btn"
-                    title="重做"
-                    onClick={() => editorRef.current?.redo()}
-                  >
-                    <Redo2 size={16} />
-                  </button>
-                </>
-              ) : null}
+            <div className="cn-modal-body" onClick={event => {
+              if (!note.trashed && event.target === event.currentTarget) editorRef.current?.focus()
+            }}>
+              {note.isChecklist ? (
+                <ChecklistEditor
+                  value={content}
+                  readOnly={note.trashed}
+                  autoFocusNew={focusEditor}
+                  onChange={(next) => {
+                    setContent(next)
+                    scheduleDraftSave()
+                  }}
+                />
+              ) : (
+                <NoteMilkdown
+                  ref={editorRef}
+                  onFormatChange={setFormat}
+                  initialValue={content}
+                  notePath={note.path}
+                  autoFocus={(!embedded || focusEditor) && !note.trashed}
+                  readOnly={note.trashed}
+                  onChange={(next) => {
+                    setContent(next)
+                    scheduleDraftSave()
+                  }}
+                />
+              )}
             </div>
-          )}
-
-          <button
-            type="button"
-            className="cn-close-btn"
-            onClick={() => void handleClose()}
-            title="完成修改 (⌘Enter)"
-            data-initial-focus={note.trashed ? true : undefined}
-          >
-            {closing ? '保存中…' : '关闭'}
-          </button>
+          </div>
+          <DocumentStatus content={content} fileName={note.fileName} onOpenShortcuts={onOpenShortcuts} />
         </div>
       </div>
     </div>

@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCloudSync } from './useCloudSync'
+import { useCardDrafts } from './useCardDrafts'
 import { APP_SLUG } from '../lib/brand'
 import {
   formatReminderDisplay,
@@ -10,6 +12,7 @@ import {
   toggleChecklistMarkdown,
 } from '../lib/notes'
 import {
+  cloudApi,
   deleteNoteForever,
   deleteLabel as deleteLabelApi,
   emptyTrash as emptyTrashApi,
@@ -22,6 +25,7 @@ import {
   saveNote,
   saveLabels as saveLabelsApi,
   saveNoteImage,
+  toggleFullscreen,
 } from '../lib/tauri'
 import type {
   Note,
@@ -30,7 +34,6 @@ import type {
   SaveNotePayload,
   SearchTypeFilter,
   ThemeMode,
-  ViewMode,
 } from '../types/note'
 
 const LAST_VAULT_KEY = `${APP_SLUG}:last-vault`
@@ -63,9 +66,11 @@ function loadInitialTheme(): ThemeMode {
   return 'light'
 }
 
-function loadInitialView(): ViewMode {
+export type WorkspaceView = 'grid' | 'split'
+
+function loadInitialView(): WorkspaceView {
   const stored = localStorage.getItem(VIEW_KEY)
-  return stored === 'list' ? 'list' : 'grid'
+  return stored === 'split' ? 'split' : 'grid'
 }
 
 function sortNotes(notes: Note[]): Note[] {
@@ -85,17 +90,20 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
   const [labels, setLabels] = useState<string[]>([])
   const [route, setRouteState] = useState<AppRoute>(() => parseHashRoute(window.location.hash))
   const lastNonSearchRouteRef = useRef<AppRoute>(
-    route.kind === 'search' ? { kind: 'home' } : route,
+    parseHashRoute(window.location.hash).kind === 'search'
+      ? { kind: 'home' }
+      : parseHashRoute(window.location.hash),
   )
 
+  const drafts = useCardDrafts(vaultPath, route)
+  const [sort, setSort] = useState<'default' | 'updated' | 'created' | 'title'>('default')
   const [theme, setTheme] = useState<ThemeMode>(loadInitialTheme)
-  const [viewMode, setViewMode] = useState<ViewMode>(loadInitialView)
+  const [viewMode, setViewMode] = useState<WorkspaceView>(loadInitialView)
   const [searchQuery, setSearchQuery] = useState('')
   const [colorFilter, setColorFilter] = useState<string | null>(null)
   const [labelFilter, setLabelFilter] = useState<string | null>(null)
   const [typeFilter, setTypeFilter] = useState<SearchTypeFilter | null>(null)
   const [selectedIds, setSelectedIds] = useState<string[]>([])
-  const [activeNoteId, setActiveNoteId] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [syncing, setSyncing] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -103,14 +111,18 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
   const [, setReminderTick] = useState(0)
 
   const toastTimerRef = useRef<number | null>(null)
+  const vaultRef = useRef(vaultPath)
   const notesRef = useRef<Note[]>(notes)
   const notifiedRemindersRef = useRef<Set<string>>(readNotifiedReminders())
 
   useEffect(() => {
     notesRef.current = notes
-  }, [notes])
+    vaultRef.current = vaultPath
+  }, [notes, vaultPath])
 
-  const showToast = useCallback((message: string, undo?: () => void) => {
+  const [toastAction, setToastAction] = useState('撤销')
+  const showToast = useCallback((message: string, undo?: () => void, action = '撤销') => {
+    setToastAction(action)
     if (toastTimerRef.current !== null) {
       window.clearTimeout(toastTimerRef.current)
     }
@@ -120,6 +132,23 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
     }, 5500)
   }, [])
 
+  const [externalEdits, setExternalEdits] = useState(new Map<string, number>())
+  const reloadNotes = useCallback(async (path: string) => {
+    const workspace = await loadWorkspaceApi(path)
+    if (path !== vaultRef.current) return
+    // Remount only editors whose source changed outside this window.
+    const known = new Map(notesRef.current.map(n => [n.id, n.revision]))
+    const changed = workspace.notes.filter(n => known.has(n.id) && n.revision !== known.get(n.id))
+    if (changed.length) setExternalEdits(previous => {
+      const next = new Map(previous)
+      for (const note of changed) next.set(note.id, (next.get(note.id) ?? 0) + 1)
+      return next
+    })
+    setNotes(sortNotes(workspace.notes))
+    setLabels(workspace.labels)
+  }, [])
+  const cloud = useCloudSync(cloudApi, phoneLibrary ? null : vaultPath, reloadNotes, showToast)
+
   const dismissToast = useCallback(() => {
     if (toastTimerRef.current !== null) {
       window.clearTimeout(toastTimerRef.current)
@@ -128,47 +157,51 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
     setToast(null)
   }, [])
 
-  const clearSearch = useCallback(() => {
+  function toggleWindowFullscreen() {
+    void toggleFullscreen().catch(() => showToast('无法切换窗口全屏'))
+  }
+
+  const setRoute = useCallback((nextRoute: AppRoute) => {
+    if (nextRoute.kind !== 'search') {
+      lastNonSearchRouteRef.current = nextRoute
+    }
     setSearchQuery('')
     setColorFilter(null)
     setLabelFilter(null)
     setTypeFilter(null)
-  }, [])
-
-  const applyRoute = useCallback((nextRoute: AppRoute) => {
-    if (nextRoute.kind !== 'search') {
-      lastNonSearchRouteRef.current = nextRoute
-      clearSearch()
-    }
     setRouteState(nextRoute)
     setSelectedIds([])
-  }, [clearSearch])
-
-  const setRoute = useCallback((nextRoute: AppRoute) => {
-    applyRoute(nextRoute)
     const targetHash = toHashRoute(nextRoute)
-    if (window.location.hash !== targetHash) window.location.hash = targetHash
-  }, [applyRoute])
-
-  const enterSearchMode = useCallback(() => {
-    if (route.kind !== 'search') setRoute({ kind: 'search' })
-    else if (selectedIds.length) setSelectedIds([])
-  }, [route.kind, selectedIds.length, setRoute])
+    if (window.location.hash !== targetHash) {
+      window.location.hash = targetHash
+    }
+  }, [])
 
   const exitSearchMode = useCallback(() => {
-    if (route.kind === 'search') setRoute(lastNonSearchRouteRef.current)
+    setSearchQuery('')
+    setColorFilter(null)
+    setLabelFilter(null)
+    setTypeFilter(null)
+    if (route.kind === 'search') {
+      setRoute(lastNonSearchRouteRef.current)
+    }
   }, [route.kind, setRoute])
 
   useEffect(() => {
-    if (!window.location.hash) window.location.hash = toHashRoute(route)
-    if (route.kind === 'home' && /^#\/?label\//.test(window.location.hash) &&
-        parseHashRoute(window.location.hash).kind === 'home') {
-      window.history.replaceState(window.history.state, '', '#home')
+    if (!window.location.hash) {
+      window.location.hash = toHashRoute(route)
     }
-    const onHashChange = () => applyRoute(parseHashRoute(window.location.hash))
+    const onHashChange = () => {
+      const parsed = parseHashRoute(window.location.hash)
+      if (parsed.kind !== 'search') {
+        lastNonSearchRouteRef.current = parsed
+      }
+      setRouteState(parsed)
+      setSelectedIds([])
+    }
     window.addEventListener('hashchange', onHashChange)
     return () => window.removeEventListener('hashchange', onHashChange)
-  }, [applyRoute, route])
+  }, [route])
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme
@@ -323,17 +356,14 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
 
   const upsertNote = useCallback(
     async (payload: SaveNotePayload): Promise<Note | null> => {
-      if (!vaultPath) {
-        setError('笔记库尚未就绪，请稍后重试')
-        return null
-      }
-      setError(null)
+      if (!vaultPath) return null
       try {
         const normalizedPayload: SaveNotePayload = {
           ...payload,
           order: payload.order !== undefined ? payload.order : payload.path ? undefined : -Date.now(),
         }
         const saved = await saveNote(vaultPath, normalizedPayload)
+        if (vaultRef.current !== vaultPath) return saved
         setNotes((prev) => {
           const exists = prev.some((n) => n.path === saved.path || n.id === saved.id)
           const next = exists
@@ -357,7 +387,7 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
         return saved
       } catch (err) {
         console.error(err)
-        setError(err instanceof Error ? err.message : '保存记事失败')
+        setError(String(err))
         return null
       }
     },
@@ -368,6 +398,7 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
     async (note: Note, patch: Partial<SaveNotePayload>) => {
       return upsertNote({
         id: note.id,
+        revision: note.revision,
         path: note.path,
         title: patch.title ?? note.title,
         content: patch.content ?? note.content,
@@ -388,7 +419,6 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
 
   const moveNoteOrder = useCallback(
     async (noteId: string, direction: -1 | 1, sectionNotes: Note[]) => {
-      if (sectionNotes.some((item) => item.trashed)) return
       const idx = sectionNotes.findIndex((n) => n.id === noteId)
       const targetIdx = idx + direction
       if (idx === -1 || targetIdx < 0 || targetIdx >= sectionNotes.length) return
@@ -421,12 +451,11 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
         pinned: nextArchived ? false : note.pinned,
         trashed: false,
       })
-      if (!saved) return false
+      if (!saved) return
       showToast(nextArchived ? '记事已归档' : '已取消归档记事', () => {
         const latest = notesRef.current.find((item) => item.id === note.id) ?? note
         void patchNote(latest, prevState)
       })
-      return true
     },
     [patchNote, showToast],
   )
@@ -435,23 +464,19 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
     async (note: Note) => {
       const prevPinned = note.pinned
       const saved = await patchNote(note, { trashed: true, pinned: false })
-      if (!saved) return false
-      if (activeNoteId === note.id) setActiveNoteId(null)
+      if (!saved) return
       showToast('记事已移至回收站', () => {
         const latest = notesRef.current.find((item) => item.id === note.id) ?? note
         void patchNote(latest, { trashed: false, pinned: prevPinned })
       })
-      return true
     },
-    [activeNoteId, patchNote, showToast],
+    [patchNote, showToast],
   )
 
   const restoreFromTrash = useCallback(
     async (note: Note) => {
       const saved = await patchNote(note, { trashed: false })
-      if (!saved) return false
-      showToast('已还原记事')
-      return true
+      if (saved) showToast('已还原记事')
     },
     [patchNote, showToast],
   )
@@ -460,29 +485,29 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
     async (note: Note) => {
       if (!vaultPath) return
       try {
-        await deleteNoteForever(vaultPath, note.path)
+        await deleteNoteForever(vaultPath, note)
         setNotes((prev) => prev.filter((n) => n.id !== note.id))
-        if (activeNoteId === note.id) setActiveNoteId(null)
         showToast('已永久删除记事')
       } catch (err) {
         console.error(err)
-        setError(err instanceof Error ? err.message : '永久删除失败')
+        setError(String(err))
       }
     },
-    [activeNoteId, showToast, vaultPath],
+    [showToast, vaultPath],
   )
 
-  const emptyTrash = useCallback(async () => {
+  const emptyTrash = useCallback(async (targets: Note[]) => {
     if (!vaultPath) return
     try {
-      await emptyTrashApi(vaultPath)
-      setNotes((prev) => prev.filter((n) => !n.trashed))
+      await emptyTrashApi(vaultPath, targets)
+      await reloadNotes(vaultPath)
       showToast('已清空回收站')
     } catch (err) {
       console.error(err)
-      setError(err instanceof Error ? err.message : '清空回收站失败')
+      setError(String(err))
+      await reloadNotes(vaultPath).catch(() => {})
     }
-  }, [showToast, vaultPath])
+  }, [reloadNotes, showToast, vaultPath])
 
   const duplicateNote = useCallback(
     async (note: Note) => {
@@ -528,58 +553,56 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
       const clean = newName.trim()
       if (!clean || clean === oldName) return
       const ws = await renameLabelApi(vaultPath, oldName, clean)
+      drafts.changeLabel(notes, ws.notes, oldName, clean)
       setNotes(sortNotes(ws.notes))
       setLabels(ws.labels)
       if (route.kind === 'label' && route.label === oldName) {
         setRoute({ kind: 'label', label: clean })
       }
-      const previous = lastNonSearchRouteRef.current
-      if (previous.kind === 'label' && previous.label === oldName) {
-        lastNonSearchRouteRef.current = { kind: 'label', label: clean }
-      }
       if (labelFilter === oldName) {
         setLabelFilter(clean)
       }
     },
-    [labelFilter, route, setRoute, vaultPath],
+    [drafts, labelFilter, notes, route, setRoute, vaultPath],
   )
 
   const deleteLabel = useCallback(
     async (name: string) => {
       if (!vaultPath) return
       const ws = await deleteLabelApi(vaultPath, name)
+      drafts.changeLabel(notes, ws.notes, name)
       setNotes(sortNotes(ws.notes))
       setLabels(ws.labels)
       if (route.kind === 'label' && route.label === name) {
         setRoute({ kind: 'home' })
       }
-      const previous = lastNonSearchRouteRef.current
-      if (previous.kind === 'label' && previous.label === name) {
-        lastNonSearchRouteRef.current = { kind: 'home' }
-      }
       if (labelFilter === name) {
         setLabelFilter(null)
       }
     },
-    [labelFilter, route, setRoute, vaultPath],
+    [drafts, labelFilter, notes, route, setRoute, vaultPath],
   )
 
   const attachImageFromFile = useCallback(
     async (file: File): Promise<string | null> => {
-      if (!vaultPath) {
-        setError('笔记库尚未就绪，请稍后重新添加图片')
-        return null
-      }
+      if (!vaultPath) return null
       try {
         const buffer = await file.arrayBuffer()
         return await saveNoteImage(vaultPath, file.name, new Uint8Array(buffer))
       } catch {
-        setError('图片添加失败，请重新选择或粘贴图片')
+        setError('添加附件失败，请检查笔记库和可用空间')
         return null
       }
     },
     [vaultPath],
   )
+
+  const attachFile = async (file: File, path?: string) => {
+    const saved = await attachImageFromFile(file)
+    if (!saved || saved.startsWith('data:') || !vaultPath) return saved
+    const depth = path ? path.slice(vaultPath.length + 1).split('/').length - 1 : 0
+    return '../'.repeat(depth) + saved.slice(vaultPath.length + 1).split('/').map(encodeURIComponent).join('/')
+  }
 
   const toggleSelectNote = useCallback((id: string) => {
     setSelectedIds((prev) =>
@@ -592,6 +615,10 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
   const bulkUpdate = useCallback(
     async (updater: (note: Note) => Partial<SaveNotePayload>, message?: string, undoable = false) => {
       const targets = notes.filter((n) => selectedIds.includes(n.id) && !n.trashed)
+      if (targets.some(note => drafts.editing.has(note.path))) {
+        showToast('请先保存或放弃正在编辑的草稿')
+        return
+      }
       if (targets.length === 0) {
         setSelectedIds([])
         return
@@ -608,16 +635,19 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
         return { id: n.id, fallback: n, patch, revertPatch }
       })
       const results = await Promise.all(snapshots.map(({ fallback, patch }) => patchNote(fallback, patch)))
-      const succeeded = snapshots.filter((_, i) => results[i])
-      const failed = snapshots.filter((_, i) => !results[i]).map(({ id }) => id)
-      setSelectedIds((ids) => ids.filter((id) => failed.includes(id)))
-      if (message && succeeded.length) {
+      const failed = snapshots.filter((_, index) => !results[index])
+      setSelectedIds(failed.map(item => item.id))
+      if (failed.length) {
+        showToast(`有 ${failed.length} 条笔记未更新，已保留选中`)
+        return
+      }
+      if (message) {
         showToast(
-          failed.length ? `已更新 ${succeeded.length} 条记事，${failed.length} 条未保存` : message,
+          message,
           undoable
             ? () => {
                 void Promise.all(
-                  succeeded.map(({ id, fallback, revertPatch }) => {
+                  snapshots.map(({ id, fallback, revertPatch }) => {
                     const latest = notesRef.current.find((item) => item.id === id) ?? fallback
                     return patchNote(latest, revertPatch)
                   }),
@@ -627,7 +657,7 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
         )
       }
     },
-    [notes, patchNote, selectedIds, showToast],
+    [drafts.editing, notes, patchNote, selectedIds, showToast],
   )
 
   const hasSearchCriteria = Boolean(
@@ -637,10 +667,10 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
   const visibleNotes = useMemo(() => {
     const keyword = searchQuery.trim().toLowerCase()
 
-    return notes.filter((note) => {
+    const filtered = notes.filter((note) => {
       if (route.kind === 'search') {
         if (note.trashed) return false
-        if (!hasSearchCriteria) return false
+        if (!hasSearchCriteria && note.archived) return false
       } else if (route.kind === 'trash') {
         if (!note.trashed) return false
       } else if (route.kind === 'archive') {
@@ -650,7 +680,7 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
       } else if (route.kind === 'label') {
         if (note.trashed || !note.labels.includes(route.label)) return false
       } else {
-        if (note.trashed || note.archived) return false
+        if (note.trashed || (note.archived && !hasSearchCriteria)) return false
       }
 
       if (colorFilter && note.color !== colorFilter) return false
@@ -666,22 +696,28 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
       }
       return true
     })
-  }, [colorFilter, hasSearchCriteria, labelFilter, notes, route, searchQuery, typeFilter])
-
-  const activeNote = useMemo(
-    () => notes.find((n) => n.id === activeNoteId) ?? null,
-    [activeNoteId, notes],
-  )
+    if (sort !== 'default') {
+      filtered.sort((a, b) => {
+        if (a.pinned !== b.pinned) return a.pinned ? -1 : 1
+        if (sort === 'created') return b.createdAt - a.createdAt
+        if (sort === 'updated') return b.updatedAt - a.updatedAt
+        return (a.title || a.content).localeCompare(b.title || b.content, 'zh')
+      })
+    }
+    return filtered
+  }, [sort, colorFilter, hasSearchCriteria, labelFilter, notes, route, searchQuery, typeFilter])
 
   const availableSearchColors = useMemo(() => {
     const set = new Set<string>()
     notes.forEach((n) => {
-      if (!n.trashed) set.add(n.color || 'default')
+      if (n.trashed === (route.kind === 'trash')) set.add(n.color || 'default')
     })
     return Array.from(set)
-  }, [notes])
+  }, [notes, route.kind])
 
   return {
+    toggleWindowFullscreen,
+    cloud, externalEdits, drafts, sort, setSort, toastAction, attachFile,
     vaultPath,
     isDefaultVault: vaultPath !== null && vaultPath.replace(/[\\/]+$/, '') === defaultVaultPath,
     notes,
@@ -689,9 +725,7 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
     labels,
     route,
     setRoute,
-    enterSearchMode,
     exitSearchMode,
-    clearSearch,
     theme,
     setTheme,
     viewMode,
@@ -710,8 +744,6 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
     toggleSelectNote,
     clearSelection,
     bulkUpdate,
-    activeNote,
-    setActiveNoteId,
     loading,
     syncing,
     error,

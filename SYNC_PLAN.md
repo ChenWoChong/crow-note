@@ -1,5 +1,7 @@
 # Crow Note 多端实时同步与云存储迁移方案
 
+> **当前实现**　macOS 通过 [HTTPS 接口](ARCHITECTURE.md#24-云同步协议) 按文件版本增量同步。部署、验证和迁移请看 [Cloudflare 使用说明](cloudflare/README.md)。下文的 Yjs 实时协同、iPhone 客户端和 Docker 服务均为备选设计。
+
 **状态**　待评审 · 2026-12-15 · 基于 Crow Note 0.2.0
 
 **目标**　同一用户在 Mac 和 iPhone 上同时编辑同一篇笔记时，两端自动合并修改。断网后仍可编辑，重连后内容一致。更换服务器或存储厂商后，原客户端能继续同步，原有 Markdown 文件仍可独立阅读。

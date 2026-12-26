@@ -17,6 +17,7 @@
 
 ## 2. 改动隔离原则
 
+- **沿用第六套融合版**：修改界面前对照 `DESIGN.md` 的浅深色参考图和组件表。保持浅色纯白工作区、浅灰导航栏、绿色操作与选中态，保留三栏、网格和列表。优先复用 `src/components/ui/` 下的 shadcn/ui Maia 组件。主题与业务样式集中在 `src/styles/app.css`，不要覆盖现有主题或启用全局样式重置。完成后按 `DESIGN.md` 检查受影响的状态。
 - **UI / 表现层改动**：修改 `src/components/*`、`src/App.tsx`、`src/styles/app.css` 时，严禁顺手改动 `src/types/note.ts`、`src-tauri/src/models.rs`、Frontmatter Schema 或 Tauri IPC 命令签名；组件严禁绕过 `useNoteVault` 直接调用 `src/lib/tauri.ts` 或 `invoke`。
 - **底层 / 持久化层改动**：重构 `src-tauri/src/commands/vault.rs`、`src/lib/tauri.ts` 或 `src/hooks/useNoteVault.ts` 时，必须保持既有对外行为、排序规则与双运行时（Tauri 桌面端 + 浏览器 `localStorage` 预览）兼容。
 - **数据契约同步**：经明确批准修改实体字段时，必须同步更新 `src/types/note.ts`、`src-tauri/src/models.rs`、`vault.rs` 序列化/反序列化逻辑、对应单测以及 `ARCHITECTURE.md`。
@@ -39,6 +40,21 @@
 - 前端改动：`npm run lint && npm run build`
 - 后端改动：`cargo test --manifest-path src-tauri/Cargo.toml`
 - 跨前后端改动：同时执行上述两项
+
+### 部署测试后更新本机应用
+
+每次 Crow Note 桌面端部署测试通过后，根据发布标识或安装来源判断本机已安装的版本类型。
+
+- 若本机安装的是**非正式版**（如开发版、测试版），默认用本次通过测试的应用包直接替换，无需询问。
+- 若本机安装的是**正式版**，或无法确认版本类型，必须主动询问用户是否替换为本次通过测试的版本，得到明确同意后再替换。
+
+部署失败、测试未完成或测试未通过时，不得替换本机应用。
+
+### 本机开发、测试安装与排版样本
+
+- 满足上面的替换条件后，退出应用，用 `npm run install:local` 安装已验证的本机测试包。默认取 release 构建，调试包用 `CROW_NOTE_PROFILE=debug npm run install:local`。若用其他方式安装测试包，成功后执行 `npm run samples -- auto`。正式安装、构建、安装依赖和打开笔记库时均不触发导入。
+- 只用 `scripts/sample-notes.mjs` 管理仓库内的 `scripts/fixtures/Crow-Note-10.zip`。只写默认库下的 `Crow-Note-10`，保留现有目录和用户修改。禁止向自选库写入样本。
+- 不需要时执行 `npm run samples -- delete`，将样本移到 macOS 废纸篓并关闭以后安装时的自动导入。遇到混入的个人文件先停止，禁止直接递归删除。需要恢复时执行 `npm run samples -- import`。操作后在应用内刷新，按「排版精选 10」核对。
 
 ### 回复末尾强制自检清单
 每次完成代码修改后，**必须在最终回复末尾**逐项明确汇报以下核对结果（未触碰写「无影响」，有变更写明具体变更与原因）：

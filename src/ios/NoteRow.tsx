@@ -112,14 +112,14 @@ function useReveal(revealed: boolean, reveal: RowProps['reveal'], more: () => vo
 
 export function NoteRow({ vault, note, revealed, reveal, more, confirmDelete }: RowProps) {
   const swipe = useReveal(revealed, reveal, more)
-  const { searchQuery, theme } = vault
+  const { searchQuery } = vault
   const [busy, setBusy] = useState(false)
   const open = () => vault.setActiveNoteId(note.id)
   const tasks = note.isChecklist ? parseChecklist(note.content) : []
   const content = note.isChecklist ? '' : stripMarkdownSyntax(note.content)
   const primary = note.trashed ? '还原' : note.archived ? '取消归档' : '归档'
   const ActionIcon = note.trashed ? RotateCcw : note.archived ? ArchiveRestore : Archive
-  const surface = note.color === 'default' ? undefined : getNoteSurface(note.color, theme)
+  const surface = note.color === 'default' ? undefined : getNoteSurface(note.color)
   const perform = async (operation: () => Promise<unknown>) => {
     if (busy) return
     setBusy(true)
@@ -141,7 +141,7 @@ export function NoteRow({ vault, note, revealed, reveal, more, confirmDelete }: 
           <Trash2 size={20} />{note.trashed ? '永久删除' : '回收站'}
         </button>
       </div>
-      <div className="cn-ios-card" {...swipe} style={{ ...surface, ...swipe.style }}>
+      <div className="cn-ios-card" {...swipe} style={{ backgroundColor: surface, ...swipe.style }}>
         <div className="cn-ios-card-meta">
           {note.pinned && <Pin size={15} fill="currentColor" aria-label="已置顶" />}
           <time dateTime={new Date(note.createdAt).toISOString()}>{noteTime(note.createdAt)}</time>

@@ -1,14 +1,16 @@
 import { Bell, CheckSquare, Image as ImageIcon, Link2, Tag } from 'lucide-react'
-import { NOTE_COLORS } from '../lib/notes'
-import type { SearchTypeFilter, ThemeMode } from '../types/note'
+import { getNoteSurface, NOTE_COLORS } from '../lib/notes'
+import type { SearchTypeFilter } from '../types/note'
 
 interface SearchExploreViewProps {
-  theme: ThemeMode
   labels: string[]
   availableColors: string[]
-  onSelectType: (type: SearchTypeFilter) => void
-  onSelectLabel: (label: string) => void
-  onSelectColor: (colorId: string) => void
+  typeFilter: SearchTypeFilter | null
+  labelFilter: string | null
+  colorFilter: string | null
+  onSelectType: (type: SearchTypeFilter | null) => void
+  onSelectLabel: (label: string | null) => void
+  onSelectColor: (colorId: string | null) => void
 }
 
 const TYPE_ITEMS: { id: SearchTypeFilter; label: string; icon: typeof Bell }[] = [
@@ -19,32 +21,33 @@ const TYPE_ITEMS: { id: SearchTypeFilter; label: string; icon: typeof Bell }[] =
 ]
 
 export function SearchExploreView({
-  theme,
   labels,
   availableColors,
+  typeFilter,
+  labelFilter,
+  colorFilter,
   onSelectType,
   onSelectLabel,
   onSelectColor,
 }: SearchExploreViewProps) {
   const swatches = NOTE_COLORS.filter(
-    (swatch) => swatch.id === 'default' || availableColors.includes(swatch.id) || NOTE_COLORS.indexOf(swatch) < 8,
+    (swatch) => swatch.id === colorFilter || availableColors.includes(swatch.id),
   )
 
   return (
-    <div className="cn-search-explore">
+    <div className="cn-popover cn-search-explore" role="group" aria-label="筛选条件">
       <section className="cn-search-section">
         <div className="cn-search-section-header">类型</div>
-        <div className="cn-search-tile-grid cn-search-types">
+        <div className="cn-search-tile-grid">
           {TYPE_ITEMS.map(({ id, label, icon: Icon }) => (
             <button
               key={id}
               type="button"
-              className="cn-search-tile cn-search-tile--type"
-              onClick={() => onSelectType(id)}
+              className="cn-search-tile"
+              aria-pressed={typeFilter === id}
+              onClick={() => onSelectType(typeFilter === id ? null : id)}
             >
-              <span className="cn-search-tile-icon">
-                <Icon size={20} />
-              </span>
+              <Icon size={15} />
               <span className="cn-search-tile-label">{label}</span>
             </button>
           ))}
@@ -61,11 +64,10 @@ export function SearchExploreView({
                 type="button"
                 className="cn-search-tile"
                 title={label}
-                onClick={() => onSelectLabel(label)}
+                aria-pressed={labelFilter === label}
+                onClick={() => onSelectLabel(labelFilter === label ? null : label)}
               >
-                <span className="cn-search-tile-icon">
-                  <Tag size={16} />
-                </span>
+                <Tag size={15} />
                 <span className="cn-search-tile-label">{label}</span>
               </button>
             ))}
@@ -73,26 +75,25 @@ export function SearchExploreView({
         </section>
       ) : null}
 
-      <section className="cn-search-section">
-        <div className="cn-search-section-header">颜色</div>
-        <div className="cn-search-colors-wrap">
-          {swatches.map((swatch) => {
-            const bg = theme === 'dark' ? swatch.darkBg : swatch.lightBg
-            const border = theme === 'dark' ? swatch.darkBorder : swatch.lightBorder
-            return (
+      {swatches.length > 0 && (
+        <section className="cn-search-section">
+          <div className="cn-search-section-header">颜色</div>
+          <div className="cn-search-colors-wrap">
+            {swatches.map((swatch) => (
               <button
                 key={swatch.id}
                 type="button"
                 className="cn-search-color-circle"
-                style={{ backgroundColor: bg, borderColor: border }}
+                style={{ backgroundColor: getNoteSurface(swatch.id) }}
                 title={swatch.label}
                 aria-label={swatch.label}
-                onClick={() => onSelectColor(swatch.id)}
+                aria-pressed={colorFilter === swatch.id}
+                onClick={() => onSelectColor(colorFilter === swatch.id ? null : swatch.id)}
               />
-            )
-          })}
-        </div>
-      </section>
+            ))}
+          </div>
+        </section>
+      )}
     </div>
   )
 }
