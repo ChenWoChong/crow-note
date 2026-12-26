@@ -16,12 +16,11 @@ export function CardGrid({ notes, expandedPaths, renderCard }: CardGridProps) {
     const grid = gridRef.current
     if (!grid) return
     const observer = new ResizeObserver((entries) => {
-      const { columnGap, gridAutoRows } = getComputedStyle(grid)
-      const gap = parseFloat(columnGap)
-      const rowHeight = parseFloat(gridAutoRows)
+      const rowHeight = parseFloat(getComputedStyle(grid).gridAutoRows)
       for (const { target, contentRect } of entries) {
         if (target instanceof HTMLElement && contentRect.height > 0) {
-          const rows = Math.ceil((contentRect.height + gap) / rowHeight)
+          // Three empty tracks leave 12px vertically, independent of the side toolbar.
+          const rows = Math.ceil(contentRect.height / rowHeight) + 3
           target.style.gridRowEnd = `span ${rows}`
         }
       }

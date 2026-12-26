@@ -75,8 +75,18 @@ function cardStore(vaultPath: string | null) {
   let state = readCards(key)
   const places = draftPlaces(vaultPath)
   let lastPosition = Math.max(0, ...state.cards.map(card => card.draftPosition ?? 0))
+  // Opening the editor reserves a position. The first patch replaces the
+  // object, turning it into a real draft without persisting any UI flags.
+  const reserved = new WeakSet<Draft>()
+  function reserve(card: Draft) {
+    const slot = { ...card, draftPosition: ++lastPosition }
+    reserved.add(slot)
+    return slot
+  }
   const subscribers = new Set<() => void>()
   return {
+    reserve,
+    reserved,
     snapshot: () => state,
     places: {
       read: places.read,
@@ -94,12 +104,14 @@ function cardStore(vaultPath: string | null) {
       const cards = change(state.cards).map(card => card.draftPosition == null
         ? { ...card, draftPosition: ++lastPosition } : card)
       if (cards.length < state.cards.length) places.prune(cards)
+      const saved = cards.filter(card => !card.path || !reserved.has(card))
+      if (saved.length === 1 && reserved.has(saved[0])) saved.length = 0
       let error = ''
       try {
         if (state.unreadable) {
           error = state.error
-        } else if (cards.length) {
-          localStorage.setItem(key, JSON.stringify(cards))
+        } else if (saved.length) {
+          localStorage.setItem(key, JSON.stringify(saved))
         } else {
           localStorage.removeItem(key)
         }
@@ -116,7 +128,7 @@ function cardStore(vaultPath: string | null) {
 export function useCardDrafts(vaultPath: string | null, route: AppRoute) {
   const store = useMemo(() => cardStore(vaultPath), [vaultPath])
   const { cards, error } = useSyncExternalStore(store.subscribe, store.snapshot)
-  const { update } = store
+  const { update, reserve, reserved } = store
   const current = cards[0] ?? blankCard(route)
   const editing = new Set(cards.flatMap(card => card.path ? [card.path] : []))
 
@@ -140,9 +152,16 @@ export function useCardDrafts(vaultPath: string | null, route: AppRoute) {
       (!card.path || item.path !== card.path))])
   }, [update])
 
-  const edit = useCallback((note: Note) => {
-    activate(store.snapshot().cards.find(card => card.path === note.path) ?? note)
-  }, [activate, store])
+  // Keep the composer in slot zero, including its unsaved selection and undo
+  // history. Reopening a note must never create a second copy of its draft.
+  const editInline = useCallback((note: Note) => {
+    if (note.trashed) return
+    update(stack => {
+      const existing = stack.find(card => card.path === note.path)
+      const [top, ...rest] = stack.filter(card => card.path !== note.path && !(card.path && reserved.has(card)))
+      return [top ?? reserve(blankCard(route)), existing ?? reserve(note), ...rest]
+    })
+  }, [route, reserve, reserved, update])
 
   // Track the exact backup object. Editing a card replaces it, so a late retry
   // cannot delete a backup the user has already started changing independently.
@@ -158,12 +177,25 @@ export function useCardDrafts(vaultPath: string | null, route: AppRoute) {
     return input ? store.snapshot().cards[0] : null
   }
 
-  function finish(index: number, nextBlank = false) {
+  const finish = useCallback((index: number, nextBlank = false) => {
     update(stack => {
       const remaining = stack.filter((_, i) => i !== index)
-      return nextBlank && remaining.length ? [blankCard(route), ...remaining] : remaining
+      const [top] = remaining
+      // A restart loses object identity. An untouched default slot may also
+      // be removed then, but keep custom labels, paper and checklist choices.
+      if (remaining.length === 1 && !top.path && (reserved.has(top) ||
+        (!hasCardContent(top) && !top.isChecklist && !top.pinned && top.color === 'default' &&
+          !top.reminder && !top.labels.length))) return []
+      if (!nextBlank) return remaining
+      const pending = remaining.filter(hasCardContent)
+      return pending.length ? [blankCard(route), ...pending] : []
     })
-  }
+  }, [route, reserved, update])
+
+  const closeInline = useCallback(() => {
+    const draft = store.snapshot().cards[1]
+    if (draft?.path && reserved.has(draft)) finish(1)
+  }, [finish, reserved, store])
 
   function changeLabel(before: Note[], after: Note[], old: string, replacement?: string) {
     update(stack => stack.map(card => {
@@ -180,5 +212,5 @@ export function useCardDrafts(vaultPath: string | null, route: AppRoute) {
     }))
   }
 
-  return { cards, current, places: store.places, editing, read, patch, activate, edit, recover, finish, changeLabel, warning: error }
+  return { cards, current, places: store.places, editing, read, patch, activate, editInline, closeInline, recover, finish, changeLabel, warning: error }
 }

@@ -24,9 +24,10 @@
 :root {
   --cn-font: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Helvetica Neue', Arial, sans-serif;
   --cn-mono: 'SF Mono', ui-monospace, Menlo, Monaco, Consolas, monospace;
-  --cn-radius-panel: 13px;
-  --cn-radius-modal: 16px;
-  --cn-radius-pill: 8px;
+  --cn-radius-panel: 8px;
+  --cn-radius-modal: var(--cn-radius-panel);
+  --cn-radius-pill: 6px;
+  --cn-radius-tool: 4px;
   --cn-brand-icon: url('/crow.png');
   --cn-danger: #b31412;
   --cn-shadow-nav: 0 1px 6px #12291a10;
@@ -71,9 +72,10 @@
   --cn-reminder: #925200;
   --cn-due-bg: #ecaa0421;
 
-  --cn-sheet-shadow: 0 1px 3px #15203508;
+  --cn-sheet-shadow: 0 0 1px -1px rgb(0 0 0 / 8%), 0 1px 2px rgb(0 0 0 / 4%), 0 2px 4px 1px rgb(0 0 0 / 2%);
+  --cn-shadow-card-hover: 0 1px 4px -2px rgb(0 0 0 / 13%), 0 2px 8px rgb(0 0 0 / 8%), 0 8px 16px 4px rgb(0 0 0 / 4%);
+  --cn-shadow-card-action: 0 1px 2px -2px rgb(0 0 0 / 8%), 0 2px 6px rgb(0 0 0 / 4%), 0 4px 8px 1px rgb(0 0 0 / 2%);
   --cn-shadow-composer: 0 2px 5px #0e321d0d, 0 0 0 1px #10312005;
-  --cn-shadow-card-hover: 0 7px 19px #0e321d16;
   --cn-shadow-popover: 0 0 0 1px var(--cn-divider), 0 7px 24px #16261b1c;
   --cn-shadow-modal: 0 16px 70px #12291930;
 
@@ -161,9 +163,10 @@
   --cn-reminder: #f4c475;
   --cn-due-bg: #cc903729;
 
-  --cn-sheet-shadow: 0 2px 4px #0002;
+  --cn-sheet-shadow: 0 0 1px -1px rgb(0 0 0 / 24%), 0 1px 2px rgb(0 0 0 / 16%), 0 2px 4px 1px rgb(0 0 0 / 10%);
+  --cn-shadow-card-hover: 0 1px 4px -2px rgb(0 0 0 / 32%), 0 2px 8px rgb(0 0 0 / 20%), 0 8px 16px 4px rgb(0 0 0 / 14%);
+  --cn-shadow-card-action: 0 1px 2px -2px rgb(0 0 0 / 24%), 0 2px 6px rgb(0 0 0 / 16%), 0 4px 8px 1px rgb(0 0 0 / 10%);
   --cn-shadow-composer: 0 2px 5px #0003;
-  --cn-shadow-card-hover: 0 4px 18px #0004;
   --cn-shadow-popover: 0 0 0 1px var(--cn-border), 0 8px 25px #0005;
   --cn-shadow-modal: 0 16px 70px #0008;
 
@@ -220,6 +223,8 @@ body,
 }
 
 .cn-app {
+  --radius-lg: var(--cn-radius-pill);
+  --radius-md: var(--cn-radius-pill);
   --cn-sidebar-width: var(--cn-sidebar-open);
   --cn-sidebar-visible: var(--cn-sidebar-width);
   --cn-header-height: 64px;
@@ -347,14 +352,14 @@ body,
   flex: none;
   margin-left: 16px;
   padding: 3px;
-  border-radius: 9px;
+  border-radius: var(--cn-radius-panel);
   background: var(--cn-search-bg);
 }
 
 .cn-view-switch [data-slot='button'] {
   width: 33px;
   height: 26px;
-  border-radius: 6px;
+  border-radius: var(--cn-radius-pill);
 }
 
 .cn-view-switch [aria-pressed='true'] {
@@ -1099,9 +1104,14 @@ body,
 
 .cn-composer-collapsed,
 .cn-composer-expanded {
-  border: 1px solid var(--cn-border);
+  border: none;
   background: var(--cn-surface);
-  box-shadow: var(--cn-shadow-composer);
+  box-shadow: var(--cn-sheet-shadow);
+  transition: box-shadow 200ms ease-in-out, background-color 180ms ease;
+}
+
+.cn-composer-wrap:not(.is-page) :is(.cn-composer-collapsed, .cn-composer-expanded):hover {
+  box-shadow: var(--cn-shadow-card-hover);
 }
 
 .cn-composer-collapsed {
@@ -1112,7 +1122,7 @@ body,
   text-align: left;
   padding-inline: 18px;
   color: var(--cn-text-muted);
-  border-radius: var(--cn-radius-pill);
+  border-radius: var(--cn-radius-panel);
   cursor: text;
 }
 
@@ -1127,7 +1137,6 @@ body,
   min-height: min(300px, 50vh - 32px);
   max-height: calc(50vh - 32px);
   border-radius: var(--cn-radius-panel);
-  transition: background-color 180ms ease;
 }
 
 .cn-composer-wrap:not(.is-page)[data-stack]:not([data-stack='0'])::before,
@@ -1137,7 +1146,6 @@ body,
   inset: 50% 14px -6px;
   border-radius: var(--cn-radius-panel);
   background: var(--cn-surface);
-  border: 1px solid var(--cn-border);
   box-shadow: var(--cn-sheet-shadow);
   z-index: -1;
 }
@@ -1254,6 +1262,79 @@ body,
   box-shadow: none;
   border: none;
   border-radius: 0;
+}
+
+/* Keep the live editor inside its original grid cell, even at the right edge. */
+.cn-composer-wrap.is-inline {
+  z-index: 6;
+}
+
+.cn-composer-wrap.is-inline:has(.cn-popover) {
+  z-index: 35;
+}
+
+.cn-composer-wrap.is-inline:focus-visible {
+  outline: none;
+  border-radius: var(--cn-radius-panel);
+  box-shadow: var(--cn-focus-ring);
+}
+
+.cn-composer-wrap.is-inline .cn-popover {
+  right: auto;
+  bottom: auto;
+  overscroll-behavior: contain;
+}
+
+.is-inline .cn-composer-expanded {
+  min-height: 184px;
+  max-height: min(520px, 50vh - 96px);
+  box-shadow: var(--cn-shadow-card-hover);
+}
+
+.cn-composer-frame:has(.cn-composer-collapsed) + .cn-main .is-inline .cn-composer-expanded {
+  max-height: min(520px, 100vh - 180px);
+}
+
+.is-inline .cn-composer-tools {
+  padding: 6px 8px;
+}
+
+.is-inline .cn-note-toolbar-actions {
+  gap: 2px;
+}
+
+.is-inline :is(.cn-composer-tools, .cn-composer-footer) [data-size='icon'] {
+  width: 28px;
+  height: 28px;
+}
+
+.is-inline .cn-composer-tools [data-slot='button'] svg {
+  width: 16px;
+  height: 16px;
+}
+
+.is-inline .cn-composer-body {
+  padding: 4px 18px 8px;
+  overscroll-behavior: contain;
+}
+
+.is-inline .cn-milkdown-host .milkdown .ProseMirror {
+  font: 14px/24px var(--cn-font);
+}
+
+.is-inline .cn-composer-footer {
+  gap: 4px;
+  padding: 6px 8px 8px;
+}
+
+.is-inline .cn-composer-footer > button {
+  padding-inline: 10px;
+}
+
+.is-inline .cn-format-bar {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  padding-inline: 8px;
 }
 
 .cn-document-title {
@@ -1493,8 +1574,9 @@ body,
 
 /* Sections & Masonry Grid */
 .cn-notes-container {
-  max-width: 1264px;
+  max-width: 1440px;
   margin: 0 auto;
+  padding-inline: 24px;
   display: flex;
   flex-direction: column;
   gap: 16px;
@@ -1503,8 +1585,9 @@ body,
 .cn-section,
 .cn-masonry {
   display: grid;
-  grid-template-columns: repeat(auto-fill, min(240px, 100%));
-  column-gap: 16px;
+  /* 8px to the floating buttons, 32px controls and 8px to the next card. */
+  grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr));
+  column-gap: 48px;
   justify-content: center;
   align-items: start;
 }
@@ -1533,7 +1616,7 @@ body,
   grid-row-end: span 28;
 }
 
-@container (min-width: 496px) {
+@container (min-width: 488px) {
   .cn-masonry-cell[data-expanded='true'] {
     grid-column: span 2;
   }
@@ -1543,9 +1626,8 @@ body,
 .cn-card {
   position: relative;
   min-height: 82px;
-  border: 1px solid var(--cn-border);
   border-radius: var(--cn-radius-panel);
-  transition: box-shadow 160ms ease, border-color 160ms ease, background-color 180ms ease;
+  transition: box-shadow 200ms ease-in-out, background-color 180ms ease;
   cursor: pointer;
   box-shadow: var(--cn-sheet-shadow);
 }
@@ -1584,7 +1666,7 @@ body,
   z-index: 35;
 }
 
-.cn-masonry:has(.cn-card.has-popover) {
+.cn-masonry:has(.cn-card.has-popover, .is-inline .cn-popover) {
   z-index: 1;
 }
 
@@ -1624,11 +1706,10 @@ body,
   cursor: default;
 }
 
-.cn-card.is-keyboard-focused,
+.cn-card:focus-visible,
 .cn-card.is-selected {
   outline: none;
-  box-shadow: 0 0 0 2px var(--cn-focus);
-  border-color: var(--cn-primary);
+  box-shadow: var(--cn-focus-ring), var(--cn-sheet-shadow);
 }
 
 .cn-card-select {
@@ -1637,29 +1718,33 @@ body,
   left: -8px;
   width: 20px;
   height: 20px;
-  border: none;
+  padding: 0;
+  border: 1px solid var(--cn-text-muted);
   border-radius: 50%;
-  background: var(--cn-primary);
+  background: var(--cn-surface);
   color: var(--cn-invert);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   opacity: 0;
   cursor: pointer;
-  transition: opacity 120ms ease, transform 120ms ease;
+  transition: opacity 180ms ease, background-color 120ms ease, border-color 120ms ease;
   z-index: 5;
 }
 
-.cn-card:hover .cn-card-select,
-.cn-card-select:focus-visible,
+.cn-card-select:hover {
+  border-color: var(--cn-strong);
+}
+
 .cn-card-select.is-selected {
-  opacity: 1;
+  background: var(--cn-primary);
+  border-color: var(--cn-primary);
 }
 
 .cn-card-pin {
   position: absolute;
   top: 6px;
-  right: 14px;
+  right: 6px;
   opacity: 0;
   z-index: 4;
 }
@@ -1681,16 +1766,9 @@ body,
   border-radius: 50%;
 }
 
-.cn-card:hover .cn-card-pin,
-.cn-card-pin:focus-visible,
-.cn-card-pin.is-pinned {
-  opacity: 1;
-}
-
 .cn-card-images {
   overflow: hidden;
-  border-top-left-radius: calc(var(--cn-radius-panel) - 1px);
-  border-top-right-radius: calc(var(--cn-radius-panel) - 1px);
+  border-radius: var(--cn-radius-panel) var(--cn-radius-panel) 0 0;
 }
 
 .cn-card-inner {
@@ -1921,28 +1999,39 @@ body,
   flex-shrink: 0;
 }
 
-/* Card Hover Toolbar */
-.cn-card-side-actions {
+/* The invisible bridge keeps the card hovered all the way to its controls. */
+.cn-card-action-rail {
   position: absolute;
   z-index: 5;
+  inset: 0 auto 0 100%;
+  pointer-events: none;
+}
+
+.cn-card-side-actions {
+  position: sticky;
   top: 8px;
-  right: -14px;
+  padding-left: 8px;
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  opacity: 0;
-  transition: opacity 140ms ease;
+  gap: 8px;
 }
 
 .cn-card-side-actions > button,
 .cn-card-side-actions > .cn-popover-anchor > button {
+  width: 32px;
+  height: 32px;
+  border-radius: var(--cn-radius-panel);
   background: var(--cn-surface);
-  box-shadow: var(--cn-shadow-popover);
+  box-shadow: var(--cn-shadow-card-action);
   color: var(--cn-text);
 }
 
-.cn-card-side-actions button:is(:hover, :focus-visible) {
+.cn-card-side-actions [data-slot='button']:is(:hover, :focus-visible, [aria-expanded='true']) {
   color: var(--cn-strong);
+}
+
+.cn-card-side-actions [data-slot='button']:focus-visible {
+  box-shadow: var(--cn-focus-ring), var(--cn-shadow-card-action);
 }
 
 .cn-card-toolbar {
@@ -1951,16 +2040,46 @@ body,
   align-items: center;
   justify-content: flex-end;
   padding: 2px 8px 4px;
-  opacity: 0;
-  transition: opacity 140ms ease;
+}
+
+.cn-card-toggle {
+  font-size: 12px;
+  padding-inline: 8px;
+}
+
+.cn-card-toggle:has(span) {
+  width: auto;
+  color: var(--cn-strong);
+  background: transparent;
+}
+
+.cn-card-toggle:has(span):hover {
+  background: var(--cn-hover);
 }
 
 .cn-card-toolbar > button[aria-expanded='true'] svg {
   transform: rotate(180deg);
 }
 
-.cn-card:is(:hover, :focus-within, .has-popover) :is(.cn-card-toolbar, .cn-card-side-actions) {
+.cn-card :is(.cn-card-pin, .cn-card-side-actions, .cn-card-toolbar, .cn-card-select) {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 180ms ease;
+}
+
+.cn-card:is(:hover, :focus-visible, :has(:focus-visible), .has-popover)
+  :is(.cn-card-pin, .cn-card-side-actions, .cn-card-toolbar, .cn-card-select),
+.cn-card :is(.cn-card-pin.is-pinned, .cn-card-select.is-selected, .cn-card-toolbar:has(.cn-card-toggle span)),
+.cn-app:has(.cn-header--selection) .cn-card-select {
   opacity: 1;
+  pointer-events: auto;
+}
+
+@media (hover: none) {
+  .cn-card :is(.cn-card-side-actions, .cn-card-select, .cn-card-toolbar, .cn-card-pin) {
+    opacity: 1;
+    pointer-events: auto;
+  }
 }
 
 .cn-card-toolbar-actions {
@@ -2357,7 +2476,7 @@ body,
   font-family: var(--cn-mono);
   font-size: 12px;
   padding: 2px 8px;
-  border-radius: 4px;
+  border-radius: var(--cn-radius-tool);
   border: 1px solid var(--cn-divider);
   background: var(--cn-hover);
   color: var(--cn-text);
@@ -2552,7 +2671,7 @@ body,
 .cn-entry {
   position: relative;
   margin-bottom: 4px;
-  border-radius: 10px;
+  border-radius: var(--cn-radius-pill);
 }
 
 .cn-entry-content {
@@ -2597,7 +2716,7 @@ body,
 }
 
 .cn-note-image-wrap:not(:hover):not(:focus-within) .cn-image-remove { opacity: 0; }
-.cn-milkdown-host img { max-width: 100%; border-radius: 9px; }
+.cn-milkdown-host img { max-width: 100%; border-radius: var(--cn-radius-panel); }
 
 /* The document owns the two fixed rows. Only the writing surface scrolls. */
 .cn-editor-page {
@@ -2723,7 +2842,7 @@ body,
   color: var(--cn-text);
   width: 34px;
   height: 32px;
-  border-radius: 5px;
+  border-radius: var(--cn-radius-tool);
 }
 
 .cn-document-toolbar [data-slot='button'] svg {
@@ -2772,7 +2891,7 @@ body,
 .cn-format-popover input {
   width: min(235px, 60cqw);
   border: 1px solid var(--cn-edge);
-  border-radius: 6px;
+  border-radius: var(--cn-radius-pill);
   background: var(--cn-bg);
   color: var(--cn-text);
   font: 14px var(--cn-font);
@@ -2842,7 +2961,7 @@ body,
   color: var(--cn-text);
   background: var(--cn-chip-bg);
   border: 1px solid var(--cn-soft-line);
-  border-radius: 4px;
+  border-radius: var(--cn-radius-tool);
   padding: 1px 4px;
   font-family: var(--cn-mono);
 }
@@ -2856,7 +2975,7 @@ body,
   padding: 6px 10px 6px 4px;
   background: var(--cn-bg);
   border: 1px solid var(--cn-border);
-  border-radius: 4px;
+  border-radius: var(--cn-radius-tool);
 }
 .cn-editor-page .milkdown-code-block .tools {
   position: absolute;
@@ -2885,7 +3004,7 @@ body,
   display: inline-block;
   padding: 4px 6px;
   background: var(--cn-bg);
-  border-radius: 4px;
+  border-radius: var(--cn-radius-tool);
   pointer-events: auto;
 }
 .cn-document-status [data-slot='button'] {
@@ -2942,7 +3061,7 @@ body,
 @media (prefers-reduced-motion: reduce) {
   .cn-app { --cn-sidebar-motion: 0s; }
   .cn-app :is(button, [data-slot='checkbox'], .cn-sidebar-edge span, .cn-note-toolbar,
-    .cn-search-box, .cn-composer-wrap, .cn-document-toolbar, .cn-card, .cn-card-side-actions, .cn-card-toolbar),
+    .cn-search-box, .cn-composer-wrap, .cn-composer-expanded, .cn-document-toolbar, .cn-card, .cn-card-side-actions, .cn-card-toolbar),
   .cn-app button::before {
     transition: none;
   }
@@ -3059,6 +3178,9 @@ body,
 }
 
 .cn-ios {
+  --cn-radius-panel: 13px;
+  --cn-radius-modal: 16px;
+  --cn-radius-pill: 8px;
   --cn-ios-tint: color-mix(in srgb, var(--cn-ios-accent) 10%, var(--cn-surface));
   --cn-ios-safe-top: env(safe-area-inset-top, 0px);
   --cn-ios-safe-bottom: env(safe-area-inset-bottom, 0px);

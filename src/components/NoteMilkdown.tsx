@@ -86,6 +86,7 @@ function readFormat(state: EditorState): EditorFormat {
 
 export interface NoteEditorHandle {
   selection: () => DraftPlace['selection']
+  textOffsetAt: (left: number, top: number) => number | undefined
   exec: (action: NoteFormatAction) => void
   insertLink: (text: string, href: string) => void
   undo: () => void
@@ -96,6 +97,7 @@ export interface NoteEditorHandle {
 interface NoteMilkdownProps {
   notePath?: string
   resume?: DraftPlace
+  initialTextOffset?: number
   initialValue: string
   placeholder?: string
   autoFocus?: boolean
@@ -178,6 +180,7 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
       notePath,
       initialValue,
       resume,
+      initialTextOffset,
       placeholder = '添加记事...',
       autoFocus = false,
       readOnly = false,
@@ -192,6 +195,7 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
     const onChangeRef = useRef(onChange)
     const formatRef = useRef(onFormatChange)
     const initialPlace = useRef(resume)
+    const textOffset = useRef(initialTextOffset)
     const initialValueRef = useRef(initialValue)
     const notePathRef = useRef(notePath)
 
@@ -442,17 +446,36 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
           const saved = place?.selection
           const valid = (pos: number) => Number.isInteger(pos) && pos >= 0 && pos <= doc.content.size
           let selection = Selection.atEnd(doc)
-          if (saved && valid(saved.anchor) && valid(saved.head)) {
+          if (textOffset.current != null) {
+            let remaining = textOffset.current
+            doc.descendants((node, pos) => {
+              if (remaining < 0) return false
+              if (!node.isText) return
+              if (remaining <= node.nodeSize) {
+                selection = TextSelection.create(doc, pos + remaining)
+                remaining = -1
+              } else remaining -= node.nodeSize
+            })
+          } else if (saved && valid(saved.anchor) && valid(saved.head)) {
             const anchor = doc.resolve(saved.anchor)
             const head = doc.resolve(saved.head)
             selection = view.someProp('createSelectionBetween', create => create(view, anchor, head))
               ?? TextSelection.between(anchor, head)
           }
-          const tr = view.state.tr.setSelection(selection)
-          view.dispatch(place ? tr : tr.scrollIntoView())
           if (focus) view.focus()
-          const body = root.closest('.cn-composer-body')
-          if (place && body) body.scrollTop = place.scroll
+          const restore = () => {
+            if (disposed || view.state.doc !== doc || view.composing) return
+            const tr = view.state.tr.setSelection(selection)
+            const body = root.closest('.cn-composer-body')
+            if (place && textOffset.current == null && body) {
+              view.dispatch(tr)
+              body.scrollTop = place.scroll
+            } else view.dispatch(tr.scrollIntoView())
+          }
+          // Milkdown list items restore the mount-time selection on their first
+          // frame. Apply our click or saved caret after that, before painting.
+          if (root.querySelector('.milkdown-list-item-block')) requestAnimationFrame(restore)
+          else restore()
         })
       })
 
@@ -465,14 +488,36 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
     }, [autoFocus, placeholder, readOnly, runAction])
 
     useImperativeHandle(ref, () => ({
+      textOffsetAt(left, top) {
+        const editor = crepeRef.current?.editor
+        if (editor?.status !== EditorStatus.Created) return
+        return editor.action(ctx => {
+          const view = ctx.get(editorViewCtx)
+          const hit = view.posAtCoords({ left, top })
+          // List controls and code block chrome are not part of the document.
+          return hit ? view.state.doc.textBetween(0, hit.pos).length : undefined
+        })
+      },
       selection() {
         const editor = crepeRef.current?.editor
         if (!editor || editor.status !== EditorStatus.Created) return
         return editor.action(ctx => {
-          const { state } = ctx.get(editorViewCtx)
+          const view = ctx.get(editorViewCtx)
+          const { state } = view
           const gap = emptyGap(state)
+          if (gap != null) return { anchor: gap, head: gap }
+          // A fast arrow key followed by Esc can precede selectionchange.
+          // Use the live text endpoints before switching editor surfaces.
+          const range = view.dom.ownerDocument.getSelection()
+          if (view.dom === document.activeElement && range?.anchorNode && range.focusNode &&
+            view.dom.contains(range.anchorNode) && view.dom.contains(range.focusNode)) {
+            return {
+              anchor: view.posAtDOM(range.anchorNode, range.anchorOffset),
+              head: view.posAtDOM(range.focusNode, range.focusOffset),
+            }
+          }
           const { anchor, head } = state.selection
-          return gap == null ? { anchor, head } : { anchor: gap, head: gap }
+          return { anchor, head }
         })
       },
       exec: runAction,

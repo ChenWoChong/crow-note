@@ -1,4 +1,4 @@
-import { usePopover } from '../hooks/usePopover'
+import { useCardPopover } from '../hooks/usePopover'
 import { Attachment } from './ImagePreview'
 import {
   Check,
@@ -13,7 +13,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react'
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from 'react'
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type MouseEvent, type ReactNode } from 'react'
 import {
   checklistToMarkdown,
   extractLinks,
@@ -25,19 +25,49 @@ import {
 } from '../lib/notes'
 import type { Note, SaveNotePayload } from '../types/note'
 import { NoteMoreMenu, type NotePanel } from './NotePopovers'
-import { NoteMilkdown } from './NoteMilkdown'
+import { NoteMilkdown, type NoteEditorHandle } from './NoteMilkdown'
 import { Badge } from './ui/badge'
 import { Button } from './ui/button'
 import { Checkbox } from './ui/checkbox'
+
+export type CardEditTarget = { field: 'title' | 'body', offset: number } | { field: 'task', row: number, offset: number }
+
+function editTarget(event: MouseEvent, uncheckedCount: number, editor: NoteEditorHandle | null): CardEditTarget | undefined {
+  const field = (event.target as Element).closest('.cn-card-title, .cn-card-body, .cn-card-check-text, .ProseMirror')
+  if (!field) return
+  if (field.matches('.ProseMirror')) {
+    const offset = editor?.textOffsetAt(event.clientX, event.clientY)
+    return offset == null ? undefined : { field: 'body', offset }
+  }
+  const caret = document.caretPositionFromPoint?.(event.clientX, event.clientY)
+  const range = caret ? null : document.caretRangeFromPoint?.(event.clientX, event.clientY)
+  const node = caret?.offsetNode ?? range?.startContainer
+  if (!node || !field.contains(node)) return
+  const prefix = document.createRange()
+  prefix.selectNodeContents(field)
+  prefix.setEnd(node, caret?.offset ?? range?.startOffset ?? 0)
+  const text = prefix.toString()
+  if (field.matches('.cn-card-title')) return { field: 'title', offset: text.length }
+  if (field.matches('.cn-card-check-text')) {
+    const completed = field.closest('.cn-card-completed')
+    const rows = (completed ?? event.currentTarget).querySelectorAll('.cn-card-check-text')
+    // The editor inserts a new-task input between the two groups.
+    const row = Array.from(rows).indexOf(field) + (completed ? uncheckedCount + 1 : 0)
+    return { field: 'task', row, offset: text.length }
+  }
+  // The plain preview includes paragraph breaks and list markers. ProseMirror
+  // represents those structurally, outside the text of each paragraph.
+  const body = text.replace(/^\s*(?:[-*+>]|\d+\.)\s+/gm, '').replaceAll('\n', '')
+  return { field: 'body', offset: body.length }
+}
 
 interface NoteCardProps {
   note: Note
   selected: boolean
   expanded: boolean
   editing: boolean
-  onEdit: (note: Note) => void
+  onEdit: (note: Note, target?: CardEditTarget) => void
   onFocusNote: (id: string) => void
-  focused?: boolean
   searchQuery?: string
   allLabels: string[]
   onSelectToggle: (id: string) => void
@@ -101,7 +131,6 @@ export const NoteCard = memo(function NoteCard({
   editing,
   onEdit,
   onFocusNote,
-  focused = false,
   searchQuery = '',
   allLabels,
   onSelectToggle,
@@ -119,12 +148,15 @@ export const NoteCard = memo(function NoteCard({
   onAttachImage,
 }: NoteCardProps) {
   const [completedExpanded, setCompletedExpanded] = useState(true)
+  const [clipped, setClipped] = useState(false)
 
   const cardRef = useRef<HTMLElement>(null)
+  const previewEditor = useRef<NoteEditorHandle>(null)
   const menuTrigger = useRef<HTMLElement>(null)
-  const [popover, setPopover] = usePopover<NotePanel>(cardRef, menuTrigger)
+  const [popover, setPopover] = useCardPopover<NotePanel>(cardRef, menuTrigger)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const previousExpanded = useRef(expanded)
+  const pendingOpen = useRef<number | undefined>(undefined)
 
   const togglePopover = (trigger: HTMLElement, panel: NotePanel) => {
     const open = popover && menuTrigger.current === trigger
@@ -139,49 +171,6 @@ export const NoteCard = memo(function NoteCard({
       previousExpanded.current = expanded
     }
   }, [expanded])
-
-  useLayoutEffect(() => {
-    if (!popover) return
-    const menu = cardRef.current?.querySelector<HTMLElement>('.cn-popover')
-    const region = menu?.closest('.cn-main')
-    const trigger = menuTrigger.current
-    if (!menu || !region || !trigger) return
-
-    // The history pane may be shorter than the menu. Keep every action reachable
-    // without extending the scroll area or covering the active draft.
-    const place = () => {
-      const bounds = region.getBoundingClientRect()
-      const anchor = trigger.getBoundingClientRect()
-      if (!menu.offsetParent || anchor.bottom < bounds.top || anchor.top > bounds.bottom) {
-        setPopover(null)
-        return
-      }
-      const top = bounds.top + 10
-      const bottom = bounds.bottom - 10
-      menu.style.maxHeight = `${Math.max(0, bottom - top)}px`
-      const height = menu.offsetHeight
-      const width = menu.offsetWidth
-      const below = anchor.bottom + 4
-      const above = anchor.top - 4 - height
-      const y = below + height <= bottom ? below : Math.max(top, above)
-      let x = anchor.right - width
-      if (y < anchor.bottom && y + height > anchor.top) {
-        x = anchor.left - width - 6 >= bounds.left ? anchor.left - width - 6 : anchor.right + 6
-      }
-      const origin = menu.offsetParent.getBoundingClientRect()
-      menu.style.left = `${Math.max(bounds.left + 8, Math.min(bounds.right - width - 8, x)) - origin.left}px`
-      menu.style.top = `${y - origin.top}px`
-    }
-    place()
-    const observer = new ResizeObserver(place)
-    observer.observe(menu)
-    observer.observe(region)
-    region.addEventListener('scroll', place)
-    return () => {
-      observer.disconnect()
-      region.removeEventListener('scroll', place)
-    }
-  }, [popover, setPopover])
 
   const checklistItems = useMemo(
     () => (note.isChecklist ? parseChecklist(note.content) : []),
@@ -205,6 +194,20 @@ export const NoteCard = memo(function NoteCard({
   const plainBody = useMemo(() => stripMarkdownSyntax(note.content), [note.content])
   const links = useMemo(() => extractLinks(`${note.title}\n${note.content}`), [note.content, note.title])
 
+  useLayoutEffect(() => {
+    const card = cardRef.current
+    if (!card || expanded) return
+    const preview = Array.from(card.querySelectorAll<HTMLElement>('.cn-card-title, .cn-card-body'))
+    const measure = () => setClipped(preview.some(el => el.scrollHeight > el.clientHeight))
+    measure()
+    const observer = new ResizeObserver(measure)
+    preview.forEach(el => observer.observe(el))
+    return () => observer.disconnect()
+  }, [expanded, note.title, note.isChecklist, plainBody, editing, searchQuery])
+
+  useEffect(() => () => window.clearTimeout(pendingOpen.current), [expanded, note.path])
+
+  const showToggleLabel = expanded || clipped || unchecked.length > 10 || (completedExpanded && checked.length > 6)
   const canModify = !note.trashed && !editing
 
   const handleImagePick = async (event: ChangeEvent<HTMLInputElement>) => {
@@ -224,17 +227,29 @@ export const NoteCard = memo(function NoteCard({
       onFocus={() => onFocusNote(note.id)}
       data-note-id={note.id}
       data-expanded={expanded}
-      className={`cn-card ${selected ? 'is-selected' : ''} ${focused ? 'is-keyboard-focused' : ''} ${popover ? 'has-popover' : ''}`}
+      className={`cn-card ${selected ? 'is-selected' : ''} ${popover ? 'has-popover' : ''}`}
       style={{ backgroundColor: getNoteSurface(note.color) }}
+      onMouseDown={() => window.clearTimeout(pendingOpen.current)}
       onClick={(event) => {
-        if ((event.target as Element).closest('a, button, input, [role="checkbox"]')) return
+        if ((event.target as Element).closest('a, button, input, img, [role="checkbox"], .cn-popover')) return
         if (popover) {
           setPopover(null)
           return
         }
         const selection = window.getSelection()
         if (selection && !selection.isCollapsed && selection.containsNode(event.currentTarget, true)) return
-        onOpen(note.path)
+        // Wait only on editable text. Moving a grid cell after the first click
+        // would deliver the second click to a different note.
+        if (!note.trashed && event.detail && (event.target as Element).closest('.cn-card-inner')) {
+          if (event.detail === 1) pendingOpen.current = window.setTimeout(() => onOpen(note.path), 260)
+        } else onOpen(note.path)
+      }}
+      onDoubleClick={event => {
+        const target = event.target as Element
+        if (note.trashed || popover || !target.closest('.cn-card-inner') ||
+          target.closest('a, button, input, img, [role="checkbox"], .cn-chip, .cn-popover')) return
+        window.clearTimeout(pendingOpen.current)
+        onEdit(note, editTarget(event, unchecked.length, previewEditor.current))
       }}
     >
       <input
@@ -257,7 +272,7 @@ export const NoteCard = memo(function NoteCard({
             onSelectToggle(note.id)
           }}
         >
-          <Check size={13} strokeWidth={3} />
+          {selected && <Check size={13} strokeWidth={3} />}
         </button>
       ) : null}
 
@@ -278,50 +293,52 @@ export const NoteCard = memo(function NoteCard({
       ) : null}
 
       {!note.trashed ? (
-        <div className="cn-card-side-actions" onClick={(event) => event.stopPropagation()}>
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            title={editing ? '继续编辑' : '编辑笔记'}
-            aria-label={editing ? '继续编辑' : '编辑笔记'}
-            onClick={() => {
-              setPopover(null)
-              onEdit(note)
-            }}
-          >
-            <Pencil size={15} />
-          </Button>
-          {canModify ? (
-            <div className="cn-popover-anchor">
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                title="更多"
-                aria-label="更多"
-                aria-haspopup="menu"
-                aria-expanded={Boolean(popover)}
-                onClick={(event) => togglePopover(event.currentTarget, 'more')}
-              >
-                <MoreHorizontal size={15} />
-              </Button>
-              {popover && (
-                <NoteMoreMenu panel={popover} onPanel={setPopover}
-                  note={note} allLabels={allLabels} onPatch={onPatch} onCreateLabel={onCreateLabel}
-                  onDelete={() => void onMoveToTrash(note)}
-                  onDuplicate={() => void onDuplicate(note)}
-                  onCopyText={() => onCopyText(note)}
-                  onAddImage={() => fileInputRef.current?.click()}
-                  onToggleArchive={() => void onToggleArchive(note)}
-                  onToggleChecklist={() => void onPatch(note, {
-                    isChecklist: !note.isChecklist,
-                    content: note.isChecklist
-                      ? checklistToMarkdown(note.content)
-                      : markdownToChecklist(note.content),
-                  })}
-                />
-              )}
-            </div>
-          ) : null}
+        <div className="cn-card-action-rail" onClick={(event) => event.stopPropagation()}>
+          <div className="cn-card-side-actions">
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              title={editing ? '继续编辑' : '编辑笔记'}
+              aria-label={editing ? '继续编辑' : '编辑笔记'}
+              onClick={() => {
+                setPopover(null)
+                onEdit(note)
+              }}
+            >
+              <Pencil size={15} />
+            </Button>
+            {canModify ? (
+              <div className="cn-popover-anchor">
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  title="更多"
+                  aria-label="更多"
+                  aria-haspopup="menu"
+                  aria-expanded={Boolean(popover)}
+                  onClick={(event) => togglePopover(event.currentTarget, 'more')}
+                >
+                  <MoreHorizontal size={15} />
+                </Button>
+                {popover && (
+                  <NoteMoreMenu panel={popover} onPanel={setPopover}
+                    note={note} allLabels={allLabels} onPatch={onPatch} onCreateLabel={onCreateLabel}
+                    onDelete={() => void onMoveToTrash(note)}
+                    onDuplicate={() => void onDuplicate(note)}
+                    onCopyText={() => onCopyText(note)}
+                    onAddImage={() => fileInputRef.current?.click()}
+                    onToggleArchive={() => void onToggleArchive(note)}
+                    onToggleChecklist={() => void onPatch(note, {
+                      isChecklist: !note.isChecklist,
+                      content: note.isChecklist
+                        ? checklistToMarkdown(note.content)
+                        : markdownToChecklist(note.content),
+                    })}
+                  />
+                )}
+              </div>
+            ) : null}
+          </div>
         </div>
       ) : null}
 
@@ -398,6 +415,7 @@ export const NoteCard = memo(function NoteCard({
           </div>
         ) : expanded && note.content ? (
           <NoteMilkdown
+            ref={previewEditor}
             key={note.content}
             initialValue={note.content}
             notePath={note.path}
@@ -517,11 +535,13 @@ export const NoteCard = memo(function NoteCard({
         <Button
           variant="ghost"
           size="icon-sm"
+          className="cn-card-toggle"
           aria-label={expanded ? '收起笔记' : '展开笔记'}
           aria-expanded={expanded}
           title={expanded ? '收起笔记' : '展开笔记'}
           onClick={() => onOpen(note.path)}
         >
+          {showToggleLabel && <span>{expanded ? '收起' : '展开'}</span>}
           <ChevronDown size={15} />
         </Button>
       </div>

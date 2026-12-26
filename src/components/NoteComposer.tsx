@@ -1,4 +1,5 @@
 import { Attachment } from './ImagePreview'
+import type { CardEditTarget } from './NoteCard'
 import type { useCardDrafts } from '../hooks/useCardDrafts'
 import { DocumentRail } from './DocumentRail'
 import { DocumentInfo, DocumentStatus, DocumentTitle, DocumentToolbar } from './DocumentToolbar'
@@ -41,7 +42,7 @@ import {
   isReminderOverdue,
   markdownToChecklist,
 } from '../lib/notes'
-import { usePopover } from '../hooks/usePopover'
+import { useCardPopover } from '../hooks/usePopover'
 import { focusToolbarFirstButton, formatShortcut, hasPrimaryModifier, isComposing } from '../lib/shortcuts'
 import type { SaveNotePayload } from '../types/note'
 import { ChecklistEditor } from './ChecklistEditor'
@@ -65,8 +66,10 @@ interface NoteComposerProps {
   onSwitch: (index: number) => void
   onOpenShortcuts: () => void
   onDiscard: () => void
+  onCloseInline?: () => void
+  inlineTarget?: CardEditTarget
   onSave: (nextBlank?: boolean, archive?: boolean) => void
-  saving: boolean
+  pending: 'save' | 'upload' | 'blocked' | null
   compact: boolean
   onExpand: () => void
   fullscreen: boolean
@@ -77,7 +80,7 @@ interface NoteComposerProps {
   onCreateLabel: (label: string) => Promise<void>
   onAttachImage: (file: File) => Promise<string | null>
   onAttachFile: (file: File) => Promise<string | null>
-  onBusyChange: (busy: boolean) => void
+  onUploadChange: (uploading: boolean) => void
 }
 
 type Popover = 'color' | 'reminder' | 'more' | 'labels' | 'drafts'
@@ -85,29 +88,56 @@ type Popover = 'color' | 'reminder' | 'more' | 'labels' | 'drafts'
 export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
   function NoteComposer(
     {
-      draftPosition, places, draft, readDraft, drafts, onChange, onSwitch, onDiscard, onSave, saving,
-      onOpenShortcuts, compact, onExpand, fullscreen, onFullscreen, listPage, autoFocus,
-      allLabels, onCreateLabel, onAttachImage, onAttachFile, onBusyChange,
+      draftPosition, places, draft, readDraft, drafts, onChange, onSwitch, onDiscard, onSave, pending,
+      onOpenShortcuts, onCloseInline, inlineTarget, compact, onExpand, fullscreen, onFullscreen, listPage, autoFocus,
+      allLabels, onCreateLabel, onAttachImage, onAttachFile, onUploadChange,
     },
     ref,
   ) {
     const { title, content, color, pinned, isChecklist, reminder, labels, images } = draft
     const page = fullscreen || listPage
+    const inline = Boolean(onCloseInline)
     const hasDraft = hasCardContent(draft)
     const draftCount = drafts.length + Number(hasDraft)
     const [format, setFormat] = useState<EditorFormat>()
     const [formatBarOpen, setFormatBarOpen] = useState(false)
-    const [busy, setBusy] = useState(false)
+    const busy = pending !== null
     const [focusOnMount, setFocusOnMount] = useState(autoFocus)
     const scroll = useRef<HTMLDivElement>(null)
     const containerRef = useRef<HTMLDivElement>(null)
-    const [popover, setPopover] = usePopover<Popover>(containerRef)
+    const [popover, setPopover] = useCardPopover<Popover>(containerRef)
     const imageInput = useRef<HTMLInputElement>(null)
     const fileInput = useRef<HTMLInputElement>(null)
     const editorRef = useRef<NoteEditorHandle>(null)
 
-    const [resume] = useState(() => draftPosition == null ? undefined : places.read(draftPosition))
+    const [resume] = useState(() => {
+      if (inlineTarget?.field === 'task') {
+        const { offset, row } = inlineTarget
+        return { scroll: 0, row, selection: { anchor: offset, head: offset }, completedOpen: true }
+      }
+      return draftPosition == null ? undefined : places.read(draftPosition)
+    })
     const row = useRef(resume?.row)
+    const rememberPlace = useRef<() => void>(undefined)
+    useLayoutEffect(() => {
+      const editor = containerRef.current
+      const history = editor?.closest('.cn-main')
+      if (!inline || !editor || !history) return
+      editor.scrollIntoView({ block: 'nearest' })
+      if (inlineTarget?.field === 'title') {
+        const title = editor.querySelector<HTMLTextAreaElement>('.cn-note-title-input')
+        title?.focus({ preventScroll: true })
+        title?.setSelectionRange(inlineTarget.offset, inlineTarget.offset)
+      }
+      // A change in column count can move the editor by several rows.
+      const observer = new ResizeObserver(() => {
+        if (editor.contains(document.activeElement)) editor.scrollIntoView({ block: 'nearest' })
+      })
+      observer.observe(history)
+      observer.observe(editor)
+      return () => observer.disconnect()
+    }, [inline, inlineTarget])
+
     useLayoutEffect(() => {
       const body = scroll.current
       if (!body || draftPosition == null) return
@@ -122,10 +152,12 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
           completedOpen: completed?.getAttribute('aria-expanded') !== 'false',
         })
       }
+      rememberPlace.current = remember
       window.addEventListener('pagehide', remember)
       window.addEventListener('blur', remember)
       return () => {
         remember()
+        rememberPlace.current = undefined
         window.removeEventListener('pagehide', remember)
         window.removeEventListener('blur', remember)
       }
@@ -164,12 +196,22 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
 
     const handleKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
       if (isComposing(event.nativeEvent)) return
+      if (inline && event.currentTarget === event.target && (event.key === 'F2' || event.key === 'Enter')) {
+        event.preventDefault()
+        event.stopPropagation()
+        if (!busy) focus()
+        return
+      }
       if (event.key === 'Escape' && !popover) {
         if (event.target instanceof Element && event.target.closest('.cn-outline')) return
         event.preventDefault()
         event.stopPropagation()
-        if (fullscreen) onFullscreen(false)
-        else if (event.target instanceof HTMLElement) event.target.blur()
+        if (busy) return
+        if (onCloseInline) onCloseInline()
+        else if (fullscreen) {
+          rememberPlace.current?.()
+          onFullscreen(false)
+        } else if (event.target instanceof HTMLElement) event.target.blur()
         return
       }
       const primary = hasPrimaryModifier(event.nativeEvent)
@@ -186,9 +228,8 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
     }
 
     const attach = async (files: File[], asImage: boolean) => {
-      if (!files.length || busy || saving) return
-      setBusy(true)
-      onBusyChange(true)
+      if (!files.length || busy) return
+      onUploadChange(true)
       try {
         if (asImage) {
           const uploaded: string[] = []
@@ -210,8 +251,7 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
           }
         }
       } finally {
-        setBusy(false)
-        onBusyChange(false)
+        onUploadChange(false)
         requestAnimationFrame(() => {
           if (containerRef.current && document.activeElement === document.body) focus()
         })
@@ -239,10 +279,10 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
 
     const labelPicker = (
       <div className="cn-popover-anchor">
-        <Button variant={page ? 'ghost' : 'outline'} size={page ? 'icon' : 'sm'} title="添加标签" aria-label="添加标签"
+        <Button variant={page || inline ? 'ghost' : 'outline'} size={page || inline ? 'icon' : 'sm'} title="添加标签" aria-label="添加标签"
           onClick={() => setPopover(popover === 'labels' ? null : 'labels')}
           aria-expanded={popover === 'labels'}>
-          {page ? <Tag /> : <><Plus />添加标签</>}
+          {page || inline ? <Tag /> : <><Plus />添加标签</>}
         </Button>
         {popover === 'labels' && (
           <LabelPickerPopover
@@ -315,19 +355,23 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
       </div>
     )
     const saveButton = (
-      <Button size="sm" disabled={!hasDraft || busy || saving} title={formatShortcut('保存 (⌘Enter)')} onClick={() => onSave()}>
-        {busy ? '添加中…' : saving ? '保存中…' : '保存'}
+      <Button size="sm" disabled={!hasDraft || busy} title={formatShortcut('保存 (⌘Enter)')} onClick={() => onSave()}>
+        {pending === 'upload' ? '添加中…' : pending === 'save' ? '保存中…' : '保存'}
       </Button>
     )
 
     return (
       <div
-        className={`cn-composer-wrap${page ? ' is-page' : ''}`}
+        className={`cn-composer-wrap${page ? ' is-page' : ''}${inline ? ' is-inline' : ''}`}
+        data-note-id={inline ? draft.id : undefined}
+        tabIndex={inline ? -1 : undefined}
+        role={inline ? 'group' : undefined}
+        aria-label={inline ? '原地编辑笔记' : undefined}
         data-stack={Math.min(drafts.length, 2)}
         ref={containerRef}
         onKeyDownCapture={handleKeyDown}
         onPasteCapture={pasteImages}
-        aria-busy={saving || busy}
+        aria-busy={busy}
       >
         <input
           ref={imageInput}
@@ -352,13 +396,13 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
 
         <div
           className={page ? 'cn-composer-expanded cn-editor-page' : 'cn-composer-expanded'}
-          inert={saving || busy}
+          inert={busy}
           style={page ? undefined : { backgroundColor: getNoteSurface(color) }}
         >
           <div className={page ? 'cn-note-toolbar cn-document-header' : 'cn-note-toolbar cn-composer-tools'}>
             {page ? (
               <DocumentInfo name={title.trim() || draft.path?.split('/').pop() || ''} color={color}
-                path={draft.path} status={saving ? '保存中…' : hasDraft ? '卡片草稿 · 需保存' : '卡片草稿'} />
+                path={draft.path} status={pending === 'save' ? '保存中…' : hasDraft ? '卡片草稿 · 需保存' : '卡片草稿'} />
             ) : (
               <div className="cn-note-toolbar-actions">
                 <Button variant="ghost" size="icon" title="添加图片" aria-label="添加图片" onClick={() => imageInput.current?.click()}>
@@ -464,6 +508,7 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
                 <Button variant="ghost" size="icon" title={fullscreen ? '缩小' : '放大'}
                   aria-label={fullscreen ? '缩小' : '放大'}
                   onClick={() => {
+                    rememberPlace.current?.()
                     onFullscreen(!fullscreen)
                     focus()
                   }}>
@@ -491,7 +536,7 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
               }} onClick={(event) => {
               if (event.target === event.currentTarget) focus()
             }}>
-              {(page || title) && (
+              {(page || inline || title) && (
                 <DocumentTitle title={title} onChange={next => onChange({ title: next })} onEnter={focus} />
               )}
               {page && chips}
@@ -514,7 +559,7 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
                 </div>
               )}
               {isChecklist ? (
-                <ChecklistEditor value={content} autoFocusNew={focusOnMount} resume={resume}
+                <ChecklistEditor value={content} autoFocusNew={focusOnMount && inlineTarget?.field !== 'title'} resume={resume}
                   onChange={(value) => onChange({ content: value })} />
               ) : (
                 <NoteMilkdown
@@ -522,6 +567,7 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
                   onFormatChange={setFormat}
                   notePath={draft.path}
                   initialValue={content}
+                  initialTextOffset={inlineTarget?.field === 'body' ? inlineTarget.offset : undefined}
                   placeholder="记录此刻的想法…"
                   autoFocus={focusOnMount}
                   resume={resume}
@@ -533,7 +579,11 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
           </div>
           {!page && (
             <div className="cn-composer-footer">
-              {labelPicker}{chips}{draftPicker}{saveButton}
+              {labelPicker}{chips}
+              {onCloseInline ? (
+                <Button variant="ghost" size="sm" title="退出编辑并保留草稿 (Esc)" onClick={onCloseInline}>收起</Button>
+              ) : draftPicker}
+              {saveButton}
             </div>
           )}
         </div>

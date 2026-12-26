@@ -39,6 +39,7 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
   {
     title: '操作',
     items: [
+      { keys: 'F2', desc: '原地编辑聚焦的卡片，也可双击正文' },
       { keys: 'e', desc: '归档或取消归档，支持多选' },
       { keys: '#, Delete, Backspace', desc: '将记事移到回收站' },
       { keys: 'f', desc: '置顶或取消置顶，支持多选' },
