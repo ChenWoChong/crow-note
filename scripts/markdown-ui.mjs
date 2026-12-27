@@ -1554,3 +1554,77 @@ test('目录中的文件链接相对原件，选图失败保留恢复稿，重�
   await page.waitForFunction(() => !window.latest.images.length)
   assert.equal(await page.locator('.cn-reader .cn-image-open').count(), 0)
 })
+
+for (const theme of ['light', 'dark']) {
+  test(theme + ' 交互焦点、按下态与减少动态效果保持一致', async t => {
+    const content = [
+      '## Prerequisites', '正文段落',
+      '### 环境事实', '补充说明',
+      '填充正文段落。\n\n'.repeat(30).trim(),
+    ].join('\n\n')
+    const page = await open(t, {
+      mode: 'split',
+      theme,
+      content,
+      extra: 1,
+      first: { labels: ['排版'] },
+      viewport: { width: 1800, height: 940 },
+    })
+    const primary = theme === 'light' ? 'rgb(0, 185, 107)' : 'rgb(64, 216, 154)'
+    const hasFocusRing = async selector => page.locator(selector).first().evaluate((el, color) =>
+      getComputedStyle(el).boxShadow.includes(color), primary)
+
+    const nav = page.locator('.cn-nav-item').first()
+    await nav.focus()
+    assert.equal(await nav.evaluate(el => el.matches(':focus-visible')), true)
+    assert.equal(
+      await nav.evaluate((el, color) => getComputedStyle(el, '::before').boxShadow.includes(color), primary),
+      true,
+    )
+
+    await page.locator('.cn-sidebar .cn-create').focus()
+    assert.equal(await hasFocusRing('.cn-sidebar .cn-create'), true)
+
+    await page.locator('.cn-sidebar-footer').focus()
+    await page.keyboard.press('Tab')
+    assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('aria-controls')), 'cn-navigation')
+    await page.waitForFunction(() =>
+      getComputedStyle(document.querySelector('.cn-sidebar-edge[aria-controls="cn-navigation"] span')).opacity === '1')
+    assert.equal(
+      await page.locator('.cn-sidebar-edge[aria-controls="cn-navigation"] span').evaluate(el =>
+        getComputedStyle(el).opacity === '1' && getComputedStyle(el).boxShadow !== 'none'),
+      true,
+    )
+
+    const entry = page.locator('.cn-entry').first()
+    await entry.locator('.cn-entry-content').focus()
+    assert.equal(await entry.evaluate((el, color) => getComputedStyle(el).boxShadow.includes(color), primary), true)
+    assert.equal(await hasFocusRing('.cn-entry-content'), false)
+
+    const format = page.locator('.cn-document-toolbar .cn-format-btn:not(:disabled)').first()
+    await format.focus()
+    assert.equal(await hasFocusRing('.cn-document-toolbar .cn-format-btn:not(:disabled)'), true)
+
+    const create = page.locator('.cn-sidebar .cn-create')
+    await create.focus()
+    const createBox = await create.boundingBox()
+    assert.ok(createBox)
+    await page.mouse.move(createBox.x + 8, createBox.y + 8)
+    await page.mouse.down()
+    assert.match(await create.evaluate(el => getComputedStyle(el).backgroundImage), /linear-gradient/)
+    await page.mouse.move(8, 8)
+    await page.mouse.up()
+
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    assert.equal(await page.locator('.cn-outline-wide-fold svg').first().evaluate(el =>
+      getComputedStyle(el).transitionDuration), '0s')
+    assert.equal(await page.locator('.cn-sidebar-search').evaluate(el => getComputedStyle(el).transitionDuration), '0s')
+    assert.equal(await page.locator('.cn-logo-mark svg').first().evaluate(el => {
+      el.classList.add('is-spinning')
+      return getComputedStyle(el).animationDuration
+    }), '0s')
+    await page.keyboard.press('Meta+g')
+    await page.locator('.cn-card').first().waitFor()
+    assert.equal(await page.locator('.cn-card').first().evaluate(el => getComputedStyle(el).transitionDuration), '0s')
+  })
+}

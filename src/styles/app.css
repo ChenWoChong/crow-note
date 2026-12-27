@@ -350,6 +350,12 @@ body,
   outline-offset: -2px;
 }
 
+.cn-app [data-slot='button']:focus-visible,
+.cn-app [data-slot='checkbox']:focus-visible {
+  outline: none;
+  box-shadow: var(--cn-focus-ring);
+}
+
 .cn-nav-item:focus-visible {
   outline: none;
 }
@@ -367,8 +373,11 @@ body,
   cursor: default;
 }
 
-.cn-app button:not(.cn-sidebar-edge):enabled:active {
-  opacity: 0.76;
+.cn-app button:not(.cn-sidebar-edge, .cn-nav-item):enabled:active {
+  background-image: linear-gradient(
+    color-mix(in srgb, var(--cn-text) 5%, transparent),
+    color-mix(in srgb, var(--cn-text) 5%, transparent)
+  );
 }
 
 /* Workspace header; the split index header overlays its own column. */
@@ -870,6 +879,18 @@ body,
   background: var(--cn-hover);
 }
 
+.cn-nav-item:is(:hover, :focus-visible) {
+  color: var(--cn-text);
+}
+
+.cn-nav-item:is(:hover, :focus-visible) .cn-nav-icon {
+  color: var(--cn-text-secondary);
+}
+
+.cn-nav-item:enabled:active::before {
+  background: var(--cn-pill-active);
+}
+
 .cn-nav-item.is-active::before {
   background: var(--cn-search-bg);
 }
@@ -1030,6 +1051,11 @@ body,
 }
 
 .cn-sidebar-search-clear:hover {
+  background: var(--cn-hover);
+  color: var(--cn-text);
+}
+
+.cn-sidebar-search-clear:focus-visible {
   background: var(--cn-hover);
   color: var(--cn-text);
 }
@@ -1226,6 +1252,11 @@ body,
   opacity: 1;
 }
 
+.cn-ticks button:enabled:active::before {
+  width: 24px;
+  opacity: 1;
+}
+
 .cn-ticks button[aria-current='true']::before {
   background: var(--cn-strong);
   opacity: 1;
@@ -1306,6 +1337,10 @@ body,
   background: var(--cn-hover);
   border-radius: 0 var(--cn-radius-tool) var(--cn-radius-tool) 0;
 }
+.cn-outline-row:has(.cn-outline-link:active) {
+  background: var(--cn-pill-active);
+  border-radius: 0 var(--cn-radius-tool) var(--cn-radius-tool) 0;
+}
 .cn-outline-row .cn-outline-fold {
   margin-left: -20px;
   width: 20px;
@@ -1370,6 +1405,10 @@ body,
 
 .cn-outline-wide-row:is(:hover, :focus-within) {
   background: var(--cn-hover);
+  border-radius: 0 var(--cn-radius-tool) var(--cn-radius-tool) 0;
+}
+.cn-outline-wide-row:has(.cn-outline-wide-link:active) {
+  background: var(--cn-pill-active);
   border-radius: 0 var(--cn-radius-tool) var(--cn-radius-tool) 0;
 }
 
@@ -1643,8 +1682,12 @@ body,
   cursor: pointer;
 }
 
-.cn-search-tile:hover {
+.cn-search-tile:is(:hover, :focus-visible) {
   background: var(--cn-hover);
+}
+
+.cn-search-tile:active {
+  background: var(--cn-pill-active);
 }
 
 .cn-search-tile[aria-pressed='true'] {
@@ -1677,8 +1720,13 @@ body,
   cursor: pointer;
 }
 
-.cn-search-color-circle:hover {
+.cn-search-color-circle:is(:hover, :focus-visible) {
   border-color: var(--cn-text);
+}
+
+.cn-search-color-circle:focus-visible {
+  outline: none;
+  box-shadow: var(--cn-focus-ring);
 }
 
 .cn-search-color-circle[aria-pressed='true'] {
@@ -2321,8 +2369,13 @@ body,
   z-index: 5;
 }
 
-.cn-card-select:hover {
+.cn-card-select:is(:hover, :focus-visible) {
   border-color: var(--cn-strong);
+}
+
+.cn-card-select:focus-visible {
+  outline: none;
+  box-shadow: var(--cn-focus-ring);
 }
 
 .cn-card-select.is-selected {
@@ -2435,7 +2488,7 @@ body,
   padding-inline: 24px;
 }
 
-.cn-link-preview:hover {
+.cn-link-preview:is(:hover, :focus-visible) {
   background: var(--cn-hover);
 }
 
@@ -2495,6 +2548,7 @@ body,
 
 .cn-card-side-actions [data-slot='button']:is(:hover, :focus-visible, [aria-expanded='true']) {
   color: var(--cn-strong);
+  background: color-mix(in srgb, var(--cn-primary) 9%, var(--cn-surface));
 }
 
 .cn-card-side-actions [data-slot='button']:focus-visible {
@@ -2598,8 +2652,13 @@ body,
   justify-content: center;
 }
 
-.cn-color-swatch:hover {
+.cn-color-swatch:is(:hover, :focus-visible) {
   border-color: var(--cn-text);
+}
+
+.cn-color-swatch:focus-visible {
+  outline: none;
+  box-shadow: var(--cn-focus-ring);
 }
 
 .cn-color-swatch.is-active {
@@ -2651,6 +2710,10 @@ body,
 
 .cn-menu-item:is(:hover, :focus-visible) {
   background: var(--cn-hover);
+}
+
+.cn-menu-item:active {
+  background: var(--cn-pill-active);
 }
 
 .cn-label-popover {
@@ -2720,7 +2783,7 @@ body,
   white-space: nowrap;
 }
 
-.cn-label-option:hover {
+.cn-label-option:is(:hover, :focus-within) {
   background: var(--cn-hover);
 }
 
@@ -2740,8 +2803,12 @@ body,
   cursor: pointer;
 }
 
-.cn-label-create-btn:hover {
+.cn-label-create-btn:is(:hover, :focus-visible) {
   background: var(--cn-hover);
+}
+
+.cn-label-create-btn:active {
+  background: var(--cn-pill-active);
 }
 
 .cn-danger-text {
@@ -2863,6 +2930,10 @@ body,
   background: var(--cn-surface);
   box-shadow: inset 0 0 0 1px var(--cn-edge);
 }
+.cn-settings-search input[data-slot]:focus-visible {
+  border-color: transparent;
+  box-shadow: none;
+}
 .cn-settings-search kbd {
   padding: 1px 7px;
   background: var(--cn-chip-bg);
@@ -2959,6 +3030,10 @@ body,
   background: var(--cn-edge);
   cursor: pointer;
   transition: background 120ms ease;
+}
+.cn-settings-switch:focus-visible {
+  outline: 2px solid var(--cn-primary);
+  outline-offset: 2px;
 }
 .cn-settings-switch > span {
   width: 16px;
@@ -3218,7 +3293,8 @@ body,
 .cn-entry:hover { background: var(--cn-hover); }
 .cn-entry[data-current='true'] { background: var(--cn-pill-active); }
 .cn-entry[data-current='true'] .cn-entry-content { color: var(--cn-text); font-weight: 550; }
-.cn-entry[data-focused='true'], .cn-entry-content:focus-visible { box-shadow: var(--cn-focus-ring); outline: none; }
+.cn-entry:has(:focus-visible) { box-shadow: var(--cn-focus-ring); }
+.cn-entry-content:focus-visible { outline: none; box-shadow: none; }
 .cn-entry-select { position: absolute; top: 3px; right: 6px; opacity: 0; }
 .cn-entry:hover .cn-entry-select, .cn-entry-select:focus-visible, .cn-entry-select[aria-pressed='true'] { opacity: 1; }
 .cn-entry-select[aria-pressed='true'] { color: var(--cn-strong); background: var(--cn-focus); }
@@ -3868,11 +3944,15 @@ body,
   color: var(--cn-text-secondary);
 }
 @media (prefers-reduced-motion: reduce) {
-  .cn-app { --cn-sidebar-motion: 0s; }
-  .cn-app :is(button, [data-slot='checkbox'], .cn-sidebar-edge span, .cn-note-toolbar,
-    .cn-search-box, .cn-composer-wrap, .cn-composer-expanded, .cn-document-toolbar, .cn-card, .cn-card-side-actions, .cn-card-toolbar),
-  .cn-app button::before {
-    transition: none;
+  .cn-app {
+    --cn-sidebar-motion: 0s;
+    scroll-behavior: auto;
+  }
+  .cn-app *, .cn-app *::before, .cn-app *::after {
+    scroll-behavior: auto !important;
+    transition-duration: 0s !important;
+    animation-duration: 0s !important;
+    animation-iteration-count: 1 !important;
   }
   .cn-app .is-spinning svg { animation: none; }
 }
