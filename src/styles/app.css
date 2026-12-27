@@ -1650,14 +1650,15 @@ body,
   max-height: calc(100vh - 78px);
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 6px 12px 14px;
+  padding: 8px 10px 12px;
 }
 
 .cn-search-section-header {
-  padding: 9px 4px 6px;
+  padding: 10px 4px 6px;
   font-size: 12px;
   color: var(--cn-text-muted);
 }
+.cn-search-section + .cn-search-section { margin-top: 4px; }
 
 .cn-search-tile-grid {
   display: grid;
@@ -1672,7 +1673,7 @@ body,
   align-items: center;
   min-width: 0;
   gap: 8px;
-  height: 32px;
+  height: 34px;
   padding-inline: 8px;
   border: none;
   border-radius: var(--cn-radius-pill);
@@ -1709,7 +1710,7 @@ body,
   display: flex;
   flex-wrap: wrap;
   gap: 12px;
-  padding: 6px;
+  padding: 6px 4px 4px;
 }
 
 .cn-search-color-circle {
@@ -2615,6 +2616,7 @@ body,
   z-index: 80;
   padding: 6px 0;
   min-width: 168px;
+  overscroll-behavior: contain;
 }
 
 .cn-popover-header-row {
@@ -2631,7 +2633,11 @@ body,
 
 .cn-more-menu { min-width: 164px; }
 .cn-more-menu .cn-menu-item[aria-haspopup] svg:last-child { margin-left: auto; }
-.cn-more-menu .cn-menu-item:last-child:has(.lucide-trash-2) { color: var(--cn-danger); }
+.cn-more-menu .cn-menu-item.cn-danger-text { color: var(--cn-danger); }
+.cn-more-menu .cn-menu-item {
+  min-height: 36px;
+  padding-inline: 20px 14px;
+}
 .cn-more-menu hr { border: none; border-top: 1px solid var(--cn-divider); margin: 5px 12px; }
 .cn-color-popover .cn-popover-header-row { margin: -4px 0 8px; padding: 0; }
 .cn-color-grid {
@@ -2691,21 +2697,22 @@ body,
 }
 
 .cn-menu-item {
-  width: calc(100% - 10px);
+  width: calc(100% - 12px);
   border: none;
   background: transparent;
   color: var(--cn-text);
   font: inherit;
   font-size: 13px;
-  padding: 8px 14px;
+  min-height: 34px;
+  padding: 7px 10px;
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   cursor: pointer;
   text-align: left;
   white-space: nowrap;
   border-radius: var(--cn-radius-pill);
-  margin-inline: 5px;
+  margin-inline: 6px;
 }
 
 .cn-menu-item:is(:hover, :focus-visible) {
@@ -2725,7 +2732,7 @@ body,
 
 .cn-label-search-row {
   position: relative;
-  padding: 4px 14px 8px;
+  padding: 4px 12px 8px;
 }
 
 .cn-label-search-input {
@@ -2756,16 +2763,21 @@ body,
   max-height: 200px;
   overflow-y: auto;
   overscroll-behavior: contain;
+  padding-block: 2px;
 }
 
 .cn-label-option {
   display: flex;
   overflow-wrap: anywhere;
   align-items: center;
-  gap: 10px;
-  padding: 6px 14px;
+  gap: 8px;
+  width: calc(100% - 12px);
+  min-height: 32px;
+  margin-inline: 6px;
+  padding: 6px 8px;
   font-size: 13px;
   cursor: pointer;
+  border-radius: var(--cn-radius-pill);
 }
 
 .cn-label-option > span:last-child {
@@ -2785,6 +2797,9 @@ body,
 
 .cn-label-option:is(:hover, :focus-within) {
   background: var(--cn-hover);
+}
+.cn-label-option:active {
+  background: var(--cn-pill-active);
 }
 
 .cn-label-create-btn {
@@ -2809,6 +2824,12 @@ body,
 
 .cn-label-create-btn:active {
   background: var(--cn-pill-active);
+}
+
+.cn-label-popover > .cn-danger-text {
+  padding: 6px 16px 2px;
+  font-size: 12px;
+  line-height: 1.4;
 }
 
 .cn-danger-text {
@@ -2853,14 +2874,15 @@ body,
   width: 100%;
   max-width: 420px;
   background: var(--cn-surface);
+  border: 1px solid var(--cn-border);
   border-radius: var(--cn-radius-modal);
   box-shadow: var(--cn-shadow-modal);
-  padding: 20px 24px 16px;
+  padding: 22px 24px 18px;
 }
 
 .cn-confirm-title {
-  font-size: 17px;
-  font-weight: 500;
+  font-size: 16px;
+  font-weight: 600;
   margin-bottom: 10px;
 }
 
@@ -2878,6 +2900,11 @@ body,
   display: flex;
   justify-content: flex-end;
   gap: 8px;
+}
+.cn-confirm-actions [data-slot='button'] {
+  min-width: 64px;
+  height: 32px;
+  padding-inline: 14px;
 }
 
 /* Settings follows the T3 Code sidebar, breadcrumb and grouped rows. */
@@ -3076,6 +3103,7 @@ body,
 .cn-edit-labels-modal {
   width: 300px;
   background: var(--cn-surface);
+  border: 1px solid var(--cn-border);
   border-radius: var(--cn-radius-modal);
   box-shadow: var(--cn-shadow-modal);
   overflow: hidden;
@@ -3084,7 +3112,7 @@ body,
 .cn-edit-labels-header {
   padding: 16px 16px 8px;
   font-size: 16px;
-  font-weight: 500;
+  font-weight: 600;
 }
 
 .cn-edit-labels-list {
@@ -3152,6 +3180,11 @@ body,
   justify-content: flex-end;
   padding: 8px 12px;
   border-top: 1px solid var(--cn-divider);
+}
+.cn-edit-labels-footer .cn-danger-text {
+  margin-right: auto;
+  font-size: 12px;
+  line-height: 1.4;
 }
 
 /* Empty State */

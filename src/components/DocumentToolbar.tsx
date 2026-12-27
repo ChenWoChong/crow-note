@@ -92,23 +92,46 @@ export function DocumentToolbar({ editor, format, onImage, onFile }: DocumentToo
 
   useEffect(() => {
     if (!menu) return
+    const menuPanel = panel.current
+    const menuTrigger = trigger.current
+    if (!menuPanel || !menuTrigger) return
     const outside = (event: Event) => {
       if (!toolbar.current?.contains(event.target as Node)) setMenu(null)
     }
-    const escape = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || isComposing(event)) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (isComposing(event)) return
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        event.stopPropagation()
+        setMenu(null)
+        trigger.current?.focus({ preventScroll: true })
+        return
+      }
+      if (menu === 'link' || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return
+      const target = event.target
+      if (!(target instanceof HTMLElement) ||
+        (!menuPanel.contains(target) && !menuTrigger.contains(target)) ||
+        target.matches('input, textarea, select')) return
+      const items = Array.from(menuPanel.querySelectorAll<HTMLElement>('button:enabled'))
+      if (!items.length) return
+      const index = items.indexOf(target)
+      let next: number
+      if (event.key === 'ArrowDown') next = index < 0 ? 0 : index + 1
+      else if (event.key === 'ArrowUp') next = index < 0 ? items.length - 1 : index - 1
+      else if (event.key === 'Home') next = 0
+      else if (event.key === 'End') next = items.length - 1
+      else return
       event.preventDefault()
       event.stopPropagation()
-      setMenu(null)
-      trigger.current?.focus({ preventScroll: true })
+      items[(next + items.length) % items.length].focus({ preventScroll: true })
     }
     document.addEventListener('pointerdown', outside)
     document.addEventListener('focusin', outside)
-    document.addEventListener('keydown', escape, true)
+    document.addEventListener('keydown', onKeyDown, true)
     return () => {
       document.removeEventListener('pointerdown', outside)
       document.removeEventListener('focusin', outside)
-      document.removeEventListener('keydown', escape, true)
+      document.removeEventListener('keydown', onKeyDown, true)
     }
   }, [menu])
 
@@ -132,6 +155,7 @@ export function DocumentToolbar({ editor, format, onImage, onFile }: DocumentToo
     return (
       <Button key={action} size={inMenu ? 'sm' : 'icon'} variant="ghost"
         className={inMenu ? 'cn-menu-item' : 'cn-format-btn'} title={formatShortcut(title)} aria-label={formatShortcut(title)}
+        role={inMenu ? 'menuitem' : undefined}
         aria-pressed={active} disabled={disabled || (format?.inCode && isTextFormat(action))}
         onClick={event => {
           if (!inMenu) trigger.current = event.currentTarget
@@ -156,7 +180,7 @@ export function DocumentToolbar({ editor, format, onImage, onFile }: DocumentToo
         if (!(event.target instanceof HTMLInputElement)) event.preventDefault()
       }}>
       <Button variant="ghost" size="icon" className="cn-insert" aria-label="插入" title="插入"
-        aria-expanded={menu === 'insert'} onClick={event => toggle(event.currentTarget, 'insert')}>
+        aria-haspopup="menu" aria-expanded={menu === 'insert'} onClick={event => toggle(event.currentTarget, 'insert')}>
         <CirclePlus />
       </Button>
       <div className="cn-format-group">
@@ -166,7 +190,7 @@ export function DocumentToolbar({ editor, format, onImage, onFile }: DocumentToo
       </div>
       <div className="cn-format-group">
         <Button variant="ghost" size="sm" className="cn-block-switch" title="段落样式" aria-label="段落样式"
-          aria-expanded={menu === 'heading'} onClick={event => toggle(event.currentTarget, 'heading')}>
+          aria-haspopup="menu" aria-expanded={menu === 'heading'} onClick={event => toggle(event.currentTarget, 'heading')}>
           {format?.block ?? '正文'}<ChevronDown />
         </Button>
       </div>
@@ -176,19 +200,21 @@ export function DocumentToolbar({ editor, format, onImage, onFile }: DocumentToo
       {group([codeBlock, table], 830)}
       {overflow.length > 0 && (
         <Button variant="ghost" size="icon" aria-label="更多格式" title="更多格式"
-          aria-expanded={menu === 'overflow'} onClick={event => toggle(event.currentTarget, 'overflow')}>
+          aria-haspopup="menu" aria-expanded={menu === 'overflow'} onClick={event => toggle(event.currentTarget, 'overflow')}>
           <Ellipsis />
         </Button>
       )}
       {menu && (
         <div ref={panel} className="cn-popover cn-format-popover" data-panel={menu}
+          role={menu === 'link' ? 'dialog' : 'menu'}
+          aria-label={menu === 'insert' ? '插入' : menu === 'heading' ? '段落样式' : menu === 'overflow' ? '更多格式' : '插入链接'}
           onClick={event => event.stopPropagation()}>
           {menu === 'insert' && files.map(item => tool(item, true))}
           {menu === 'overflow' && overflow.map(item => tool(item, true))}
           {menu === 'heading' && blocks.map((action, index) => {
             const label = index ? '标题 ' + index : '正文'
             return (
-              <button type="button" key={action} className="cn-menu-item" onClick={() => run(action)}>
+              <button type="button" role="menuitem" key={action} className="cn-menu-item" onClick={() => run(action)}>
                 {label}{format?.block === label && <Check size={14} />}
               </button>
             )

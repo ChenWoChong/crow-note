@@ -1,10 +1,9 @@
 import { isComposing } from '../lib/shortcuts'
 import {
-  Archive, ArchiveRestore, ArrowLeft, Check, ChevronRight, Copy,
-  DropletOff, Palette, Plus, Search, Tag, Trash2,
+  ArrowLeft, Check, ChevronRight, DropletOff, Plus, Search,
 } from 'lucide-react'
 import type { Note, SaveNotePayload } from '../types/note'
-import { useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { getNoteSurface, NOTE_COLORS } from '../lib/notes'
 import { Button } from './ui/button'
 import { Checkbox } from './ui/checkbox'
@@ -53,6 +52,7 @@ export function ColorPalettePopover({
               title={swatch.label}
               aria-label={swatch.label}
               aria-pressed={active}
+              autoFocus={active}
               onClick={() => onSelect(swatch.id)}
             >
               {swatch.id === 'default' && !active ? (
@@ -198,6 +198,12 @@ export function NoteMoreMenu({
   panel, onPanel, note, allLabels, onCreateLabel, onPatch,
   onDelete, onCopyText, onToggleArchive,
 }: NoteMoreMenuProps) {
+  const moreMenu = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    if (panel !== 'more') return
+    moreMenu.current?.querySelector<HTMLElement>('button:enabled')?.focus({ preventScroll: true })
+  }, [panel])
+
   const back = () => onPanel('more')
   const close = () => onPanel(null)
   if (panel === 'color') {
@@ -226,28 +232,28 @@ export function NoteMoreMenu({
     )
   }
 
-  const action = (label: string, Icon: typeof Tag, run: () => void) => (
-    <button type="button" className="cn-menu-item" role="menuitem" onClick={() => {
+  const action = (label: string, run: () => void, danger = false) => (
+    <button type="button" className={`cn-menu-item${danger ? ' cn-danger-text' : ''}`} role="menuitem" onClick={() => {
       close()
       run()
     }}>
-      <Icon size={15} />{label}
+      {label}
     </button>
   )
-  const submenu = (label: string, Icon: typeof Tag, next: NotePanel) => (
+  const submenu = (label: string, next: NotePanel) => (
     <button type="button" className="cn-menu-item" role="menuitem" aria-haspopup="dialog"
       onClick={() => onPanel(next)}>
-      <Icon size={15} />{label}<ChevronRight size={13} />
+      {label}<ChevronRight size={13} />
     </button>
   )
   return (
-    <div className="cn-popover cn-more-menu" onClick={event => event.stopPropagation()} role="menu">
-      {submenu('背景色', Palette, 'color')}
-      {submenu('标签', Tag, 'labels')}
-      {action('复制', Copy, onCopyText)}
+    <div ref={moreMenu} className="cn-popover cn-more-menu" onClick={event => event.stopPropagation()} role="menu">
+      {submenu('背景色', 'color')}
+      {submenu('标签', 'labels')}
+      {action('复制', onCopyText)}
       <hr />
-      {action(note.archived ? '取消归档' : '归档', note.archived ? ArchiveRestore : Archive, onToggleArchive)}
-      {action('删除', Trash2, onDelete)}
+      {action(note.archived ? '取消归档' : '归档', onToggleArchive)}
+      {action('删除', onDelete, true)}
     </div>
   )
 }
