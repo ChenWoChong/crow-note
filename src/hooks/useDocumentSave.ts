@@ -32,7 +32,9 @@ export function useDocumentSave({ initial, note, externalVersion, holdSync, onSa
   const pending = useRef<{ input: Input, task: Promise<boolean> } | null>(null)
   const version = useRef(externalVersion)
   const resume = useRef<(() => void) | null>(null)
-  const composing = useRef(false)
+  // Keep the last committed input. A page can lose focus or hide before
+  // compositionend, while the DOM still contains a provisional candidate.
+  const composing = useRef<Input | null>(null)
   const auto = !onDraft && !note?.trashed
 
   // A pin or label edit can advance the revision without replacing the open editor.
@@ -89,9 +91,8 @@ export function useDocumentSave({ initial, note, externalVersion, holdSync, onSa
     return true
   }
 
-  function flush() {
+  function enqueue(input: Input) {
     window.clearTimeout(timer.current)
-    const input = latest.current
     const queued = pending.current
     if (queued?.input === input) return queued.task
     // Resolve source inside write, after the previous path and revision are known.
@@ -103,6 +104,10 @@ export function useDocumentSave({ initial, note, externalVersion, holdSync, onSa
       if (latest.current === input && !composing.current) release()
     })
     return task
+  }
+
+  function flush() {
+    return composing.current ? Promise.resolve(false) : enqueue(latest.current)
   }
 
   function change(patch: Partial<Input> | ((current: Input) => Partial<Input>)) {
@@ -124,21 +129,20 @@ export function useDocumentSave({ initial, note, externalVersion, holdSync, onSa
   const composition = {
     onCompositionStartCapture() {
       if (!auto) return
-      composing.current = true
+      composing.current ??= latest.current
       resume.current ??= holdSync()
       window.clearTimeout(timer.current)
     },
     onCompositionEndCapture() {
       if (!composing.current) return
-      composing.current = false
+      composing.current = null
       if (latest.current === persisted.current && !pending.current) release()
       else timer.current = window.setTimeout(() => void flush(), 450)
     },
   }
 
   const saveOnLeave = useEffectEvent(() => {
-    composing.current = false
-    void flush()
+    void enqueue(composing.current ?? latest.current)
   })
   useEffect(() => {
     if (!auto) return
@@ -148,6 +152,10 @@ export function useDocumentSave({ initial, note, externalVersion, holdSync, onSa
     return () => {
       document.removeEventListener('visibilitychange', hide)
       window.removeEventListener('pagehide', saveOnLeave)
+      if (composing.current) {
+        latest.current = composing.current
+        composing.current = null
+      }
       saveOnLeave()
     }
   }, [auto])

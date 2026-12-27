@@ -241,6 +241,10 @@ for (const mobile of [false, true]) {
     await body.dispatchEvent('compositionstart', { data: '' })
     await page.keyboard.insertText('本机输入')
     await page.evaluate(() => window.change({ pinned: true }))
+    // WebKit can hide the page before compositionend. The provisional text
+    // must not reach the disk or another device in the meantime.
+    await body.dispatchEvent('focusout')
+    await page.evaluate(() => window.dispatchEvent(new Event('pagehide')))
     await page.waitForTimeout(750)
     assert.equal(await page.evaluate(() => window.transfers.length), 2)
     assert.deepEqual(await page.evaluate(() => window.writes), [])
@@ -258,6 +262,33 @@ for (const mobile of [false, true]) {
       await body.waitFor({ state: 'hidden' })
       await page.locator('#ios-note-one').waitFor({ state: 'hidden' })
     }
+  })
+
+  test(label + ' · 组词中切到后台，只保存已确认文字，回前台选词后再上传', async t => {
+    const page = await open(t, mobile, 'light', true)
+    const body = page.locator(editor)
+    await body.focus()
+    await body.evaluate(el => {
+      const text = el.querySelector('p').firstChild
+      getSelection().collapse(text, text.length)
+    })
+    await page.waitForFunction(() => getSelection().anchorOffset === '起点'.length)
+    await page.keyboard.insertText('已确认')
+    await body.dispatchEvent('compositionstart', { data: '' })
+    await page.keyboard.insertText('组词')
+    const hide = hidden => page.evaluate(value => {
+      Object.defineProperty(document, 'hidden', { value, configurable: true })
+      document.dispatchEvent(new Event('visibilitychange'))
+    }, hidden)
+    await hide(true)
+    await page.waitForFunction(() => window.writes.length === 1)
+    await hide(false)
+    await page.waitForTimeout(550)
+    assert.deepEqual(await page.evaluate(() => window.writes.map(s => s.trim())), ['起点已确认'])
+    assert.equal(await page.evaluate(() => window.transfers.length), 1)
+    await body.dispatchEvent('compositionend', { data: '组词' })
+    await page.waitForFunction(() => window.transfers.some(s => s.includes('已确认组词')))
+    assert.deepEqual(await page.evaluate(() => window.writes.map(s => s.trim())), ['起点已确认', '起点已确认组词'])
   })
 
   test(label + ' · 云端已在写入时开始输入，旧版本被拒绝后可从本机草稿找回', async t => {
