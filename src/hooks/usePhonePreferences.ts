@@ -9,25 +9,12 @@ const libraryKey = `${APP_SLUG}:ios-library`
 const appearanceKey = `${APP_SLUG}:ios-appearance`
 
 export function usePhonePreferences() {
-  const [library, setLibrary] = useState<PhoneLibrary>(() =>
+  const [library] = useState<PhoneLibrary>(() =>
     simulator && localStorage.getItem(libraryKey) !== 'device' ? 'demo' : 'device')
-  const [appearance, setAppearance] = useState<Appearance>(() => {
+  const [appearance] = useState<Appearance>(() => {
     const saved = localStorage.getItem(appearanceKey)
     return saved === 'light' || saved === 'dark' ? saved : 'system'
   })
 
-  return {
-    simulator, library, appearance,
-    chooseLibrary(next: PhoneLibrary) {
-      if (!simulator || next === library) return
-      localStorage.setItem(libraryKey, next)
-      setLibrary(next)
-    },
-    chooseAppearance(next: Appearance) {
-      localStorage.setItem(appearanceKey, next)
-      setAppearance(next)
-    },
-  }
+  return { library, appearance }
 }
-
-export type PhonePreferences = ReturnType<typeof usePhonePreferences>

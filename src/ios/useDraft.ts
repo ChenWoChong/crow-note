@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { NoteEditorHandle } from '../components/NoteMilkdown'
-import { useImageUpload } from '../hooks/useImageUpload'
 import { hasCardContent } from '../lib/notes'
 import type { Note, SaveNotePayload } from '../types/note'
 import type { Vault } from './device'
@@ -29,19 +28,15 @@ export function useDraft(vault: Vault, initial: Draft, note?: Note) {
   const root = vault.vaultPath ?? ''
   const [draft, setDraft] = useState(() => localImages(editable(initial), root, false))
   const [status, setStatus] = useState<SaveState>('clean')
-  const [attaching, setAttaching] = useState(false)
   const editor = useRef<NoteEditorHandle>(null)
   const latest = useRef(draft)
   const persisted = useRef({ value: draft, note })
   const backup = useRef<ReturnType<Vault['drafts']['recover']>>(null)
   const timer = useRef<number | undefined>(undefined)
   const writing = useRef<Promise<boolean> | null>(null)
-  const { upsertNote: upsert, drafts } = vault
+  const { upsertNote: upsert, drafts, clearError } = vault
   const creating = !note
   const readOnly = Boolean(note?.trashed)
-
-  // NoteMilkdown publishes each document change synchronously, including quick exits.
-  const read = () => latest.current
 
   const flush = useCallback(() => {
     window.clearTimeout(timer.current)
@@ -69,6 +64,7 @@ export function useDraft(vault: Vault, initial: Draft, note?: Note) {
         setStatus('failed')
         return false
       }
+      clearError()
       if (backup.current) backup.current = drafts.recover(null, backup.current)
       if (creating) drafts.finish(0)
       persisted.current = { note: saved, value: snapshot }
@@ -79,7 +75,7 @@ export function useDraft(vault: Vault, initial: Draft, note?: Note) {
     writing.current = task
     void task.finally(() => { if (writing.current === task) writing.current = null })
     return task
-  }, [creating, drafts, root, readOnly, upsert])
+  }, [creating, drafts, root, readOnly, upsert, clearError])
 
   const change = useCallback((patch: Partial<Draft>) => {
     if (readOnly) return
@@ -94,22 +90,6 @@ export function useDraft(vault: Vault, initial: Draft, note?: Note) {
     window.clearTimeout(timer.current)
     timer.current = window.setTimeout(() => void flush(), 450)
   }, [creating, drafts, root, flush, readOnly])
-
-  async function attach(file: File) {
-    if (readOnly || attaching || !editor.current) return
-    setAttaching(true)
-    try {
-      const href = await vault.attachFile(file, persisted.current.note?.path)
-      if (href) editor.current?.insertLink(file.name.replace(/[\r\n]/g, ' '), href)
-    } finally {
-      setAttaching(false)
-    }
-  }
-
-  const images = useImageUpload(vault.attachImageFromFile, (paths) => {
-    change({ images: [...latest.current.images, ...paths] })
-    return creating || flush()
-  })
 
   useEffect(() => {
     if (creating || readOnly) return
@@ -128,8 +108,7 @@ export function useDraft(vault: Vault, initial: Draft, note?: Note) {
   }, [])
 
   return {
-    draft, change, read, editor, status, images, attach, attaching, readOnly, hasContent: hasCardContent(draft),
-    save: async () => await images.waitForImages() && await flush(),
+    draft, change, editor, status, hasContent: hasCardContent(draft), save: flush,
     savedNote: () => persisted.current.note,
   }
 }

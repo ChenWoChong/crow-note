@@ -50,7 +50,7 @@ import {
   useRef,
   type KeyboardEvent as ReactKeyboardEvent,
 } from 'react'
-import { hasPrimaryModifier, isComposing, isTaskShortcut } from '../lib/shortcuts'
+import { hasPrimaryModifier, isComposing } from '../lib/shortcuts'
 
 export type NoteFormatAction =
   | `h${1 | 2 | 3 | 4 | 5 | 6}`
@@ -586,7 +586,7 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
           }
           if (focus) view.focus()
           const tr = view.state.tr.setSelection(selection)
-          const body = root.closest(mobile ? '.cn-ios-quick-body, .cn-ios-writing' : '.cn-composer-body')
+          const body = root.closest(mobile ? '.cn-ios-writing' : '.cn-composer-body')
           if (place && body && !history) {
             view.dispatch(tr)
             body.scrollTop = place.scroll
@@ -666,12 +666,7 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
       if ((event.target as Element).closest('.cm-editor')) return
 
       const code = event.code
-      if (mobile && isTaskShortcut(event.nativeEvent)) {
-        event.preventDefault()
-        event.stopPropagation()
-        runAction('task')
-        return
-      }
+      if (mobile && hasPrimaryModifier(event.nativeEvent)) return
       if (!event.defaultPrevented && !(event.target as Element).closest('button')
         && ['Enter', 'NumpadEnter', 'Backspace', 'KeyO', 'KeyP'].includes(code)
         && crepeRef.current?.editor.action(ctx => taskKey(ctx.get(editorViewCtx), event.nativeEvent))) {
@@ -741,7 +736,7 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
             }
           }}
         />
-        <MarkdownTools host={containerRef} editor={crepeRef} readOnly={readOnly} />
+        {!mobile && <MarkdownTools host={containerRef} editor={crepeRef} readOnly={readOnly} />}
       </>
     )
   },

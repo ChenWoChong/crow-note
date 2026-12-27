@@ -1,4 +1,4 @@
-import { ChevronLeft, ChevronRight, Trash2, X, ZoomIn, ZoomOut } from 'lucide-react'
+import { ChevronLeft, ChevronRight, X, ZoomIn, ZoomOut } from 'lucide-react'
 import { useRef, useState, type TouchEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { useModalFocus } from '../hooks/useModalFocus'
@@ -7,13 +7,12 @@ import { IconButton } from './Controls'
 
 interface PhotoProps {
   images: string[]
-  remove?: (index: number) => void
   preview?: boolean
 }
 
 const fit = { x: 0, y: 0, scale: 1 }
 
-export function PhotoViewer({ images, index, remove, close, resolved }: PhotoProps & {
+export function PhotoViewer({ images, index, close, resolved }: PhotoProps & {
   index: number; close: () => void; resolved?: boolean
 }) {
   const dialog = useModalFocus(close)
@@ -71,11 +70,7 @@ export function PhotoViewer({ images, index, remove, close, resolved }: PhotoPro
   return createPortal(
     <div className="cn-ios-gallery" role="dialog" aria-modal="true" aria-label="图片预览" ref={dialog} tabIndex={-1}
       onTouchStart={e => e.stopPropagation()} onTouchMove={e => e.stopPropagation()}
-      onTouchEnd={e => e.stopPropagation()} onTouchCancel={e => e.stopPropagation()}
-      onKeyDown={event => {
-        if (event.key === 'ArrowRight') go(page + 1)
-        if (event.key === 'ArrowLeft') go(page - 1)
-      }}>
+      onTouchEnd={e => e.stopPropagation()} onTouchCancel={e => e.stopPropagation()}>
       <header>
         <IconButton label="关闭" icon={X} onClick={close} />
         <span aria-live="polite">{page + 1} / {images.length}</span>
@@ -89,9 +84,6 @@ export function PhotoViewer({ images, index, remove, close, resolved }: PhotoPro
       </div>
       <footer>
         {images.length > 1 && <IconButton label="上一张" icon={ChevronLeft} disabled={!page} onClick={() => go(page - 1)} />}
-        {remove && <button className="cn-ios-remove-photo" onClick={() => { remove(page); close() }}>
-          <Trash2 size={18} />移除图片
-        </button>}
         {images.length > 1 && <IconButton label="下一张" icon={ChevronRight} disabled={page === images.length - 1}
           onClick={() => go(page + 1)} />}
       </footer>
@@ -100,7 +92,7 @@ export function PhotoViewer({ images, index, remove, close, resolved }: PhotoPro
   )
 }
 
-export function Photos({ images, remove, preview }: PhotoProps) {
+export function Photos({ images, preview }: PhotoProps) {
   const [photo, setPhoto] = useState<number | null>(null)
   const shown = preview ? images.slice(0, 3) : images
   return (
@@ -112,7 +104,7 @@ export function Photos({ images, remove, preview }: PhotoProps) {
         </button>
       ))}
       {photo !== null && images[photo] && (
-        <PhotoViewer images={images} index={photo} remove={remove} close={() => setPhoto(null)} />
+        <PhotoViewer images={images} index={photo} close={() => setPhoto(null)} />
       )}
     </div>
   )

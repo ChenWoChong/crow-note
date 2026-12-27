@@ -47,9 +47,9 @@ npm run tauri:build
 
 在装有 Xcode、iOS 模拟器、Node.js 和 Rust 的 Apple Silicon Mac 上，从仓库根目录执行 `npm run ios`。首次构建会通过 rustup 补齐所需的 iOS 编译目标。可指定 `IOS_SIMULATOR_ID`，或在 Xcode 中打开 `ios/CrowNote.xcodeproj`，选择 `CrowNote` scheme 和 iPhone 模拟器。支持 iOS 17 及以上版本。
 
-模拟器首次打开独立的演示库。通过左上角导航 → 设置 → 本机库切换到空白库。真机仅使用本机库，可在「文件」中查看 Markdown。应用内置前端资源，启动无需 Vite 服务。安装到真机需在 Xcode 选择签名团队。
+模拟器首次打开独立的演示库，升级保留原来选择的库。真机使用本机库，可在「文件」中查看 Markdown。应用内置前端资源，启动无需 Vite 服务。安装到真机需在 Xcode 选择签名团队。
 
-在首页直接输入，点绿色箭头保存，或点放大进入完整编辑器。向下浏览时底部记录栏会接续草稿。点左上角导航中的热力图可按天回看，在「全部笔记」下拉菜单里可切换排序或多选。左滑、长按和卡片上的「…」都有快捷操作。
+手机首页只放笔记卡片和底部记录入口。点记录区直接写，保存后回到新卡片。没写完就返回，下次从同一处续写。点旧卡片看全文，点文字修改，返回时自动保存。
 
 用 `npm run ios -- build` 仅构建。`npm run ios:test` 在临时 iPhone 16 Pro 上执行界面测试。也可以用 `npm run ios:test -- 'iPhone SE (3rd generation)'` 复测小屏。测试只创建和清理专用模拟器，`ios/build/` 中会保留带截图的测试结果。详见 [iPhone 开发和验收账本](IOS_PLAN.md)。
 

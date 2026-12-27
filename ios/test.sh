@@ -3,7 +3,7 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
-# These tests edit, archive and trash files. Never install them on the user's simulator.
+# Writing tests must run on a fresh simulator, isolated from personal notes.
 target=$(xcrun simctl list runtimes available -j | node -e '
   const { runtimes } = JSON.parse(require("node:fs").readFileSync(0, "utf8"))
   const name = process.argv[1]
