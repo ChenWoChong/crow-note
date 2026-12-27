@@ -246,6 +246,54 @@ test('空库可以一触开始写，保存后立即见到新卡，重启后内�
   assert.equal((await workspace(page)).notes.length, 1)
 })
 
+test('从长卡片流底部写完一条，直接看到新卡，原有置顶顺序不变', async t => {
+  const page = await phone(t, { width: 375, content: '早上在桥头等车。', first: { pinned: true },
+    extra: Array.from({ length: 139 }, (_, i) => ({
+      pinned: i < 8, content: i % 4 === 0 ? '书店里有人在安静地读诗。\n'.repeat(12) : '回家泡一壶桂花茶。',
+    })) })
+  const feed = page.locator('.cn-ios-scroll')
+  await feed.evaluate(el => { el.scrollTop = el.scrollHeight })
+  await page.locator('#ios-note-139 .ProseMirror').waitFor()
+  const text = '楼下咖啡馆把桌子摆到路边去了。'
+  await button(page, '写笔记').tap()
+  await page.locator('.cn-ios-editor .ProseMirror:focus').waitFor()
+  await page.keyboard.insertText(text)
+  await button(page, '保存').tap()
+  const cards = page.locator('article')
+  const saved = cards.filter({ hasText: text })
+  await saved.locator('.ProseMirror').waitFor()
+  const bounds = await feed.boundingBox()
+  const rect = await saved.boundingBox()
+  assert.ok(rect.y >= bounds.y && rect.y + rect.height <= bounds.y + bounds.height)
+  assert.deepEqual(await cards.evaluateAll(els => els.slice(0, 9).map(el => el.id)),
+    Array.from({ length: 9 }, (_, i) => 'ios-note-' + i))
+  assert.equal(await cards.nth(9).getByText(text, { exact: true }).count(), 1)
+  assert.equal((await workspace(page)).notes.length, 141)
+})
+
+test('中文选词后直接重载，草稿保留已确认的文字且不残留拼音', async t => {
+  const page = await phone(t, { width: 320, empty: true })
+  const session = await page.context().newCDPSession(page)
+  const body = page.locator('.cn-ios-editor .ProseMirror:focus')
+  await button(page, '写笔记').tap()
+  await body.waitFor()
+  // Change the marked text several times before confirming the candidate.
+  for (const text of ['y', 'yu', 'yu t', 'yu tian']) {
+    await session.send('Input.imeSetComposition', { text, selectionStart: text.length, selectionEnd: text.length })
+  }
+  await session.send('Input.insertText', { text: '雨天' })
+  await page.keyboard.insertText('去河边散步。🌿')
+  await page.reload()
+  assert.equal((await workspace(page)).notes.length, 0)
+  await button(page, '继续写').tap()
+  await body.waitFor()
+  assert.equal(await body.innerText(), '雨天去河边散步。🌿')
+  await page.keyboard.insertText('记得带伞。')
+  await button(page, '保存').tap()
+  await button(page, '写笔记').waitFor()
+  assert.deepEqual((await workspace(page)).notes.map(n => n.content.trim()), ['雨天去河边散步。🌿记得带伞。'])
+})
+
 test('写到一半返回或重启，从同一个入口和原来的选区续写', async t => {
   const page = await phone(t, { width: 375 })
   await button(page, '写笔记').tap()
