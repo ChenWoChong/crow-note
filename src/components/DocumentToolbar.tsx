@@ -1,14 +1,10 @@
-import {
-  Bold, Check, CheckSquare, ChevronDown, CirclePlus, Code, CodeXml, Ellipsis, Eraser,
-  Image, IndentDecrease, IndentIncrease, Italic, Link, List,
-  ListOrdered, Minus, Paperclip, Quote, Redo2, Strikethrough, Table2, Underline, Undo2,
-  type LucideIcon,
-} from 'lucide-react'
+import { Check, ChevronDown, CirclePlus, Ellipsis, Redo2, Undo2 } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { isTextFormat } from '../lib/markdown'
 import { getColorLabel, getNoteSurface } from '../lib/notes'
 import { formatShortcut, hasPrimaryModifier, isComposing } from '../lib/shortcuts'
-import type { EditorFormat, NoteEditorHandle, NoteFormatAction } from './NoteMilkdown'
+import type { EditorFormat, NoteEditorHandle } from './NoteMilkdown'
+import { blocks, clear, codeBlock, divider, files, link, listTools, quote, table, task, textTools, type Tool } from './formatTools'
 import { Button } from './ui/button'
 
 interface DocumentInfoProps {
@@ -62,33 +58,7 @@ interface DocumentToolbarProps {
   onFile: () => void
 }
 
-type Tool = {
-  action: NoteFormatAction | 'undo' | 'redo' | 'link' | 'image' | 'file'
-  icon: LucideIcon
-  title: string
-  mark?: string
-  disabled?: boolean
-}
 type Menu = 'insert' | 'heading' | 'overflow' | 'link'
-const blocks = ['paragraph', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6'] as const
-const codeBlock: Tool = { action: 'codeBlock', title: '代码块', icon: CodeXml, mark: 'code_block' }
-const table: Tool = { action: 'table', title: '插入表格', icon: Table2 }
-const divider: Tool = { action: 'divider', title: '分隔线', icon: Minus }
-const link: Tool = { action: 'link', title: '插入链接', icon: Link, mark: 'link' }
-const clear: Tool = { action: 'clearFormat', title: '清除格式 (⌘\\)', icon: Eraser }
-const textTools: Tool[] = [
-  { action: 'bold', title: '粗体 (⌘B)', icon: Bold, mark: 'strong' },
-  { action: 'italic', title: '斜体 (⌘I)', icon: Italic, mark: 'emphasis' },
-  { action: 'strike', title: '删除线', icon: Strikethrough, mark: 'strike_through' },
-  { action: 'underline', title: '下划线 (⌘U)', icon: Underline, mark: 'underline' },
-  { action: 'code', title: '行内代码', icon: Code, mark: 'inlineCode' },
-]
-const listTools: Tool[] = [
-  { action: 'bullet', title: '无序列表', icon: List, mark: 'bullet_list' },
-  { action: 'ordered', title: '有序列表', icon: ListOrdered, mark: 'ordered_list' },
-  { action: 'indent', title: '增加缩进 (⌘])', icon: IndentIncrease },
-  { action: 'outdent', title: '减少缩进 (⌘[)', icon: IndentDecrease },
-]
 
 export function DocumentToolbar({ editor, format, onImage, onFile }: DocumentToolbarProps) {
   const toolbar = useRef<HTMLDivElement>(null)
@@ -171,12 +141,7 @@ export function DocumentToolbar({ editor, format, onImage, onFile }: DocumentToo
     )
   }
 
-  const files: Tool[] = [
-    { action: 'image', title: '图片', icon: Image },
-    { action: 'file', title: '附件', icon: Paperclip },
-  ]
-  const check: Tool = { action: 'task', title: '任务列表', icon: CheckSquare, mark: 'task', disabled: format?.inCode }
-  const endTools: Tool[] = [check, link, { action: 'quote', title: '引用', icon: Quote, mark: 'blockquote' }, divider]
+  const endTools: Tool[] = [{ ...task, disabled: format?.inCode }, link, quote, divider]
   // Keep one row even when the index and the sidebar are both wide.
   const overflow: Tool[] = []
   const group = (tools: Tool[], min: number, visible = 0) => {

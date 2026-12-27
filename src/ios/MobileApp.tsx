@@ -5,7 +5,7 @@ import { toHashRoute } from '../lib/notes'
 import { Capture } from './Capture'
 import type { Creation } from './captureActions'
 import { Empty, Notice } from './Controls'
-import { feedback, openWebLink, usePhoneAppearance, type OpenMode } from './device'
+import { feedback, openNoteLink, usePhoneAppearance, type OpenMode } from './device'
 import { Feed } from './Feed'
 import { Navigation } from './Navigation'
 import { PhotoViewer } from './Photos'
@@ -84,7 +84,7 @@ function PhoneWorkspace({ preferences, editor }: { preferences: PhonePreferences
       if (link) {
         event.preventDefault()
         event.stopPropagation()
-        if (!openWebLink(link.getAttribute('href') ?? '')) vault.showToast('无法打开此链接')
+        if (!openNoteLink(link.getAttribute('href') ?? '', preferences.library)) vault.showToast('无法打开此链接')
       } else if (target instanceof HTMLImageElement && target.closest('.cn-markdown')) {
         event.preventDefault()
         event.stopPropagation()

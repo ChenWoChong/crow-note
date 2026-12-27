@@ -71,6 +71,46 @@ final class CrowNoteUITests: XCTestCase {
         return row.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y))
     }
 
+    func testMarkdownFormatSheets() {
+        tap("新建笔记")
+        _ = keyboard()
+        let title = "River" + String(Int.random(in: 10000...99999))
+        app.typeText(title)
+        waitForKeyboardLayout(control("格式"))
+        tap("格式")
+        tap("段落样式")
+        XCTAssertTrue(control("标题 3").waitForExistence(timeout: 4))
+        capture("ParagraphStyles")
+        tap("标题 3")
+        _ = keyboard()
+        app.typeText("\nTrail")
+        waitForKeyboardLayout(control("收起键盘"))
+        XCTAssertTrue(control("更多格式").isHittable)
+        tap("更多格式")
+        XCTAssertTrue(control("附件").waitForExistence(timeout: 4))
+        XCTAssertTrue(control("插入表格").exists)
+        capture("FormatMenu")
+        tap("任务列表")
+        XCTAssertTrue(control("标记为已完成").waitForExistence(timeout: 5))
+        _ = keyboard()
+        app.typeText("\nStation")
+        waitForKeyboardLayout(control("收起键盘"))
+        tap("上移任务")
+        tap("收起键盘")
+        let body = app.textViews.element(boundBy: 1)
+        let text = body.value as? String ?? ""
+        XCTAssertTrue(text.contains(title))
+        guard let station = text.range(of: "Station"), let trail = text.range(of: "Trail") else {
+            XCTFail("未能连续写入两个任务")
+            return
+        }
+        XCTAssertLessThan(station.lowerBound, trail.lowerBound)
+        capture("TaskOrder")
+        tap("保存")
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", title))
+            .firstMatch.waitForExistence(timeout: 6))
+    }
+
     func testInlineCapture() {
         let text = "Notebook" + String(Int.random(in: 1000...9999)) + "0"
         let field = app.textViews.firstMatch

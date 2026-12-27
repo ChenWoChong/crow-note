@@ -113,8 +113,8 @@ export function Feed({ vault, covered, children }: { vault: Vault; covered: bool
   // Sorting and filtering start a new result set. Editing a note or returning
   // from a sheet without changing criteria keeps the reader's position.
   useLayoutEffect(() => {
-    if (list.current) list.current.scrollTop = 0
-  }, [vault.sort, vault.oldestFirst, vault.searchQuery, vault.dateFilter, vault.typeFilter, vault.labelFilter, vault.colorFilter])
+    list.current?.scrollTo({ top: 0 })
+  }, [list, vault.sort, vault.oldestFirst, vault.searchQuery, vault.dateFilter, vault.typeFilter, vault.labelFilter, vault.colorFilter])
   const searching = vault.route.kind === 'search'
   const notes = vault.visibleNotes
   const active = notes.find((note) => note.id === actions)

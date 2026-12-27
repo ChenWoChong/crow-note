@@ -1,5 +1,5 @@
 import { useLayoutEffect } from 'react'
-import type { Appearance } from '../hooks/usePhonePreferences'
+import type { Appearance, PhoneLibrary } from '../hooks/usePhonePreferences'
 import type { useNoteVault } from '../hooks/useNoteVault'
 import type { ThemeMode } from '../types/note'
 
@@ -14,7 +14,7 @@ export type Vault = ReturnType<typeof useNoteVault> & {
 
 type Feedback = 'tap' | 'impact' | 'success' | ThemeMode | 'system'
 
-function send(command: Feedback | { webURL: string }) {
+function send(command: Feedback | { webURL: string } | { attachment: string; library: PhoneLibrary }) {
   const phone = window as Window & {
     webkit?: { messageHandlers?: { crowUI?: { postMessage: (message: typeof command) => void } } }
   }
@@ -27,7 +27,16 @@ export function feedback(command: Feedback) {
   send(command)
 }
 
-export function openWebLink(href: string) {
+export function openNoteLink(href: string, library: PhoneLibrary) {
+  // attachFile prefixes ../ for notes stored in nested directories. Only
+  // pass the basename across to the system viewer, never an arbitrary path.
+  const asset = /^(?:\.{1,2}\/)*\.crow-note\/assets\/([^/?#]+)$/.exec(href)
+  if (asset) {
+    let name: string
+    try { name = decodeURIComponent(asset[1]) } catch { return false }
+    if (name === '.' || name === '..' || /[/\\\0]/.test(name)) return false
+    return send({ attachment: name, library })
+  }
   let url: URL
   try { url = new URL(href) } catch { return false }
   if (!['http:', 'https:'].includes(url.protocol) || !url.hostname || url.username || url.password) return false

@@ -29,6 +29,7 @@ export function useDraft(vault: Vault, initial: Draft, note?: Note) {
   const root = vault.vaultPath ?? ''
   const [draft, setDraft] = useState(() => localImages(editable(initial), root, false))
   const [status, setStatus] = useState<SaveState>('clean')
+  const [attaching, setAttaching] = useState(false)
   const editor = useRef<NoteEditorHandle>(null)
   const latest = useRef(draft)
   const persisted = useRef({ value: draft, note })
@@ -94,6 +95,17 @@ export function useDraft(vault: Vault, initial: Draft, note?: Note) {
     timer.current = window.setTimeout(() => void flush(), 450)
   }, [creating, drafts, root, flush, readOnly])
 
+  async function attach(file: File) {
+    if (readOnly || attaching || !editor.current) return
+    setAttaching(true)
+    try {
+      const href = await vault.attachFile(file, persisted.current.note?.path)
+      if (href) editor.current?.insertLink(file.name.replace(/[\r\n]/g, ' '), href)
+    } finally {
+      setAttaching(false)
+    }
+  }
+
   const images = useImageUpload(vault.attachImageFromFile, (paths) => {
     change({ images: [...latest.current.images, ...paths] })
     return creating || flush()
@@ -116,7 +128,7 @@ export function useDraft(vault: Vault, initial: Draft, note?: Note) {
   }, [])
 
   return {
-    draft, change, read, editor, status, images, readOnly, hasContent: hasCardContent(draft),
+    draft, change, read, editor, status, images, attach, attaching, readOnly, hasContent: hasCardContent(draft),
     save: async () => await images.waitForImages() && await flush(),
     savedNote: () => persisted.current.note,
   }

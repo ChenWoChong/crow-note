@@ -1,10 +1,46 @@
+import QuickLook
 import UIKit
 import WebKit
+
+// The native preview receives a library identifier and one file name.
+// Derive the sandbox again after every update, with no path supplied by HTML.
+private final class AttachmentPreview: NSObject, QLPreviewControllerDataSource {
+    let file: NSURL
+
+    init?(name: String, library: String) {
+        guard !name.isEmpty, name != ".", name != "..", !name.contains("/"),
+              !name.contains("\\"), !name.contains("\0") else { return nil }
+        let base: URL
+        let directory: String
+        switch library {
+        case "device":
+            base = .documentsDirectory
+            directory = "Crow Note"
+        #if targetEnvironment(simulator)
+        case "demo":
+            guard let bundle = Bundle.main.bundleIdentifier else { return nil }
+            base = .applicationSupportDirectory
+            directory = bundle + "/Demo"
+        #endif
+        default: return nil
+        }
+        let url = base.resolvingSymlinksInPath().appending(path: directory + "/.crow-note/assets")
+            .appending(component: name)
+        guard url.path == url.resolvingSymlinksInPath().path,
+              (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true,
+              QLPreviewController.canPreview(url as NSURL) else { return nil }
+        file = url as NSURL
+    }
+
+    func numberOfPreviewItems(in controller: QLPreviewController) -> Int { 1 }
+    func previewController(_ controller: QLPreviewController, previewItemAt index: Int) -> QLPreviewItem { file }
+}
 
 // Tauri owns UIApplication and the scene lifecycle. Keep this channel UI-only.
 final class PhoneFeedback: NSObject, WKScriptMessageHandler {
     private weak var webView: WKWebView?
     private weak var launchCover: UIView?
+    private var preview: AttachmentPreview?
     private var scrollObservation: NSKeyValueObservation?
 
     // Keep the system launch mark visible until the local page has mounted.
@@ -55,6 +91,21 @@ final class PhoneFeedback: NSObject, WKScriptMessageHandler {
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
         guard message.frameInfo.isMainFrame,
               message.frameInfo.securityOrigin.protocol == "tauri" else { return }
+        if let action = message.body as? [String: String], let name = action["attachment"],
+           let library = action["library"], let root = webView?.window?.rootViewController {
+            guard root.presentedViewController == nil else { return }
+            if let item = AttachmentPreview(name: name, library: library) {
+                let controller = QLPreviewController()
+                preview = item
+                controller.dataSource = item
+                root.present(controller, animated: true)
+            } else {
+                let alert = UIAlertController(title: "无法预览附件", message: "文件不存在或系统不支持此格式。", preferredStyle: .alert)
+                alert.addAction(UIAlertAction(title: "好", style: .default))
+                root.present(alert, animated: true)
+            }
+            return
+        }
         if let action = message.body as? [String: String], let raw = action["webURL"],
            let url = URL(string: raw), let scheme = url.scheme?.lowercased(), ["http", "https"].contains(scheme),
            url.host?.isEmpty == false, url.user == nil, url.password == nil {

@@ -4797,29 +4797,77 @@ body,
 }
 
 .cn-ios-format,
-.cn-ios-format .cn-format-bar {
+.cn-ios-format-strip {
   display: flex;
   align-items: center;
-  flex-wrap: nowrap;
-  padding: 0;
-  gap: 0;
-  border: none;
+  min-width: 0;
 }
 
 .cn-ios-format {
-  overflow-x: auto;
-  overscroll-behavior-x: contain;
-  padding: 2px 10px;
+  padding: 2px 6px;
   border-top: 1px solid var(--cn-ios-line);
+  color: var(--cn-text-secondary);
 }
 
-.cn-ios-format .cn-format-btn svg {
-  width: 20px;
-  height: 20px;
+.cn-ios-format-strip {
+  flex: 1;
+  overflow-x: auto;
+  scrollbar-width: none;
+  overscroll-behavior-x: contain;
+  border-right: 1px solid var(--cn-ios-line);
 }
 
-.cn-ios-format .cn-format-btn {
-  flex: 0 0 44px;
+.cn-ios .cn-ios-block-type {
+  flex: none;
+  padding: 0 9px;
+  gap: 4px;
+  font-size: 15px;
+  color: var(--cn-text);
+  font-weight: 550;
+}
+
+.cn-ios .cn-ios-heading-row {
+  display: flex;
+  width: 100%;
+  min-height: 50px;
+  gap: 14px;
+  justify-content: flex-start;
+  padding: 4px 16px;
+  font-weight: 600;
+}
+
+.cn-ios-heading-row[data-level='0'] { font-weight: 400; }
+.cn-ios-heading-row[data-level='1'] { font-size: 22px; }
+.cn-ios-heading-row[data-level='2'] { font-size: 20px; }
+.cn-ios-heading-row[data-level='3'] { font-size: 18px; }
+.cn-ios-heading-row span { width: 24px; color: var(--cn-text-secondary); font: 14px var(--cn-md-mono); }
+.cn-ios-heading-row svg { margin-left: auto; }
+
+.cn-ios-format-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.cn-ios-format-grid button {
+  min-height: 64px;
+  background: var(--cn-ios-canvas);
+  font-size: 14px;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.cn-ios-format-grid button[aria-pressed='true'],
+.cn-ios .cn-ios-heading-row[aria-pressed='true'] {
+  background: var(--cn-ios-tint);
+  color: var(--cn-ios-accent);
+}
+
+.cn-ios-link-form input {
+  width: 100%;
+  padding-inline: 12px;
+  background: var(--cn-ios-canvas);
+  border-radius: var(--cn-radius-panel);
 }
 
 .cn-ios .cn-ios-tools .cn-ios-icon,
@@ -4939,6 +4987,8 @@ body,
     display: flex;
     flex-direction: row-reverse;
   }
+
+  .cn-ios[data-keyboard] .cn-ios-tools > .cn-ios-format { flex: 1; }
 
   .cn-ios[data-keyboard] .cn-ios-tools:has(.cn-ios-format) .cn-ios-bar > :not([aria-label='格式']) {
     display: none;

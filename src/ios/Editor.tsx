@@ -1,10 +1,9 @@
 import {
-  ArrowDown, ArrowUp, ChevronLeft, Ellipsis, Hash, ImagePlus, KeyboardOff, ListChecks, ListTree, Palette,
-  Pin, Redo2, RotateCcw, Trash2, Type, Undo2,
+  ChevronLeft, Ellipsis, Hash, ImagePlus, KeyboardOff, ListChecks, ListTree, Palette,
+  Pin, RotateCcw, Trash2, Type,
 } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ConfirmDialog } from '../components/ConfirmDialog'
-import { FormatBar } from '../components/FormatBar'
 import { NoteMilkdown, type EditorFormat } from '../components/NoteMilkdown'
 import { Button } from '../components/ui/button'
 import { useModalFocus } from '../hooks/useModalFocus'
@@ -21,6 +20,7 @@ import { feedback, type OpenMode, type Vault } from './device'
 import { Metadata } from './Metadata'
 import { NoteActions, TrashConfirmation } from './NoteActions'
 import { Photos } from './Photos'
+import { usePhoneFormat } from './PhoneFormat'
 import { TouchChecklist } from './TouchChecklist'
 import { slideOut, useBackSwipe } from './useBackSwipe'
 import { useDraft } from './useDraft'
@@ -51,7 +51,7 @@ function singlePlainLine(content: string) {
 }
 
 export function Editor({ vault, note, initial, files, resume, mode, close }: EditorProps) {
-  const { draft, editor, read, readOnly, change, status, save, savedNote, images, hasContent } = useDraft(vault, initial, note)
+  const { draft, editor, read, readOnly, change, status, save, savedNote, images, attach, attaching, hasContent } = useDraft(vault, initial, note)
   const [format, setFormat] = useState(false)
   const [converted, setConverted] = useState(false)
   const [grouped, setGrouped] = useState(() => !note && initial.isChecklist && flatTasks(initial.content))
@@ -65,7 +65,8 @@ export function Editor({ vault, note, initial, files, resume, mode, close }: Edi
   const file = useRef<HTMLInputElement>(null)
   const picked = useRef(false)
   const scroll = useCaretScroll()
-  const submitting = busy || images.uploading
+  const submitting = busy || images.uploading || attaching
+  const tools = usePhoneFormat({ editor, selection, photo: file, attach, busy: submitting })
 
   useEffect(() => {
     if (!files?.length || picked.current || readOnly) return
@@ -74,7 +75,7 @@ export function Editor({ vault, note, initial, files, resume, mode, close }: Edi
   }, [files, images, readOnly])
 
   const finish = async (action: 'back' | 'save' | 'more' | 'discard' | 'recover' = 'back') => {
-    if (locking.current || images.uploading) return
+    if (locking.current || images.uploading || attaching) return
     locking.current = true
     setBusy(true)
     const keepDraft = !note && action === 'back' && hasContent
@@ -95,7 +96,7 @@ export function Editor({ vault, note, initial, files, resume, mode, close }: Edi
     setBusy(false)
   }
   useModalFocus(() => void finish(), root)
-  const swipe = useBackSwipe(async () => { if (!panel) await finish() })
+  const swipe = useBackSwipe(async () => { if (!panel && !tools.showing) await finish() })
 
   useLayoutEffect(() => {
     const field = title.current
@@ -136,7 +137,7 @@ export function Editor({ vault, note, initial, files, resume, mode, close }: Edi
     }
   }
 
-  const summary = readOnly ? '回收站 · 只读' : images.uploading ? '正在添加图片…'
+  const summary = readOnly ? '回收站 · 只读' : attaching ? '正在添加附件…' : images.uploading ? '正在添加图片…'
     : status === 'failed' ? '未保存' : status === 'pending' || status === 'saving' ? '正在保存…'
     : !note && !savedNote() ? (vault.drafts.warning ? '未暂存' : hasContent ? '已暂存' : '新建笔记') : '已保存'
   const hasMetadata = draft.labels.length > 0
@@ -178,7 +179,7 @@ export function Editor({ vault, note, initial, files, resume, mode, close }: Edi
           </div>
         )}
         {vault.drafts.warning && <div role="alert" className="cn-ios-retry">{vault.drafts.warning}</div>}
-        <div ref={scroll} className="cn-ios-writing" inert={busy}>
+        <div ref={scroll} className="cn-ios-writing" inert={busy || attaching}>
           <div className="cn-ios-paper">
             {readOnly
               ? draft.title && <h1>{draft.title}</h1>
@@ -223,20 +224,8 @@ export function Editor({ vault, note, initial, files, resume, mode, close }: Edi
             <button onClick={() => setPanel('delete')}><Trash2 size={19} />永久删除</button>
           </BottomBar>
         ) : (
-          <div className="cn-ios-tools" onMouseDown={(event) => event.preventDefault()}>
-            {format && !grouped && (
-              <div className="cn-ios-format">
-                <IconButton label="撤销输入" icon={Undo2} disabled={!selection?.canUndo} onClick={() => editor.current?.undo()} />
-                <IconButton label="重做" icon={Redo2} disabled={!selection?.canRedo} onClick={() => editor.current?.redo()} />
-                {selection?.marks.includes('task') && <>
-                  <IconButton label="上移任务" icon={ArrowUp} disabled={!selection.canMoveTaskUp}
-                    onClick={() => editor.current?.exec('taskUp')} />
-                  <IconButton label="下移任务" icon={ArrowDown} disabled={!selection.canMoveTaskDown}
-                    onClick={() => editor.current?.exec('taskDown')} />
-                </>}
-                <FormatBar onAction={(action) => { editor.current?.exec(action); focusBody() }} />
-              </div>
-            )}
+          <div className="cn-ios-tools" inert={submitting} onMouseDown={(event) => event.preventDefault()}>
+            {format && !grouped && tools.bar}
             <BottomBar label="编辑工具">
               <IconButton label="标签" icon={Hash} onClick={() => setPanel('labels')} />
               <IconButton label="添加图片" icon={ImagePlus} disabled={images.uploading} onClick={() => file.current?.click()} />
@@ -258,6 +247,7 @@ export function Editor({ vault, note, initial, files, resume, mode, close }: Edi
           </div>
         )}
       </div>
+      {!readOnly && tools.panels}
       {panel === 'delete' && note && <TrashConfirmation vault={vault} note={note} close={() => setPanel(null)} />}
       {panel === 'more' && note && <NoteActions vault={vault} note={savedNote() ?? note} detail close={() => setPanel(null)} />}
       {panel === 'discard' && <ConfirmDialog destructive title="放弃这份草稿？"

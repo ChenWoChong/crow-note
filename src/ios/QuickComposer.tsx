@@ -1,6 +1,6 @@
 import {
-  Bold, Hash, ImagePlus, Italic, KeyboardOff, List, ListChecks, ListOrdered, LoaderCircle,
-  Maximize2, Plus, Redo2, SendHorizontal, Underline, Undo2,
+  Hash, ImagePlus, KeyboardOff, List, ListChecks, ListOrdered, LoaderCircle,
+  Maximize2, Plus, SendHorizontal,
 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { NoteMilkdown, type EditorFormat, type NoteFormatAction } from '../components/NoteMilkdown'
@@ -11,6 +11,7 @@ import { IconButton } from './Controls'
 import { feedback } from './device'
 import { Metadata } from './Metadata'
 import { Photos } from './Photos'
+import { usePhoneFormat } from './PhoneFormat'
 import { useDraft } from './useDraft'
 import { useCaretScroll } from './useViewport'
 
@@ -28,7 +29,7 @@ function QuickEditor({ vault, open, reset, hidden, setHidden }: QuickProps & {
   setHidden: (value: boolean) => void
 }) {
   const { create, edit, resume } = captureActions({ vault, open })
-  const { draft, editor, change, images, status, hasContent, save } = useDraft(vault, vault.drafts.current)
+  const { draft, editor, change, images, attach, attaching, status, hasContent, save } = useDraft(vault, vault.drafts.current)
   const [labels, setLabels] = useState(false)
   const [format, setFormat] = useState(false)
   const [selection, setSelection] = useState<EditorFormat>()
@@ -39,7 +40,8 @@ function QuickEditor({ vault, open, reset, hidden, setHidden }: QuickProps & {
   const text = stripMarkdownSyntax(draft.content).replace(/^\s*(?:\d+[.)]|[-+])(?:\s+|$)/gm, '').trim()
   const count = Array.from(text).length
   const canSend = Boolean(count || draft.title.trim() || draft.images.length)
-  const busy = images.uploading || status === 'saving'
+  const busy = images.uploading || attaching || status === 'saving'
+  const tools = usePhoneFormat({ editor, selection, photo: file, attach, busy })
   const extend = () => edit({ scroll: 0, selection: editor.current?.selection() })
 
   // One capture surface at a time. Once the top card scrolls away, the
@@ -87,7 +89,7 @@ function QuickEditor({ vault, open, reset, hidden, setHidden }: QuickProps & {
           <IconButton icon={KeyboardOff} className="cn-ios-dismiss" label="收起速记键盘"
             onClick={() => (document.activeElement as HTMLElement)?.blur()} />
         </div>
-        <div className="cn-ios-quick-body" ref={scroll} inert={status === 'saving'}
+        <div className="cn-ios-quick-body" ref={scroll} inert={status === 'saving' || attaching}
           onClick={event => { if (event.target === event.currentTarget) editor.current?.focus() }}
           onFocusCapture={event => {
             if ((event.target as HTMLElement).isContentEditable && card.current?.parentElement) {
@@ -111,15 +113,7 @@ function QuickEditor({ vault, open, reset, hidden, setHidden }: QuickProps & {
         </div>
         {vault.drafts.warning && <div role="alert" className="cn-ios-retry">{vault.drafts.warning}</div>}
         <div className="cn-ios-quick-tools" onMouseDown={event => event.preventDefault()}>
-          {format && (
-            <div className="cn-ios-format" role="group" aria-label="文字格式">
-              <IconButton label="粗体" icon={Bold} aria-pressed={!!selection?.marks.includes('strong')} onClick={() => apply('bold')} />
-              <IconButton label="斜体" icon={Italic} aria-pressed={!!selection?.marks.includes('emphasis')} onClick={() => apply('italic')} />
-              <IconButton label="下划线" icon={Underline} aria-pressed={!!selection?.marks.includes('underline')} onClick={() => apply('underline')} />
-              <IconButton label="撤销输入" icon={Undo2} disabled={!selection?.canUndo} onClick={() => editor.current?.undo()} />
-              <IconButton label="重做" icon={Redo2} disabled={!selection?.canRedo} onClick={() => editor.current?.redo()} />
-            </div>
-          )}
+          {format && tools.bar}
           <div className="cn-ios-quick-bar" role="group" aria-label="速记工具">
             <div className="cn-ios-quick-actions">
               <IconButton icon={Hash} label="速记标签" onClick={() => setLabels(true)} />
@@ -127,8 +121,8 @@ function QuickEditor({ vault, open, reset, hidden, setHidden }: QuickProps & {
                 disabled={busy} onClick={() => file.current?.click()} />
               <button className="cn-ios-aa" aria-label="速记格式" aria-pressed={format}
                 onClick={() => setFormat(!format)}>Aa</button>
-              <IconButton icon={List} label="无序列表" aria-pressed={!!selection?.marks.includes('bullet_list')} onClick={() => apply('bullet')} />
-              <IconButton icon={ListOrdered} label="有序列表" aria-pressed={!!selection?.marks.includes('ordered_list')} onClick={() => apply('ordered')} />
+              <IconButton icon={List} label="无序列表" disabled={selection?.inCode} aria-pressed={!!selection?.marks.includes('bullet_list')} onClick={() => apply('bullet')} />
+              <IconButton icon={ListOrdered} label="有序列表" disabled={selection?.inCode} aria-pressed={!!selection?.marks.includes('ordered_list')} onClick={() => apply('ordered')} />
               <IconButton className="cn-ios-quick-check" icon={ListChecks} label="新建清单" disabled={busy} onClick={() => create(true)} />
               <IconButton className="cn-ios-enlarge" icon={Maximize2} label="放大编辑" disabled={busy} onClick={extend} />
             </div>
@@ -144,6 +138,7 @@ function QuickEditor({ vault, open, reset, hidden, setHidden }: QuickProps & {
           if (files.length) images.upload(files)
         }} />
       </section>
+      {tools.panels}
       {labels && <Metadata vault={vault} draft={draft} panel="labels" change={change} close={() => setLabels(false)} />}
     </>
   )
