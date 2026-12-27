@@ -1,16 +1,43 @@
 //! The sync engine deals only in portable documents. All paths crossing
 //! the network are relative, and only managed attachments can leave the vault.
-use super::*;
-use crate::sync::{Document, Result, LABELS};
+use super::{
+    atomic_write, collect_markdown_files, digest, is_markdown_file, markdown::yaml_list,
+    parse_note_markdown, split_frontmatter, ASSETS_DIR, LABELS_PATH, WRITES,
+};
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
+use std::path::{Path, PathBuf};
+use uuid::Uuid;
+
+pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Document {
+    pub path: String,
+    pub text: String,
+    pub assets: BTreeMap<String, String>,
+}
+
+impl Document {
+    pub(crate) fn is_labels(&self) -> bool {
+        self.path == LABELS_PATH
+    }
+}
 
 pub struct Local {
     pub doc: Document,
     revision: String,
 }
 
-const ASSETS: &str = ".crow-note/assets/";
+pub(crate) fn is_hash(s: &str) -> bool {
+    s.len() == 64 && s.bytes().all(|c| c.is_ascii_hexdigit())
+}
+
+fn asset_name(path: &str) -> Option<&str> {
+    path.strip_prefix(ASSETS_DIR)?.strip_prefix('/')
+}
 
 fn safe_name(name: &str) -> bool {
     !name.is_empty() && !name.starts_with('.') && !name.contains(['/', '\\', ':', '\0'])
@@ -30,7 +57,7 @@ fn checked_path(root: &Path, relative: &str) -> Result<PathBuf> {
 }
 
 fn note_path(root: &Path, relative: &str) -> Result<PathBuf> {
-    if relative != LABELS
+    if relative != LABELS_PATH
         && (!is_markdown_file(Path::new(relative))
             || relative.split('/').count() > 7
             || relative
@@ -46,7 +73,7 @@ pub fn asset_path(root: &Path, name: &str) -> Result<PathBuf> {
     if !safe_name(name) {
         return Err("附件路径无效".into());
     }
-    checked_path(root, &format!("{ASSETS}{name}"))
+    checked_path(root, &format!("{ASSETS_DIR}/{name}"))
 }
 
 pub fn asset(root: &Path, name: &str) -> Result<Vec<u8>> {
@@ -62,7 +89,7 @@ fn images(text: &str, paths: &[String]) -> Result<String> {
         return Ok(text.to_owned());
     }
     let (header, _) = split_frontmatter(text).ok_or("无法解析附件信息")?;
-    let value = format!("images: {}", markdown::yaml_list(paths));
+    let value = format!("images: {}", yaml_list(paths));
     let mut updated = String::with_capacity(header.len());
     for line in header.split_inclusive('\n') {
         if line.split_once(':').is_some_and(|(key, _)| key.trim() == "images") {
@@ -84,7 +111,7 @@ pub(super) fn linked_assets(content: &str) -> Result<BTreeSet<String>> {
             continue;
         };
         let relative = link.trim_start_matches("../").trim_start_matches("./");
-        let Some(encoded) = relative.strip_prefix(ASSETS) else {
+        let Some(encoded) = asset_name(relative) else {
             continue;
         };
         if !safe_name(encoded) || encoded.contains(['#', '?', '\n', '\r']) {
@@ -105,8 +132,7 @@ pub(super) fn linked_assets(content: &str) -> Result<BTreeSet<String>> {
 fn references(content: &str, images: &[String]) -> Result<BTreeSet<String>> {
     let mut names = linked_assets(content)?;
     for image in images {
-        let name = image
-            .strip_prefix(ASSETS)
+        let name = asset_name(image)
             .filter(|s| safe_name(s))
             .ok_or("图片路径无效")?;
         names.insert(name.to_owned());
@@ -118,7 +144,7 @@ pub fn scan(root: &Path) -> Result<BTreeMap<String, Local>> {
     let mut paths = Vec::new();
     collect_markdown_files(root, 0, &mut paths)?;
     let mut entries = BTreeMap::new();
-    let labels = note_path(root, LABELS)?;
+    let labels = note_path(root, LABELS_PATH)?;
     if labels.try_exists()? {
         paths.push(labels)
     }
@@ -130,7 +156,7 @@ pub fn scan(root: &Path) -> Result<BTreeMap<String, Local>> {
             .to_owned();
         let raw = fs::read_to_string(note_path(root, &path)?)?;
         let revision;
-        let (key, text, assets) = if path == LABELS {
+        let (key, text, assets) = if path == LABELS_PATH {
             revision = digest(&raw);
             serde_json::from_str::<Vec<String>>(&raw)?;
             ("labels".to_owned(), raw, BTreeMap::new())
@@ -142,10 +168,10 @@ pub fn scan(root: &Path) -> Result<BTreeMap<String, Local>> {
                 let relative = Path::new(image).strip_prefix(root).unwrap_or(Path::new(image));
                 let name = relative
                     .to_str()
-                    .and_then(|s| s.strip_prefix(ASSETS))
+                    .and_then(asset_name)
                     .filter(|s| safe_name(s))
                     .ok_or_else(|| format!("请先将库外附件导入笔记库：{path}"))?;
-                portable.push(format!("{ASSETS}{name}"));
+                portable.push(format!("{ASSETS_DIR}/{name}"));
             }
             let text = images(&raw, &portable)?;
             let mut assets = BTreeMap::new();
@@ -184,7 +210,7 @@ pub fn validate_snapshot(root: &Path, doc: &Document) -> Result<String> {
     let path = note_path(root, &doc.path)?;
     let note = parse_note_markdown(&path, &doc.text);
     if references(&note.content, &note.images)? != doc.assets.keys().cloned().collect()
-        || doc.assets.values().any(|hash| !crate::sync::is_hash(hash))
+        || doc.assets.values().any(|hash| !is_hash(hash))
     {
         return Err("云端笔记身份或附件清单无效".into());
     }
@@ -211,7 +237,7 @@ fn local_text(root: &Path, doc: &Document) -> Result<String> {
     }
     let mut paths = parse_note_markdown(Path::new(&doc.path), &doc.text).images;
     for path in &mut paths {
-        let name = path.strip_prefix(ASSETS).ok_or("无效的图片路径")?;
+        let name = asset_name(path).ok_or("无效的图片路径")?;
         if !doc.assets.contains_key(name) {
             return Err("图片不在附件清单中".into());
         }

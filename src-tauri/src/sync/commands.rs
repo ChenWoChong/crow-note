@@ -1,4 +1,5 @@
-use super::{remote::Version, store::database, Engine, Remote, Report, Result, Store};
+use super::{remote::Version, Engine, Remote, Report, Result, Store};
+use crate::commands::vault::{is_markdown_file, sync_store::database, ASSETS_DIR, LABELS_PATH};
 use notify::{RecommendedWatcher, RecursiveMode, Watcher};
 use std::path::Path;
 use std::sync::Mutex;
@@ -41,20 +42,15 @@ mod token {
     }
 }
 
-pub fn existing_store(app: &AppHandle, root: &Path) -> Result<Option<Store>> {
-    let path = database(&app.path().app_data_dir()?, root)?;
-    path.try_exists()?.then(|| Store::open(&path)).transpose()
-}
-
 fn watch(app: AppHandle, root: &Path) -> Result<RecommendedWatcher> {
     let vault = root.to_owned();
     let mut watcher = notify::recommended_watcher(move |result: notify::Result<notify::Event>| {
         let Ok(event) = result else { return };
         if !event.kind.is_access()
             && event.paths.iter().any(|path| {
-                path.ends_with(super::LABELS)
-                    || path.starts_with(vault.join(".crow-note/assets"))
-                    || crate::commands::vault::is_markdown_file(path)
+                path.ends_with(LABELS_PATH)
+                    || path.starts_with(vault.join(ASSETS_DIR))
+                    || is_markdown_file(path)
             })
         {
             let _ = app.emit("crow-vault-changed", &vault);
@@ -70,7 +66,7 @@ pub fn cloud_status(app: AppHandle, vault_path: String) -> std::result::Result<O
         let root = Path::new(&vault_path);
         let mut watcher = WATCHER.lock().unwrap();
         *watcher = None;
-        let Some(store) = existing_store(&app, root)? else {
+        let Some(store) = Store::existing(&app.path().app_data_dir()?, root)? else {
             return Ok(None);
         };
         let Some((url, _)) = store.profile()? else {

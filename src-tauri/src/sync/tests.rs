@@ -1,7 +1,9 @@
 use super::*;
-use crate::commands::vault::{load_workspace, parse_note_markdown, save_note, save_note_image};
+use crate::commands::vault::{
+    load_workspace, parse_note_markdown, save_note, save_note_image, LABELS_PATH,
+};
 use crate::models::SaveNotePayload;
-use std::{fs, path::PathBuf};
+use std::{collections::BTreeMap, fs, path::PathBuf};
 use uuid::Uuid;
 
 struct Sandbox(PathBuf);
@@ -225,7 +227,7 @@ fn two_devices() -> Result<()> {
     };
     let b_text = |time, s| text(time, s).replace("/one/", "/two/");
     fs::write(&p, text(1, "甲\n\n乙"))?;
-    fs::write(a.root.join(LABELS), "[\"中文标签\"]")?;
+    fs::write(a.root.join(LABELS_PATH), "[\"中文标签\"]")?;
     assert_eq!(a.run(false)?.pushed, 2);
     assert_eq!(b.run(false)?.pulled, 2);
     assert_eq!(fs::read_to_string(&q)?, b_text(1, "甲\n\n乙"));

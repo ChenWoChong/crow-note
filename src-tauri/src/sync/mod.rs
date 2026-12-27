@@ -3,45 +3,17 @@
 mod commands;
 mod merge;
 mod remote;
-mod store;
 
-use crate::commands::vault::replica::{self, Local};
+use crate::commands::vault::{
+    digest,
+    replica::{self, is_hash, Document, Local, Result},
+    sync_store::Store,
+};
 pub use commands::*;
 use remote::{Change, Remote};
-use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
-use std::collections::{BTreeMap, BTreeSet};
+use serde::Serialize;
+use std::collections::BTreeSet;
 use std::path::Path;
-pub(crate) use store::Store;
-
-pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
-pub const LABELS: &str = ".crow-note/labels.json";
-
-pub fn digest(bytes: impl AsRef<[u8]>) -> String {
-    use std::fmt::Write;
-    let mut hex = String::with_capacity(64);
-    for byte in Sha256::digest(bytes) {
-        write!(hex, "{byte:02x}").unwrap();
-    }
-    hex
-}
-
-pub(crate) fn is_hash(s: &str) -> bool {
-    s.len() == 64 && s.bytes().all(|c| c.is_ascii_hexdigit())
-}
-
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct Document {
-    pub path: String,
-    pub text: String,
-    pub assets: BTreeMap<String, String>,
-}
-
-impl Document {
-    pub(crate) fn is_labels(&self) -> bool {
-        self.path == LABELS
-    }
-}
 
 #[derive(Default, Debug, Serialize)]
 pub struct Report {

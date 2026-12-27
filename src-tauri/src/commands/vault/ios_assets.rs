@@ -1,4 +1,4 @@
-use super::replica;
+use super::{replica, ASSETS_DIR};
 use std::path::Path;
 
 const ROOTS: [&str; 2] = [
@@ -41,7 +41,7 @@ pub(super) fn resolve(note: &Path, images: &mut [String]) {
             || old.parent() != current.parent()
             || path
                 .parent()
-                .is_none_or(|p| p != old.join(root).join(".crow-note/assets"))
+                .is_none_or(|p| p != old.join(root).join(ASSETS_DIR))
         {
             continue;
         }

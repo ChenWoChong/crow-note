@@ -6,14 +6,16 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use sha2::{Digest, Sha256};
 use tauri::{AppHandle, Manager};
 use uuid::Uuid;
 
 use crate::models::{Note, NoteWorkspace, SaveNotePayload};
-use crate::sync::{digest, Store};
+use sync_store::Store;
 
 mod markdown;
 pub(crate) mod replica;
+pub(crate) mod sync_store;
 
 pub(crate) use markdown::{parse_note_markdown, split_frontmatter};
 use markdown::serialize_note_markdown;
@@ -44,9 +46,18 @@ pub(crate) mod ios_demo;
 mod ios_assets;
 
 const META_DIR: &str = ".crow-note";
-const LABELS_FILE: &str = "labels.json";
-const ASSETS_DIR: &str = "assets";
+pub(crate) const LABELS_PATH: &str = ".crow-note/labels.json";
+pub(crate) const ASSETS_DIR: &str = ".crow-note/assets";
 const MARKDOWN_EXTS: &[&str] = &["md", "markdown", "mdown", "mkd", "mdx"];
+
+pub(crate) fn digest(bytes: impl AsRef<[u8]>) -> String {
+    use std::fmt::Write;
+    let mut hex = String::with_capacity(64);
+    for byte in Sha256::digest(bytes) {
+        write!(hex, "{byte:02x}").unwrap();
+    }
+    hex
+}
 
 fn now_millis() -> u64 {
     SystemTime::now()
@@ -95,7 +106,7 @@ fn sanitize_slug(raw: &str) -> String {
 }
 
 fn read_labels_file(vault_dir: &Path) -> Vec<String> {
-    let path = vault_dir.join(META_DIR).join(LABELS_FILE);
+    let path = vault_dir.join(LABELS_PATH);
     if let Ok(raw) = fs::read_to_string(&path) {
         if let Ok(parsed) = serde_json::from_str::<Vec<String>>(&raw) {
             return parsed;
@@ -108,7 +119,7 @@ fn write_labels_file(vault_dir: &Path, labels: &[String]) -> Result<(), String> 
     let meta_dir = vault_dir.join(META_DIR);
     fs::create_dir_all(&meta_dir)
         .map_err(|e| format!("无法创建配置目录 {}: {e}", meta_dir.display()))?;
-    let path = meta_dir.join(LABELS_FILE);
+    let path = vault_dir.join(LABELS_PATH);
     let json = serde_json::to_string_pretty(labels)
         .map_err(|e| format!("序列化标签失败: {e}"))?;
     atomic_write(&path, json.as_bytes()).map_err(|e| format!("保存标签配置失败: {e}"))
@@ -204,7 +215,7 @@ fn cleanup_unused_assets(vault_dir: &Path, candidate_paths: &[String]) {
     if candidate_paths.is_empty() {
         return;
     }
-    let assets_dir = vault_dir.join(META_DIR).join(ASSETS_DIR);
+    let assets_dir = vault_dir.join(ASSETS_DIR);
     if vault_dir.join(META_DIR).is_symlink() || assets_dir.is_symlink() {
         return;
     }
@@ -383,7 +394,8 @@ pub fn delete_note_forever(app: AppHandle, vault_path: String, path: PathBuf, re
 #[tauri::command]
 pub fn empty_trash(app: AppHandle, vault_path: String, targets: Vec<DeleteTarget>) -> Result<(), String> {
     let root = Path::new(&vault_path);
-    let store = crate::sync::existing_store(&app, root).map_err(|e| e.to_string())?;
+    let data = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    let store = Store::existing(&data, root).map_err(|e| e.to_string())?;
     delete_confirmed(root, targets, store.as_ref())
 }
 
@@ -469,7 +481,7 @@ pub fn save_note_image(
 ) -> Result<String, String> {
     let _guard = WRITES.lock().map_err(|e| e.to_string())?;
     let vault_dir = PathBuf::from(&vault_path);
-    let assets_dir = vault_dir.join(META_DIR).join(ASSETS_DIR);
+    let assets_dir = vault_dir.join(ASSETS_DIR);
     fs::create_dir_all(&assets_dir)
         .map_err(|e| format!("无法创建图片资源目录 {}: {e}", assets_dir.display()))?;
 
@@ -580,6 +592,45 @@ mod tests {
         fs::write(&other, "---\ntrashed: true\n---\n[图](.crow-note/assets/%E5%9B%BE.png)").unwrap();
         delete(&raw).unwrap();
         assert!(!path.exists() && other.exists() && image.exists());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn confirmed_deletion_uses_the_persisted_id_only_while_connected() {
+        let root = std::env::temp_dir().join(Uuid::new_v4().to_string());
+        fs::create_dir(&root).unwrap();
+        let path = root.join("local.md");
+        let raw = "---\nid: abc\ntrashed: true\n---\nold";
+        fs::write(&path, raw).unwrap();
+        // Pin the stored key for "abc" and the exact wire bytes independently of the encoder.
+        let id = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+        let document = &replica::scan(&root).unwrap()[id].doc;
+        let body = serde_json::to_string(document).unwrap();
+        assert_eq!(
+            body,
+            r#"{"path":"local.md","text":"---\nid: abc\ntrashed: true\n---\nold","assets":{}}"#
+        );
+
+        let db = sync_store::database(&root, &root).unwrap();
+        assert!(Store::existing(&root, &root).unwrap().is_none());
+        assert!(!db.exists());
+        let mut store = Store::open(&db).unwrap();
+        store.connect("https://test", "vault", true).unwrap();
+        store.acknowledge(id, 1, Some(&body), false).unwrap();
+        let target = |text: &str| DeleteTarget { path: path.clone(), revision: digest(text) };
+        assert!(delete_confirmed(&root, vec![target("stale")], Some(&store)).is_err());
+        assert!(store.deletions().unwrap().is_empty() && path.exists());
+        store.disconnect().unwrap();
+        delete_confirmed(&root, vec![target(raw)], Some(&store)).unwrap();
+        assert!(store.deletions().unwrap().is_empty() && !path.exists());
+        store.connect("https://test", "vault", false).unwrap();
+        fs::write(&path, raw).unwrap();
+        delete_confirmed(&root, vec![target(raw)], Some(&store)).unwrap();
+        drop(store);
+        assert!(!path.exists());
+        let reopened = Store::existing(&root, &root).unwrap().unwrap();
+        assert_eq!(reopened.deletions().unwrap(), [id]);
+        drop(reopened);
         fs::remove_dir_all(root).unwrap();
     }
 

@@ -1,5 +1,5 @@
 //! Simulator-only library. Its location is fixed by the app, never by a selected vault.
-use super::{now_millis, parse_note_markdown, serialize_note_markdown, ASSETS_DIR, META_DIR};
+use super::{now_millis, parse_note_markdown, serialize_note_markdown, ASSETS_DIR};
 use std::{fs, io, path::Path};
 
 pub(crate) fn prepare(app_data: &Path) -> io::Result<()> {
@@ -54,8 +54,8 @@ pub(crate) fn prepare(app_data: &Path) -> io::Result<()> {
             "bookshop" => note.color = "sand".into(),
             "coffee" => note.color = "clay".into(),
             "logo" => {
-                let assets = Path::new(META_DIR).join(ASSETS_DIR);
-                fs::create_dir_all(staging.join(&assets))?;
+                let assets = Path::new(ASSETS_DIR);
+                fs::create_dir_all(staging.join(assets))?;
                 let icons: [(&str, &[u8]); 2] = [
                     ("crow.png", include_bytes!("../../../../public/crow.png")),
                     (

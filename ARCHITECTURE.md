@@ -14,8 +14,8 @@
    └─ lib/tauri.ts
       ├─ 浏览器 → localStorage 模拟工作区
       └─ 原生 IPC → Rust
-         ├─ vault → Markdown、标签与附件
-         └─ sync  → 本机进度、版本合并、HTTPS 服务
+         ├─ vault → Markdown、标签、附件与本机同步进度
+         └─ sync  → 调用 vault，合并版本并访问 HTTPS 服务
 ```
 
 ### 分层边界
@@ -26,7 +26,8 @@
 | 工作区 | [useNoteVault](src/hooks/useNoteVault.ts) 负责加载、增删改查、路由、主题、排序、选择、撤销，是唯一调用适配层的业务入口。路径、笔记、标签按同一快照发布。切换库时更换会话，即使切回同一路径也忽略旧会话的异步回执。[useCloudSync](src/hooks/useCloudSync.ts) 接收注入的接口，切换笔记库时清除定时器和监听器，忽略旧库返回的结果 |
 | 草稿与交互 | [useCardDrafts](src/hooks/useCardDrafts.ts) 管理本机草稿，不写正式文件。[useCardMarquee](src/hooks/useCardMarquee.ts) 捕获指针并处理边缘滚动，[cardMarquee](src/lib/cardMarquee.ts) 计算包含屏外部分的交集，命中 ID 交还工作区。设置中的搜索、分类和焦点只留在本次会话 |
 | 适配与工具 | [tauri.ts](src/lib/tauri.ts) 集中原生调用和浏览器回退，不持有 React 状态。[notes.ts](src/lib/notes.ts) 处理路由、颜色、链接、摘要与空卡判定。其中 `resolveImageSrc` 和 `resolveMarkdownImage` 只为显示图片使用 `isTauri` / `convertFileSrc`。[shortcuts.ts](src/lib/shortcuts.ts) 管理键盘约定，[brand.ts](src/lib/brand.ts) 定义名称和键前缀 |
-| 原生端 | [lib.rs](src-tauri/src/lib.rs) 装配插件与命令。[models.rs](src-tauri/src/models.rs) 只定义数据结构。[vault.rs](src-tauri/src/commands/vault.rs) 与 [replica.rs](src-tauri/src/commands/vault/replica.rs) 处理文件与附件，共用 [markdown.rs](src-tauri/src/commands/vault/markdown.rs) 的编解码和文件头边界。[sync](src-tauri/src/sync/) 管理网络、合并、进度和凭据，网络等待期间不持有本地文件写锁 |
+| 文件存储 | [vault.rs](src-tauri/src/commands/vault.rs) 定义文件指纹和受管路径。[replica.rs](src-tauri/src/commands/vault/replica.rs) 处理可移植文档与附件。两者共用 [markdown.rs](src-tauri/src/commands/vault/markdown.rs) 的编解码和文件头边界。[sync_store.rs](src-tauri/src/commands/vault/sync_store.rs) 存放本机同步进度和删除记录 |
+| 原生入口与同步 | [lib.rs](src-tauri/src/lib.rs) 装配插件与命令。[models.rs](src-tauri/src/models.rs) 只定义数据结构。[sync](src-tauri/src/sync/) 单向调用文件存储，管理网络、合并和凭据，网络等待期间不持有本地文件写锁 |
 | 同步服务 | [Cloudflare Worker](cloudflare/worker.js) 对应一个个人库。每个库的 SQLite Durable Object 保存版本、删除标记、附件和引用，在同一事务中校验版本并提交 |
 
 桌面和浏览器入口为 [index.html](index.html)。前端使用 React 19、TypeScript 7、Vite 8、Oxlint、Milkdown Crepe 和 Lucide。Maia 组件只依赖基础交互与样式，Base UI 与 Tailwind CSS 4 的边界见[设计规范](DESIGN.md#组件选用)。原生端使用 Tauri 2、Rust 2021、serde 和系统对话框插件 `tauri-plugin-dialog`。版本以 [package.json](package.json) 和 [Cargo.toml](src-tauri/Cargo.toml) 为准。

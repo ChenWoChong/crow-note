@@ -1,4 +1,7 @@
-use super::{digest, Document, Result};
+use super::{
+    digest,
+    replica::{Document, Result},
+};
 use rusqlite::{params, Connection, OptionalExtension};
 use std::path::{Path, PathBuf};
 
@@ -17,6 +20,12 @@ pub fn database(data: &Path, vault: &Path) -> Result<PathBuf> {
 }
 
 impl Store {
+    // Checking status and deleting local notes must not create a sync database.
+    pub fn existing(data: &Path, vault: &Path) -> Result<Option<Self>> {
+        let path = database(data, vault)?;
+        path.try_exists()?.then(|| Self::open(&path)).transpose()
+    }
+
     pub fn open(path: &Path) -> Result<Self> {
         std::fs::create_dir_all(path.parent().ok_or("同步记录目录无效")?)?;
         let db = Connection::open(path)?;
