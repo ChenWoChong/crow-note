@@ -8,10 +8,11 @@ import { Button } from '../components/ui/button'
 import { NoteMilkdown, type EditorFormat, type NoteFormatAction } from '../components/NoteMilkdown'
 import { documentLength } from '../lib/documentText'
 import { getNoteSurface, stripMarkdownSyntax } from '../lib/notes'
-import { hasPrimaryModifier, isComposing } from '../lib/shortcuts'
+import { hasPrimaryModifier } from '../lib/shortcuts'
 import { captureActions, type CaptureProps } from './captureActions'
 import { IconButton, Row, Sheet } from './Controls'
 import { feedback } from './device'
+import { allowEditorShortcut } from './feedActions'
 import { Metadata } from './Metadata'
 import { Photos } from './Photos'
 import { PhoneTags } from './PhoneTags'
@@ -73,7 +74,7 @@ function QuickEditor({ vault, open, reset, covered, hidden, setHidden }: QuickPr
     editor.current?.exec(action)
     editor.current?.focus()
   }
-  const submit = async (archive?: boolean) => {
+  const submit = async (archive?: boolean, another = false) => {
     if (busy || lock.current || !canSend) return
     lock.current = true
     closePanel()
@@ -84,6 +85,7 @@ function QuickEditor({ vault, open, reset, covered, hidden, setHidden }: QuickPr
       if (saved?.archived) vault.showToast('已保存并归档', () => void vault.toggleArchive(saved))
       else vault.showToast('已保存')
       reset()
+      if (another) create()
     } else {
       lock.current = false
     }
@@ -95,9 +97,18 @@ function QuickEditor({ vault, open, reset, covered, hidden, setHidden }: QuickPr
         data-stack={Math.min(2, Math.max(0, vault.drafts.cards.length - 1))}
         style={{ backgroundColor: getNoteSurface(draft.color) }} aria-busy={busy} onPasteCapture={images.onPaste}
         onKeyDown={event => {
-          if (event.key === 'Enter' && hasPrimaryModifier(event.nativeEvent) && !isComposing(event.nativeEvent)) {
+          if (!allowEditorShortcut(event.nativeEvent)) return
+          if (event.key === 'Escape' && event.target instanceof HTMLElement) {
             event.preventDefault()
-            void submit()
+            event.target.blur()
+          }
+          if (!hasPrimaryModifier(event.nativeEvent) || busy) return
+          const another = event.code === 'KeyN'
+          if (event.key === 'Enter' || event.code === 'KeyS' || another) {
+            event.preventDefault()
+            if (event.repeat) return
+            if (another && !canSend) create()
+            else void submit(undefined, another)
           }
         }}>
         <div className="cn-ios-quick-header" role="group" aria-label="速记插入与操作"

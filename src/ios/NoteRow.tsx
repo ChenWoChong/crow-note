@@ -1,10 +1,12 @@
 import {
   Archive, ArchiveRestore, ChevronDown, ChevronUp, Circle, CircleCheck, Ellipsis, Pencil, Pin, RotateCcw, Trash2,
 } from 'lucide-react'
-import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type TouchEvent } from 'react'
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type TouchEvent } from 'react'
 import { CardLinks } from '../components/CardLinks'
 import { clipPreviewControls, useCardTasks, useMarkdownPreview } from '../hooks/useMarkdownPreview'
 import { getNoteSurface, indexTitle, stripMarkdownSyntax } from '../lib/notes'
+import { hasPrimaryModifier, isComposing } from '../lib/shortcuts'
+import { groupMove } from './feedActions'
 import { dayKey } from '../lib/noteDate'
 import type { Note } from '../types/note'
 import { highlight } from './highlight'
@@ -166,8 +168,45 @@ export function NoteRow({ vault, note, covered, revealed, reveal, more, confirmD
     try { await operation() } finally { setBusy(false) }
   }
 
+  const rowKey = (event: KeyboardEvent<HTMLElement>) => {
+    const { target, currentTarget, nativeEvent, code, key, shiftKey } = event
+    if (target !== currentTarget || event.defaultPrevented || event.altKey ||
+        hasPrimaryModifier(nativeEvent) || isComposing(nativeEvent) || covered) return
+    const run = (action: () => void) => {
+      event.preventDefault()
+      if (!event.repeat && !busy) action()
+    }
+    if (!shiftKey && code === 'KeyX' && !note.trashed) return run(() => {
+      if (vault.selecting) vault.toggleSelectNote(note.id)
+      else {
+        vault.beginSelection(note.id)
+        currentTarget.focus({ preventScroll: true })
+      }
+    })
+    if (vault.selecting) return
+    if (key === 'Enter') return run(!compact && canExpand ? toggleExpanded : open)
+    if (note.trashed) return
+    if (shiftKey && (code === 'KeyJ' || code === 'KeyK')) {
+      const order = groupMove(vault, note)
+      if (order) run(() => void perform(async () => {
+        await order.move(code === 'KeyJ' ? 1 : -1)
+        requestAnimationFrame(() => {
+          if (document.activeElement !== document.body && document.activeElement !== currentTarget) return
+          currentTarget.focus({ preventScroll: true })
+          currentTarget.scrollIntoView({ block: 'nearest' })
+        })
+      }))
+    } else if (key === 'Delete' || key === 'Backspace' || key === '#') {
+      run(() => void perform(() => vault.moveToTrash(note)))
+    } else if (!shiftKey) {
+      if (key === 'F2') run(() => vault.setActiveNoteId(note.id, 'edit'))
+      if (code === 'KeyF') run(() => void perform(() => vault.patchNote(note, { pinned: !note.pinned, archived: false })))
+      if (code === 'KeyE') run(() => void perform(() => vault.toggleArchive(note)))
+    }
+  }
+
   return (
-    <article className="cn-ios-swipe" id={'ios-note-' + note.id} data-revealed={revealed} aria-label={note.title || '笔记'}>
+    <article className="cn-ios-swipe" tabIndex={-1} onKeyDown={rowKey} id={'ios-note-' + note.id} data-revealed={revealed} aria-label={note.title || '笔记'}>
       <div className="cn-ios-swipe-options" inert={!revealed} aria-hidden={!revealed}>
         <button disabled={busy} onClick={() => void perform(() => note.trashed
           ? vault.restoreFromTrash(note) : vault.toggleArchive(note))}>

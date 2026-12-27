@@ -8,6 +8,7 @@ import { getColorLabel, getNoteSurface, routeTitle } from '../lib/notes'
 import type { SearchTypeFilter } from '../types/note'
 import { IconButton, Row, Sheet } from './Controls'
 import type { Vault } from './device'
+import { searchFeed } from './feedActions'
 import { PhoneTags } from './PhoneTags'
 
 const kinds: [SearchTypeFilter, string, LucideIcon][] = [
@@ -41,14 +42,6 @@ export function FeedHeader({ vault, navigate, changeView }: ViewProps & { naviga
   const home = vault.route.kind === 'home'
   const title = home ? '全部笔记' : routeTitle(vault.route)
   const close = () => setPanel(null)
-  const search = () => {
-    vault.setRoute({ kind: 'search' })
-    // Keep facets when refining a filtered feed with a keyword.
-    vault.setDateFilter(vault.dateFilter)
-    vault.setTypeFilter(vault.typeFilter)
-    vault.setLabelFilter(vault.labelFilter)
-    vault.setColorFilter(vault.colorFilter)
-  }
   return (
     <>
       <header className="cn-ios-header cn-ios-timeline">
@@ -63,7 +56,7 @@ export function FeedHeader({ vault, navigate, changeView }: ViewProps & { naviga
         </h1>
         <ViewSwitch vault={vault} changeView={changeView} />
         <div className="cn-ios-find">
-          <button aria-label="搜索" onClick={search}><Search size={20} /><span>搜索</span></button>
+          <button aria-label="搜索" onClick={() => searchFeed(vault)}><Search size={20} /><span>搜索</span></button>
           {vault.route.kind !== 'trash' && (
             <IconButton label="打开筛选" icon={ListFilter} data-active={vault.hasSearchCriteria}
               aria-expanded={panel === 'filters'} onClick={() => setPanel('filters')} />

@@ -27,6 +27,7 @@ import { usePhoneOutline } from './PhoneOutline'
 import { TouchChecklist } from './TouchChecklist'
 import { slideOut, useBackSwipe } from './useBackSwipe'
 import { useDraft } from './useDraft'
+import { allowEditorShortcut } from './feedActions'
 import { useDraftPlace } from './useDraftPlace'
 import { useCaretScroll } from './useViewport'
 
@@ -159,10 +160,10 @@ export function Editor({ vault, note, initial, files, resume, mode, close }: Edi
         aria-label={readOnly ? '查看笔记' : note ? '编辑笔记' : '新建笔记'}
         onPasteCapture={readOnly ? undefined : images.onPaste} {...swipe}
         onKeyDown={(event) => {
-          if (isComposing(event.nativeEvent) || !hasPrimaryModifier(event.nativeEvent)) return
+          if (!allowEditorShortcut(event.nativeEvent) || !hasPrimaryModifier(event.nativeEvent)) return
           if (event.key === 'Enter' || event.code === 'KeyS') {
             event.preventDefault()
-            if (note || hasContent) void finish('save')
+            if (!event.repeat && !readOnly && (note || hasContent)) void finish('save')
           }
         }}>
         <header className="cn-ios-header cn-ios-document-header">

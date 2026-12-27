@@ -3743,6 +3743,31 @@ body,
   color: var(--cn-text-secondary);
 }
 
+.cn-ios-keys > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 10px;
+  font-size: 15px;
+}
+
+.cn-ios-keys kbd {
+  border: 1px solid var(--cn-ios-line);
+  border-radius: 6px;
+  padding: 3px 7px;
+  color: var(--cn-text-secondary);
+  white-space: nowrap;
+  font: inherit;
+  font-size: 14px;
+}
+
+.cn-ios-move {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+}
+
 .cn-ios-sheet-body {
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -4302,6 +4327,11 @@ body,
 }
 
 .cn-ios-feed + .cn-ios-feed { margin-top: 16px; }
+
+.cn-ios-swipe:focus-visible {
+  outline: 2px solid var(--cn-ios-accent);
+  outline-offset: -2px;
+}
 
 .cn-ios-swipe {
   border-radius: var(--cn-radius-panel);

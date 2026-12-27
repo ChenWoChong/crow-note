@@ -520,6 +520,42 @@ final class CrowNoteUITests: XCTestCase {
         XCTAssertTrue(control("打开导航").waitForExistence(timeout: 6))
     }
 
+    func testFeedGroupOrderAndKeyboardHelp() {
+        tap("列表视图")
+        // First unpinned row in the demo. Read its current label so that
+        // earlier capture tests can add notes without changing this test.
+        let menus = app.buttons.matching(NSPredicate(format: "label == '更多操作'"))
+        let first = menus.element(boundBy: 1)
+        let second = menus.element(boundBy: 2)
+        XCTAssertTrue(second.waitForExistence(timeout: 6))
+        let y = first.frame.midY
+        let row = app.buttons.allElementsBoundByIndex.first {
+            $0.frame.contains(CGPoint(x: app.frame.midX, y: y)) && !$0.label.isEmpty
+        }
+        guard let title = row?.label else { return XCTFail("无法定位第一条未固定笔记") }
+        first.tap()
+        let down = control("下移笔记")
+        XCTAssertTrue(down.waitForExistence(timeout: 5))
+        XCTAssertFalse(control("上移笔记").isEnabled)
+        XCTAssertGreaterThanOrEqual(down.frame.height, 44)
+        capture("NoteOrder")
+        down.tap()
+        let moved = app.buttons[title]
+        let below = NSPredicate { _, _ in moved.exists && moved.frame.midY > y + 20 }
+        wait(for: [expectation(for: below, evaluatedWith: moved)], timeout: 6)
+        second.tap()
+        tap("上移笔记")
+        let original = NSPredicate { _, _ in moved.exists && abs(moved.frame.midY - y) < 3 }
+        wait(for: [expectation(for: original, evaluatedWith: moved)], timeout: 6)
+        tap("卡片视图")
+        settings()
+        tap("外接键盘")
+        XCTAssertTrue(app.staticTexts["前后浏览笔记"].waitForExistence(timeout: 5))
+        capture("PhoneKeys")
+        tap("关闭")
+        tap("返回首页")
+    }
+
     func testFeedSortingAndFilters() {
         XCTAssertTrue(app.buttons["保存速记"].waitForExistence(timeout: 10))
         point(0.5, 0.78).press(forDuration: 0.05, thenDragTo: point(0.5, 0.24))

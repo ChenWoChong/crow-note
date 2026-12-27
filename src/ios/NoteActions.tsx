@@ -1,5 +1,5 @@
 import {
-  Archive, ArchiveRestore, CircleCheck, Copy, Hash, Palette, Pencil, Pin, PinOff, RotateCcw, Trash2,
+  Archive, ArchiveRestore, ArrowDown, ArrowUp, CircleCheck, Copy, Hash, Palette, Pencil, Pin, PinOff, RotateCcw, Trash2,
 } from 'lucide-react'
 import { useState } from 'react'
 import { ConfirmDialog } from '../components/ConfirmDialog'
@@ -7,6 +7,7 @@ import type { Note } from '../types/note'
 import { copyNoteText, documentLength } from '../lib/documentText'
 import { Row, Sheet } from './Controls'
 import type { OpenMode, Vault } from './device'
+import { groupMove } from './feedActions'
 
 export function TrashConfirmation({ vault, note, close }: {
   vault: Vault
@@ -35,6 +36,7 @@ export function NoteActions({ vault, note, close, detail = false }: {
   detail?: boolean
 }) {
   const [confirm, setConfirm] = useState(false)
+  const order = !detail && groupMove(vault, note)
   const edit = (mode: OpenMode) => {
     if (note.trashed) return
     close()
@@ -61,6 +63,10 @@ export function NoteActions({ vault, note, close, detail = false }: {
               onClick={() => run(() => vault.patchNote(note, { pinned: !note.pinned, archived: false }))}>
               {note.pinned ? '取消置顶' : '置顶'}
             </Row>}
+            {order && <div className="cn-ios-move" role="group" aria-label="调整组内顺序">
+              <Row icon={ArrowUp} disabled={!order.up} onClick={() => run(() => order.move(-1))}>上移笔记</Row>
+              <Row icon={ArrowDown} disabled={!order.down} onClick={() => run(() => order.move(1))}>下移笔记</Row>
+            </div>}
             <Row icon={note.archived ? ArchiveRestore : Archive} onClick={() => run(async () => {
               if (await vault.toggleArchive(note) && detail) vault.setActiveNoteId(null)
             })}>

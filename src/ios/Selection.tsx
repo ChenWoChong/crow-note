@@ -109,17 +109,17 @@ export function SelectionBar({ vault }: { vault: Vault }) {
     <>
       <div className="cn-ios-batch" aria-busy={busy}>
         <BottomBar label="批量操作">
-          <button disabled={disabled} onClick={() => void update(() => ({ pinned: !pinned, archived: false }),
+          <button data-batch="pin" disabled={disabled} onClick={() => void update(() => ({ pinned: !pinned, archived: false }),
             pinned ? '已取消置顶' : '已置顶')}>
             {pinned ? <PinOff size={21} /> : <Pin size={21} />}{pinned ? '取消置顶' : '置顶'}
           </button>
           <button disabled={disabled} onClick={() => setPanel('labels')}><Hash size={21} />标签</button>
           <button disabled={disabled} onClick={() => setPanel('color')}><Palette size={21} />背景色</button>
-          <button disabled={disabled} onClick={() => void update(() => ({ archived: !archived, pinned: false }),
+          <button data-batch="archive" disabled={disabled} onClick={() => void update(() => ({ archived: !archived, pinned: false }),
             archived ? '已取消归档' : '已归档')}>
             {archived ? <ArchiveRestore size={21} /> : <Archive size={21} />}{archived ? '取消归档' : '归档'}
           </button>
-          <button disabled={disabled} onClick={() => { feedback('impact'); setPanel('trash') }}>
+          <button data-batch="trash" disabled={disabled} onClick={() => { feedback('impact'); setPanel('trash') }}>
             <Trash2 size={21} />回收站
           </button>
         </BottomBar>

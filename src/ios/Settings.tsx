@@ -1,10 +1,11 @@
-import { Check, ChevronLeft, ChevronRight, Folder, Library, Moon, Smartphone, Sun, Tags } from 'lucide-react'
+import { Check, ChevronLeft, ChevronRight, Folder, Keyboard, Library, Moon, Smartphone, Sun, Tags } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { EditLabelsModal } from '../components/EditLabelsModal'
 import { useModalFocus } from '../hooks/useModalFocus'
 import type { Appearance, PhoneLibrary, PhonePreferences } from '../hooks/usePhonePreferences'
 import { IconButton, Row } from './Controls'
 import type { Vault } from './device'
+import { PhoneKeys } from './PhoneKeys'
 import { slideOut, useBackSwipe } from './useBackSwipe'
 
 const appearances = [
@@ -18,12 +19,13 @@ export function Settings({ vault, preferences, close }: {
   preferences: PhonePreferences
   close: () => void
 }) {
+  const [keys, setKeys] = useState(false)
   const [labels, setLabels] = useState(false)
   const { appearance, simulator, library } = preferences
   const demo = library === 'demo'
   const root = useRef<HTMLDivElement>(null)
   async function back() {
-    if (labels) return
+    if (labels || keys) return
     await slideOut(root.current)
     close()
   }
@@ -68,8 +70,13 @@ export function Settings({ vault, preferences, close }: {
               trailing={<>{vault.labels.length}<ChevronRight size={17} /></>} onClick={() => setLabels(true)}>管理标签</Row>
           </div>
           <p>{vault.notes.filter(note => !note.trashed).length} 条笔记，含归档。回收站内的笔记单独保留。</p>
+          <h2 className="cn-ios-section">使用帮助</h2>
+          <div className="cn-ios-group">
+            <Row icon={Keyboard} trailing={<ChevronRight size={17} />} onClick={() => setKeys(true)}>外接键盘</Row>
+          </div>
         </div>
       </div>
+      {keys && <PhoneKeys close={() => setKeys(false)} />}
       {labels && <EditLabelsModal labels={vault.labels} onClose={() => setLabels(false)}
         onCreateLabel={vault.addLabel} onRenameLabel={vault.renameLabel} onDeleteLabel={vault.deleteLabel} />}
     </>

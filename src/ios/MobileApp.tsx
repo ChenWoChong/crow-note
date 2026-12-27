@@ -13,6 +13,8 @@ import { PhotoViewer } from './Photos'
 import { FeedHeader, SearchHeader } from './Search'
 import { SelectionBar, SelectionHeader } from './Selection'
 import { Settings } from './Settings'
+import { PhoneKeys } from './PhoneKeys'
+import { useFeedKeys } from './useFeedKeys'
 import { useFeedPosition } from './useFeedPosition'
 import { useViewport } from './useViewport'
 
@@ -41,7 +43,7 @@ function PhoneWorkspace({ preferences, editor }: { preferences: PhonePreferences
   const [picture, setPicture] = useState('')
   const [picking, setPicking] = useState(false)
   const selecting = workspace.route.kind !== 'trash' && (picking || workspace.selectedIds.length > 0)
-  const [page, setPage] = useState<'navigation' | 'settings' | 'drafts' | null>(null)
+  const [page, setPage] = useState<'navigation' | 'settings' | 'drafts' | 'keys' | null>(null)
   const [creation, setCreation] = useState<Creation | null>(null)
   const covered = Boolean(detail || creation || page)
   const { list, remember } = useFeedPosition(covered, workspace.viewMode, selecting)
@@ -77,6 +79,8 @@ function PhoneWorkspace({ preferences, editor }: { preferences: PhonePreferences
     remember(true)
     vault.setViewMode(view)
   }
+
+  useFeedKeys({ vault, list, canCreate: Boolean(canCreate && Editor), open: setCreation, changeView, settings: setPage })
 
   const closeCreation = (id?: string) => {
     setCreation(null)
@@ -118,6 +122,7 @@ function PhoneWorkspace({ preferences, editor }: { preferences: PhonePreferences
         settings={() => setPage('settings')} close={() => setPage(null)} />}
       {page === 'drafts' && <DraftShelf vault={vault} open={draft => { setPage(null); setCreation(draft) }}
         close={() => setPage(null)} reset={resetComposer} />}
+      {page === 'keys' && <PhoneKeys close={() => setPage(null)} />}
       {page === 'settings' && <Settings vault={vault} preferences={preferences}
         close={() => { resetComposer(); setPage(null) }} />}
       {editor === null && <div className="cn-ios-notice" role="alert">
