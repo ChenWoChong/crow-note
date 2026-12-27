@@ -783,3 +783,78 @@ test('卡片空格勾选原位更新，保留当前焦点、后续 Tab 顺序和
   assert.equal(await card.getAttribute('data-expanded'), 'false')
   assert.equal((await storedNote(page)).content, content.replaceAll('[ ]', '[x]'))
 })
+
+// Exercise the production IPC branch without opening real note directories.
+async function nativeWorkspace(page) {
+  await page.addInitScript(() => {
+    const original = JSON.parse(localStorage.getItem('crow-note:browser-workspace-v1'))
+    window.isTauri = true
+    window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener() {} }
+    window.__TAURI_INTERNALS__ = {
+      transformCallback: () => 1,
+      async invoke(command, { vaultPath, payload }) {
+        switch (command) {
+          case 'plugin:path|resolve_directory': return '/local'
+          case 'get_default_vault': return original.vaultPath
+          case 'plugin:dialog|open': return '/other'
+          case 'load_workspace':
+            if (vaultPath === '/missing') throw new Error('已移走')
+            if (vaultPath === original.vaultPath) return original
+            return { vaultPath, labels: [], notes: [{ ...original.notes[0], path: '/other/0.md', title: '新库' }] }
+          case 'save_note': return window.save(payload)
+          case 'cloud_status':
+          case 'plugin:event|listen':
+          case 'plugin:event|unlisten': return null
+          default: throw new Error(command)
+        }
+      },
+    }
+  })
+  await page.reload()
+  await page.getByRole('heading', { name: 'Prerequisites' }).first().waitFor()
+}
+
+test('记忆库失效后回到默认库，切库隔离同 ID 笔记和迟到的保存错误', async t => {
+  const page = await open(t, { mode: 'grid' })
+  await page.evaluate(() => localStorage.setItem('crow-note:last-vault', '/missing'))
+  await nativeWorkspace(page)
+  assert.equal(await page.evaluate(() => localStorage.getItem('crow-note:last-vault')), '/local/Crow Note')
+  await page.evaluate(() => {
+    window.save = () => new Promise((_, reject) => { window.failOld = () => reject(new Error('旧库写入失败')) })
+  })
+  const card = page.locator('article[data-note-id="0"]')
+  await card.hover()
+  await card.getByRole('button', { name: '置顶笔记' }).click()
+  await page.getByRole('button', { name: '设置', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: '设置', exact: true })
+  await dialog.getByRole('button', { name: '切换', exact: true }).click()
+  await dialog.getByText('/other', { exact: true }).waitFor()
+  await page.locator('.cn-composer-frame .ProseMirror').waitFor()
+  await page.keyboard.press('Escape')
+  await dialog.waitFor({ state: 'hidden' })
+  await page.evaluate(async () => {
+    window.failOld()
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+  })
+  await card.getByText('新库', { exact: true }).waitFor()
+  assert.equal(await page.getByRole('alert').count(), 0)
+})
+
+test('两篇笔记的并行保存逆序完成时，工作区保留两次写入', async t => {
+  const page = await open(t, { mode: 'grid' })
+  await nativeWorkspace(page)
+  await page.evaluate(() => {
+    const pending = []
+    window.save = payload => new Promise(resolve => {
+      pending.push(() => resolve({ ...payload, updatedAt: 2, fileName: payload.id + '.md' }))
+      if (pending.length === 2) pending.reverse().forEach(finish => finish())
+    })
+  })
+  for (const id of ['0', '1']) {
+    const card = page.locator('article[data-note-id="' + id + '"]')
+    await card.hover()
+    await card.getByRole('button', { name: '置顶笔记' }).click()
+  }
+  await page.getByRole('button', { name: '取消置顶', exact: true }).nth(1).waitFor()
+  assert.equal(await page.locator('.cn-card-pin[aria-pressed="true"]').count(), 2)
+})

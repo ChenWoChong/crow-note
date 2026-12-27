@@ -23,7 +23,7 @@
 | 层 | 职责与约束 |
 | --- | --- |
 | 入口与视图 | [main.tsx](src/main.tsx) 只挂载 React 和样式。[App](src/App.tsx) 编排桌面选择、卡片、文档、弹窗与快捷键。[MobileApp](src/ios/MobileApp.tsx) 编排手机卡片流和正文。组件通过属性与回调交互，禁止直接访问笔记库、`localStorage`、`lib/tauri.ts` 或 `invoke` |
-| 工作区 | [useNoteVault](src/hooks/useNoteVault.ts) 负责加载、增删改查、路由、主题、排序、选择、撤销，是唯一调用适配层的业务入口。[useCloudSync](src/hooks/useCloudSync.ts) 接收注入的接口，切换笔记库时清除定时器和监听器，忽略旧库返回的结果 |
+| 工作区 | [useNoteVault](src/hooks/useNoteVault.ts) 负责加载、增删改查、路由、主题、排序、选择、撤销，是唯一调用适配层的业务入口。路径、笔记、标签按同一快照发布。切换库时更换会话，即使切回同一路径也忽略旧会话的异步回执。[useCloudSync](src/hooks/useCloudSync.ts) 接收注入的接口，切换笔记库时清除定时器和监听器，忽略旧库返回的结果 |
 | 草稿与交互 | [useCardDrafts](src/hooks/useCardDrafts.ts) 管理本机草稿，不写正式文件。[useCardMarquee](src/hooks/useCardMarquee.ts) 捕获指针并处理边缘滚动，[cardMarquee](src/lib/cardMarquee.ts) 计算包含屏外部分的交集，命中 ID 交还工作区。设置中的搜索、分类和焦点只留在本次会话 |
 | 适配与工具 | [tauri.ts](src/lib/tauri.ts) 集中原生调用和浏览器回退，不持有 React 状态。[notes.ts](src/lib/notes.ts) 处理路由、颜色、任务、链接、摘要与空卡判定。其中 `resolveImageSrc` 和 `resolveMarkdownImage` 只为显示图片使用 `isTauri` / `convertFileSrc`。[shortcuts.ts](src/lib/shortcuts.ts) 管理键盘约定，[brand.ts](src/lib/brand.ts) 定义名称和键前缀 |
 | 原生端 | [lib.rs](src-tauri/src/lib.rs) 装配插件与命令。[models.rs](src-tauri/src/models.rs) 只定义数据结构。[vault.rs](src-tauri/src/commands/vault.rs) 与 [replica.rs](src-tauri/src/commands/vault/replica.rs) 处理文件与附件。[sync](src-tauri/src/sync/) 管理网络、合并、进度和凭据，网络等待期间不持有本地文件写锁 |
@@ -183,6 +183,6 @@
 [工程](ios/CrowNote.xcodeproj)的 `CrowNote` scheme 独立打包 [手机页面](src/ios/index.html)，链接同一份 `crow_note_lib` 静态库。[iOS 配置](src-tauri/tauri.ios.conf.json)覆盖移动端窗口与构建选项。模拟器和真机都用内嵌资源，无需开发服务器。
 
 - **库隔离**　真机使用沙盒 `Documents/Crow Note`。仅模拟器编译 [ios_demo.rs](src-tauri/src/commands/vault/ios_demo.rs)，首次初始化 `app_data_dir()/Demo`。已有目录即使为空也不补种。升级时重新定位当前容器，[ios_assets.rs](src-tauri/src/commands/vault/ios_assets.rs) 只映射可确认属于同库的旧受管图片。只读打开不迁移文件，也不转换旧清单标记。
-- **启动和阅读**　手机回到首页路由，按 `useNoteVault.visibleNotes` 展示非归档、非回收站笔记，旧哈希和视图偏好不能重新显示管理页或给新稿带入标签。卡片不主动下载远程正文图片。卡片和正文静态引用同一编辑器模块。笔记库就绪才显示底部记录栏，点按时在同一次用户手势内挂载并聚焦新稿。打开已有笔记不自动弹键盘或写盘。
+- **启动和阅读**　手机回到首页路由，按 `useNoteVault.visibleNotes` 展示非归档、非回收站笔记，旧哈希和视图偏好不能重新显示管理页或给新稿带入标签。卡片不主动下载远程正文图片。卡片和正文静态引用同一编辑器模块。首次读取失败可重新定位当前库并重试。笔记库就绪才显示底部记录栏，点按时在同一次用户手势内挂载并聚焦新稿。打开已有笔记不自动弹键盘或写盘。
 - **读写**　[useDraft](src/ios/useDraft.ts) 通过 `useNoteVault` 提交。新稿暂存在 `useCardDrafts`，受管图片按库内相对路径暂存。显式保存成功后才移出当前稿，不把其选区写给上一份。已有笔记停笔 450 ms、离开或进入后台时按篇串行写回，后一次复用前次的路径与版本。失败保留输入和恢复副本。返回还原卡片流位置，新建成功后定位到新卡。
 - **系统交互**　[useViewport](src/ios/useViewport.ts) 跟随可视视口和软键盘。[main.swift](ios/main.swift) 处理启动标志、外观、触觉与系统预览，只接收主页面的设备消息。网页链接仅允许带主机名且不含账号或密码的 HTTP(S) 地址。附件预览只接收当前库标识和受管文件名，拒绝任意路径、其他协议和符号链接。

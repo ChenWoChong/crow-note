@@ -714,7 +714,7 @@ export function App() {
           setFullscreen(value)
         }}
         listPage={split}
-        autoFocus={inline || (!split && !session.focusRail && (!inlineNote || inlineEdit?.focusTop || fullscreen))}
+        autoFocus={!settings && (inline || (!split && !session.focusRail && (!inlineNote || inlineEdit?.focusTop || fullscreen)))}
         allLabels={labels}
         onCreateLabel={addLabel}
         onAttachImage={attachImageFromFile}

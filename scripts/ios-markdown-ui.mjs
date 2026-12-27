@@ -452,3 +452,24 @@ test('旧标签路由不会给新记录偷偷带上分类，停留在后台时�
   await page.evaluate(() => window.dispatchEvent(new Event('pagehide')))
   assert.equal((await workspace(page)).notes.find(n => n.id === '0').content.trim(), '准备行李。')
 })
+
+test('首次定位手机库失败后重试会重新加载，仍然只读未归档的卡片', async t => {
+  const page = await phone(t, { extra: [{ archived: true }] })
+  await page.addInitScript(() => {
+    window.isTauri = true
+    let first = true
+    window.__TAURI_INTERNALS__ = { async invoke(command) {
+      if (command === 'get_default_vault' && first) {
+        first = false
+        throw new Error('暂不可用')
+      }
+      if (command === 'load_workspace') return JSON.parse(localStorage.getItem('crow-note:browser-workspace-v1'))
+      return '/local/Crow Note'
+    } }
+  })
+  await page.reload()
+  await button(page, '重试').tap()
+  await page.locator('#ios-note-0').waitFor()
+  assert.equal(await page.locator('.cn-ios-card').count(), 1)
+  assert.equal(await page.getByRole('alert').count(), 0)
+})
