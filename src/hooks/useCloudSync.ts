@@ -49,13 +49,20 @@ export function cloudSession(api: typeof cloudApi, path: string | null,
     pending = undefined
   }
 
-  function reset() {
-    clearLocal()
+  function stopListening() {
     generation++
     window.clearTimeout(wake)
     wake = undefined
     waiting = legacy = false
-    failures = waitFailures = idle = 0
+    waitFailures = idle = 0
+  }
+
+  function reset() {
+    clearLocal()
+    stopListening()
+    // A failed pull may already have applied part of the page locally.
+    if (failures) refreshPending = true
+    failures = 0
     if (state.fallback) update({ fallback: false })
   }
 
@@ -64,7 +71,7 @@ export function cloudSession(api: typeof cloudApi, path: string | null,
     update({ busy: true })
     try {
       await action(api, path)
-      update({ error: '' })
+      if (!failures && state.error) update({ error: '' })
       return true
     } catch (e) {
       update({ error: String(e) })
@@ -86,13 +93,13 @@ export function cloudSession(api: typeof cloudApi, path: string | null,
   function sync(poll = false) {
     if (!current() || state.busy || !changed) return
     const dirty = deadline !== undefined
-    const incremental = poll && !dirty && !state.error
+    const incremental = poll && !dirty && !failures
     clearLocal()
     return perform(async (client, vault) => {
       try {
         const result = await client.sync(vault, incremental)
         if (!changed) return
-        if (result.pulled || dirty || state.error || current()?.manual) await refresh(vault)
+        if (result.pulled || dirty || failures || current()?.manual) await refresh(vault)
         failures = 0
         if (!incremental || result.pulled || result.pushed) {
           const time = new Date().toLocaleTimeString('zh-CN', { hour12: false })
@@ -176,12 +183,16 @@ export function cloudSession(api: typeof cloudApi, path: string | null,
     const start = () => {
       window.clearTimeout(retry)
       retry = undefined
+      if (wake !== undefined) stopListening()
       idle = 0
       request('full')
     }
     const online = () => { offline = false; start() }
-    const lost = () => { offline = true }
-    const visible = () => { if (!document.hidden) start() }
+    const lost = () => { offline = true; stopListening() }
+    const visible = () => {
+      if (!document.hidden) start()
+      else if (mobile) stopListening()
+    }
     void api.profiles(path).then(profiles => {
       if (changed !== listener) return
       update({ profiles })

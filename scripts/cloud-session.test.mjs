@@ -164,6 +164,63 @@ test('旧服务退回定时检查，连续保存不会一直推迟上传', async
   assert.deepEqual(calls[2], [target.url, false])
 })
 
+test('桌面回到前台立即恢复探测，无需等后台的 30 秒定时器', async t => {
+  const { waits, calls } = await start(t, false)
+  document.hidden = true
+  document.dispatchEvent(new Event('visibilitychange'))
+  waits[0].resolve('idle')
+  await tick()
+  t.mock.timers.tick(6000)
+  assert.equal(waits.length, 1)
+  document.hidden = false
+  document.dispatchEvent(new Event('visibilitychange'))
+  await tick()
+  assert.deepEqual(calls[1], [target.url, false])
+  assert.equal(waits.length, 2)
+  waits[1].resolve('changed')
+  await tick()
+  assert.deepEqual(calls[2], [target.url, true])
+})
+
+test('手机后台或离线时废弃悬挂的等待，恢复后重新监听，忽略旧返回', async t => {
+  const { waits, calls } = await start(t, false, true)
+  document.hidden = true
+  document.dispatchEvent(new Event('visibilitychange'))
+  t.mock.timers.tick(1000)
+  assert.equal(waits.length, 1)
+  document.hidden = false
+  document.dispatchEvent(new Event('visibilitychange'))
+  await tick()
+  assert.equal(waits.length, 2)
+  window.dispatchEvent(new Event('offline'))
+  window.dispatchEvent(new Event('online'))
+  await tick()
+  assert.equal(waits.length, 3)
+  waits[0].resolve('changed')
+  waits[1].reject(new Error('旧请求已断开'))
+  await tick()
+  t.mock.timers.tick(5000)
+  await tick()
+  assert.deepEqual(calls, Array(3).fill([target.url, false]))
+  waits[2].resolve('changed')
+  await tick()
+  assert.deepEqual(calls[3], [target.url, true])
+})
+
+test('部分下载在写盘后失败，查看通知配置不清除错误，零下载重试也刷新笔记', async t => {
+  const { session, waits, refreshed } = await start(t, false, true, {
+    sync: n => n === 2 ? Promise.reject(new Error('已下载一篇后断开')) : undefined,
+  })
+  waits[0].resolve('changed')
+  await tick()
+  assert.equal(await session.relay({ kind: 'status' }, () => {}), true)
+  assert.match(session.snapshot().error, /已下载一篇后断开/)
+  t.mock.timers.tick(1000)
+  await tick()
+  assert.deepEqual(refreshed, ['/vault'])
+  assert.equal(session.snapshot().error, '')
+})
+
 test('同步进行中收到另一次保存和通知，只追加一次完整检查', async t => {
   const busy = Promise.withResolvers()
   const { session, waits, calls } = await start(t, false, false, {
