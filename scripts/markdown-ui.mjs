@@ -121,6 +121,43 @@ for (const theme of ['light', 'dark']) {
   })
 }
 
+for (const theme of ['light', 'dark']) {
+  test(theme + ' 侧栏、目录头与文档工具行采用参考尺寸节律', async t => {
+    const page = await open(t, {
+      mode: 'split',
+      theme,
+      viewport: { width: 1800, height: 940 },
+      first: { labels: ['排版精选 10', '研究'] },
+    })
+    await page.waitForTimeout(300)
+    const rect = async selector => {
+      const box = await page.locator(selector).first().boundingBox()
+      assert.ok(box)
+      return [box.x, box.y, box.width, box.height].map(Math.round)
+    }
+    assert.deepEqual(await rect('.cn-sidebar-search'), [12, 73, 140, 32])
+    assert.deepEqual(await rect('.cn-sidebar .cn-create'), [163, 73, 32, 32])
+    assert.deepEqual(await rect('.cn-nav-item'), [0, 111, 200, 34])
+    assert.deepEqual(await rect('.cn-header--index'), [200, 0, 256, 78])
+    assert.deepEqual(await rect('.cn-entry'), [210, 84, 235, 32])
+    assert.deepEqual(await rect('.cn-document-toolbar'), [456, 52, 1344, 44])
+    assert.equal(Math.round((await page.locator('.cn-document-info').boundingBox()).x), 483)
+
+    const sidebarCreate = page.locator('.cn-sidebar .cn-create')
+    assert.equal(
+      await sidebarCreate.evaluate(el => getComputedStyle(el).backgroundColor),
+      theme === 'light' ? 'rgb(255, 255, 255)' : 'rgb(35, 38, 43)',
+    )
+    assert.equal(await sidebarCreate.evaluate(el => getComputedStyle(el).borderRadius), '6px')
+    assert.equal(
+      await page.locator('.cn-index-create').evaluate(el => getComputedStyle(el).borderRadius),
+      '8px',
+    )
+    assert.equal(await page.locator('.cn-entry').first().evaluate(el => getComputedStyle(el).borderRadius), '6px')
+    assert.equal(await page.locator('.cn-document-state').evaluate(el => getComputedStyle(el).fontSize), '12px')
+  })
+}
+
 test('键盘改变嵌套代码块的语言，可撤销重做且不影响下一块', async t => {
   const page = await open(t)
   const search = await openMenu(page)
