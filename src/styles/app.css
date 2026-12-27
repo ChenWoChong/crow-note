@@ -35,9 +35,9 @@
 
   --cn-bg: #ffffff;
   --cn-card-canvas: #f5f6f7;
-  --cn-side: #fbfbfb;
+  --cn-side: #fafafa;
   --cn-surface: #fff;
-  --cn-search-bg: #f2f3f3;
+  --cn-search-bg: #eff0f0;
   --cn-scrim: #0d151344;
 
   --cn-text: #21242a;
@@ -77,26 +77,26 @@
   --cn-md-icon-purple: #a631be;
   --cn-md-icon-pink: #d32a61;
 
-  --cn-primary: #00c27e;
+  --cn-primary: #00b96b;
   --cn-strong: #00a76c;
   --cn-ink: #00895b;
   --cn-invert: #fff;
   --cn-focus: #00c27e23;
-  --cn-pill-active: #f2f3f3;
+  --cn-pill-active: #eff0f0;
   --cn-accent-soft: #e7f8f1;
 
   --cn-side-ink: #484e58;
   --cn-side-muted: #646c77;
   --cn-side-active: #e7f8f1;
   --cn-tag-orange: #e79b48;
-  --cn-tag-blue: #638cdc;
+  --cn-tag-blue: #679ff4;
   --cn-tag-purple: #9981da;
   --cn-tag-green: #41b998;
   --cn-tag-rose: #df8392;
   --cn-side-strong: #00a76c;
 
-  --cn-border: #e4e6e9;
-  --cn-divider: #ebedef;
+  --cn-border: #e5e6e6;
+  --cn-divider: #eff0f0;
   --cn-edge: #d5dae0;
   --cn-hover: #16291f0d;
   --cn-chip-bg: #202a240e;
