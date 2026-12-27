@@ -14,6 +14,29 @@ export function Attachment({ src, card = false }: { src: string, card?: boolean 
   )
 }
 
+export function NoteImages({ images, inline, onRemove }: {
+  images: string[]
+  inline?: boolean
+  onRemove?: (remaining: string[]) => void
+}) {
+  if (!images.length) return null
+  return (
+    <div className={inline ? 'cn-card-images' : 'cn-note-images'}>
+      {images.map((src, index) => (
+        <div key={`${src}-${index}`} className="cn-note-image-wrap">
+          <Attachment src={src} card={inline} />
+          {onRemove && (
+            <button type="button" className="cn-image-remove" title="移除图片" aria-label="移除图片"
+              onClick={() => onRemove(images.filter((_, i) => i !== index))}>
+              <X size={13} />
+            </button>
+          )}
+        </div>
+      ))}
+    </div>
+  )
+}
+
 export function ImagePreview({ children }: { children: ReactNode }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const image = useRef<HTMLImageElement>(null)

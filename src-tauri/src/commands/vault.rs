@@ -247,16 +247,11 @@ fn is_vault_note(vault: &Path, path: &Path) -> io::Result<bool> {
         && path.canonicalize()?.starts_with(vault) && path.is_file())
 }
 
-fn new_note_path(vault: &Path, payload: &SaveNotePayload) -> PathBuf {
-    let stem = sanitize_slug(if payload.title.trim().is_empty() {
-        payload.content.lines().next().unwrap_or("note")
-    } else {
-        &payload.title
-    });
-    let mut candidate = vault.join(format!("{stem}.md"));
+fn available_path(dir: &Path, stem: &str, ext: &str) -> PathBuf {
+    let mut candidate = dir.join(format!("{stem}.{ext}"));
     let mut index = 2;
     while candidate.exists() || candidate.is_symlink() {
-        candidate = vault.join(format!("{stem}-{index}.md"));
+        candidate = dir.join(format!("{stem}-{index}.{ext}"));
         index += 1;
     }
     candidate
@@ -292,7 +287,14 @@ pub fn save_note(vault_path: String, payload: SaveNotePayload) -> Result<Note, S
             }
             (path, previous.images)
         }
-        None => (new_note_path(&vault_dir, &payload), Vec::new()),
+        None => {
+            let stem = sanitize_slug(if payload.title.trim().is_empty() {
+                payload.content.lines().next().unwrap_or("note")
+            } else {
+                &payload.title
+            });
+            (available_path(&vault_dir, &stem, "md"), Vec::new())
+        }
     };
 
     let now = now_millis();
@@ -465,6 +467,7 @@ pub fn save_note_image(
     file_name: String,
     bytes: Vec<u8>,
 ) -> Result<String, String> {
+    let _guard = WRITES.lock().map_err(|e| e.to_string())?;
     let vault_dir = PathBuf::from(&vault_path);
     let assets_dir = vault_dir.join(META_DIR).join(ASSETS_DIR);
     fs::create_dir_all(&assets_dir)
@@ -480,7 +483,7 @@ pub fn save_note_image(
             .and_then(|s| s.to_str())
             .unwrap_or("image"),
     );
-    let target = assets_dir.join(format!("{stem}-{}.{ext}", now_millis()));
+    let target = available_path(&assets_dir, &format!("{stem}-{}", now_millis()), ext);
     atomic_write(&target, &bytes).map_err(|e| format!("保存图片失败: {e}"))?;
     Ok(target.to_string_lossy().into_owned())
 }
@@ -693,6 +696,27 @@ mod tests {
             assert!(alias.is_symlink());
         }
         fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn concurrent_imports_never_replace_a_same_named_attachment() {
+        let root = std::env::temp_dir().join(Uuid::new_v4().to_string());
+        fs::create_dir(&root).unwrap();
+        let gate = std::sync::Barrier::new(12);
+        let paths = std::thread::scope(|scope| {
+            let workers: Vec<_> = (0..12).map(|i| {
+                let gate = &gate;
+                let vault = root.to_string_lossy().into_owned();
+                scope.spawn(move || {
+                    gate.wait();
+                    save_note_image(vault, "image.png".into(), vec![i]).unwrap()
+                })
+            }).collect();
+            workers.into_iter().map(|w| w.join().unwrap()).collect::<Vec<_>>()
+        });
+        let bytes: Vec<_> = paths.iter().map(|path| fs::read(path).unwrap()[0]).collect();
+        fs::remove_dir_all(root).unwrap();
+        assert_eq!(bytes, (0..12).collect::<Vec<_>>());
     }
 
     #[test]

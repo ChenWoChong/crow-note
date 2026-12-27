@@ -1,4 +1,5 @@
-import { Attachment } from './ImagePreview'
+import { NoteImages } from './ImagePreview'
+import { useAttachmentInputs, type AttachmentProps } from '../hooks/useAttachmentInputs'
 import { CardLinks } from './CardLinks'
 import type { useCardDrafts } from '../hooks/useCardDrafts'
 import { DocumentRail } from './DocumentRail'
@@ -28,7 +29,6 @@ import {
   useLayoutEffect,
   useRef,
   useState,
-  type ClipboardEvent,
   type KeyboardEvent as ReactKeyboardEvent,
 } from 'react'
 import {
@@ -48,7 +48,7 @@ export interface NoteComposerHandle {
   focus: () => void
 }
 
-interface NoteComposerProps {
+interface NoteComposerProps extends AttachmentProps {
   draftPosition?: number
   places: ReturnType<typeof useCardDrafts>['places']
   draft: SaveNotePayload
@@ -67,8 +67,6 @@ interface NoteComposerProps {
   autoFocus: boolean
   allLabels: string[]
   onCreateLabel: (label: string) => Promise<void>
-  onAttachImage: (file: File) => Promise<string | null>
-  onAttachFile: (file: File) => Promise<string | null>
   onUploadChange: (uploading: boolean) => void
 }
 
@@ -94,8 +92,6 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
     const scroll = useRef<HTMLDivElement>(null)
     const containerRef = useRef<HTMLDivElement>(null)
     const [popover, setPopover] = useCardPopover<Popover>(containerRef)
-    const imageInput = useRef<HTMLInputElement>(null)
-    const fileInput = useRef<HTMLInputElement>(null)
     const editorRef = useRef<NoteEditorHandle>(null)
 
     const [resume] = useState(() => draftPosition == null ? undefined : places.read(draftPosition))
@@ -197,40 +193,18 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
       }
     }
 
-    const attach = async (files: File[], asImage: boolean) => {
-      if (!files.length || busy) return
-      onUploadChange(true)
-      try {
-        if (asImage) {
-          const uploaded: string[] = []
-          for (const file of files) {
-            const path = await onAttachImage(file)
-            if (path) uploaded.push(path)
-          }
-          if (uploaded.length && containerRef.current) onChange({ images: [...images, ...uploaded] })
-        } else {
-          const file = files[0]
-          const href = await onAttachFile(file)
-          if (!href || !containerRef.current) return
-          const name = file.name.replace(/[\r\n]/g, ' ')
-          editorRef.current?.insertLink(name, href)
-        }
-      } finally {
-        onUploadChange(false)
-        requestAnimationFrame(() => {
+    const files = useAttachmentInputs({
+      editor: editorRef, disabled: busy, multiple: true, onAttachImage, onAttachFile,
+      onImages(paths) {
+        if (containerRef.current) onChange({ images: [...images, ...paths] })
+      },
+      onBusy(uploading) {
+        onUploadChange(uploading)
+        if (!uploading) requestAnimationFrame(() => {
           if (containerRef.current && document.activeElement === document.body) focus()
         })
-      }
-    }
-
-    const pasteImages = (event: ClipboardEvent) => {
-      const files = Array.from(event.clipboardData.files).filter((file) => file.type.startsWith('image/'))
-      if (files.length) {
-        event.preventDefault()
-        event.stopPropagation()
-        void attach(files, true)
-      }
-    }
+      },
+    })
 
     if (compact && !page) {
       return (
@@ -284,23 +258,8 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
         ))}
       </div>
     )
-    const attachments = images.length > 0 && (
-      <div className={inline ? 'cn-card-images' : 'cn-note-images'}>
-        {images.map((src, idx) => (
-          <div key={src + idx} className="cn-note-image-wrap">
-            <Attachment src={src} card={inline} />
-            <button
-              type="button"
-              className="cn-image-remove"
-              onClick={() => removeFromCard({ images: images.filter((_, i) => i !== idx) })}
-              title="移除图片"
-              aria-label="移除图片"
-            >
-              <X size={13} />
-            </button>
-          </div>
-        ))}
-      </div>
+    const attachments = (
+      <NoteImages images={images} inline={inline} onRemove={images => removeFromCard({ images })} />
     )
     const draftPicker = drafts.length > 0 && (
       <div className="cn-popover-anchor cn-composer-drafts">
@@ -343,29 +302,10 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
         data-stack={Math.min(drafts.length, 2)}
         ref={containerRef}
         onKeyDownCapture={handleKeyDown}
-        onPasteCapture={pasteImages}
+        onPasteCapture={files.onPaste}
         aria-busy={busy}
       >
-        <input
-          ref={imageInput}
-          type="file"
-          accept="image/*"
-          multiple
-          hidden
-          onChange={(event) => {
-            void attach(Array.from(event.target.files ?? []), true)
-            event.target.value = ''
-          }}
-        />
-        <input
-          ref={fileInput}
-          type="file"
-          hidden
-          onChange={(event) => {
-            void attach(Array.from(event.target.files ?? []), false)
-            event.target.value = ''
-          }}
-        />
+        {files.inputs}
 
         <div
           className={page ? 'cn-composer-expanded cn-editor-page' : 'cn-composer-expanded'}
@@ -379,7 +319,7 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
                 path={draft.path} status={pending === 'save' ? '保存中…' : hasDraft ? '草稿 · 待保存' : '卡片草稿'} />
             ) : (
               <div className="cn-note-toolbar-actions">
-                <Button variant="ghost" size="icon" title="添加图片" aria-label="添加图片" onClick={() => imageInput.current?.click()}>
+                <Button variant="ghost" size="icon" title="添加图片" aria-label="添加图片" onClick={files.onImage}>
                   <ImageIcon />
                 </Button>
                 <Button variant="ghost" size="icon" title="任务列表" aria-label="任务列表"
@@ -387,7 +327,7 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
                   onMouseDown={event => event.preventDefault()} onClick={toggleTasks}>
                   <CheckSquare />
                 </Button>
-                <Button variant="ghost" size="icon" title="添加附件" aria-label="添加附件" onClick={() => fileInput.current?.click()}>
+                <Button variant="ghost" size="icon" title="添加附件" aria-label="添加附件" onClick={files.onFile}>
                   <Paperclip />
                 </Button>
                 {pinned && (
@@ -494,7 +434,7 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
 
           {page ? (
             <DocumentToolbar editor={editorRef} format={format}
-              onImage={() => imageInput.current?.click()} onFile={() => fileInput.current?.click()} />
+              onImage={files.onImage} onFile={files.onFile} />
           ) : formatBarOpen && (
             <FormatBar inCode={format?.inCode} onAction={(action) => editorRef.current?.exec(action)} />
           )}

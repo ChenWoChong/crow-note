@@ -792,7 +792,8 @@ async function nativeWorkspace(page) {
     window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener() {} }
     window.__TAURI_INTERNALS__ = {
       transformCallback: () => 1,
-      async invoke(command, { vaultPath, payload, oldName, newName }) {
+      convertFileSrc: () => 'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg"/%3E',
+      async invoke(command, { vaultPath, payload, oldName, newName, fileName, bytes }) {
         switch (command) {
           case 'plugin:path|resolve_directory': return '/local'
           case 'get_default_vault': return original.vaultPath
@@ -801,6 +802,7 @@ async function nativeWorkspace(page) {
             if (vaultPath === '/missing') throw new Error('已移走')
             if (vaultPath === original.vaultPath) return structuredClone(original)
             return { vaultPath, labels: [], notes: [{ ...original.notes[0], path: '/other/0.md', title: '新库' }] }
+          case 'save_note_image': return window.upload(fileName, bytes)
           case 'save_note': return window.save(payload)
           case 'rename_label': return window.rename(original, oldName, newName)
           case 'cloud_status':
@@ -1099,4 +1101,87 @@ test('默认排序只在聚焦笔记所在分区移动，其他排序禁止重�
   await card.focus()
   await page.keyboard.press('Shift+j')
   assert.deepEqual(await orders(), [['0', 0], ['1', 200], ['2', 100]])
+})
+
+for (const mode of ['grid', 'split']) {
+  test((mode === 'grid' ? '卡片' : '文档') + '粘贴多图保持顺序，部分失败与迟到回执不串稿', async t => {
+    const page = await open(t, { mode })
+    await nativeWorkspace(page)
+    const editor = page.locator(mode === 'grid' ? '.cn-composer-frame .ProseMirror' : '.cn-modal-body .ProseMirror')
+    await editor.evaluate(node => {
+      window.imports = []
+      window.writes = []
+      window.upload = async (name, bytes) => {
+        window.imports.push([name, bytes[0]])
+        if (name === 'a.png') await new Promise(resolve => { window.release = resolve })
+        if (name === 'bad.png') throw new Error('受控失败')
+        return '/local/Crow Note/.crow-note/assets/' + name
+      }
+      window.save = async payload => {
+        window.writes.push(payload)
+        return { ...payload, id: payload.id ?? 'new', path: payload.path ?? '/local/Crow Note/new.md',
+          fileName: 'saved.md', createdAt: 1, updatedAt: 2 }
+      }
+      const data = new DataTransfer()
+      for (const name of ['a.png', 'skip.txt', 'bad.png', 'b.png']) {
+        data.items.add(new File([name], name, { type: name.endsWith('png') ? 'image/png' : 'text/plain' }))
+      }
+      node.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }))
+    })
+    await page.waitForFunction(() => !!window.release)
+    if (mode === 'grid') {
+      await page.getByText('添加中…', { exact: true }).waitFor()
+      await page.keyboard.press('Meta+s')
+      await page.getByRole('button', { name: '列表视图' }).click()
+      assert.equal(await page.locator('.cn-composer-wrap[aria-busy="true"]').count(), 1)
+      assert.equal(await page.evaluate(() => window.writes.length), 0)
+    } else {
+      await page.locator('.cn-note-title-input').fill('导入时改名')
+      await page.getByText('对照笔记', { exact: true }).click()
+    }
+    await page.evaluate(() => window.release())
+    await page.getByText('添加附件失败，请检查笔记库和可用空间').waitFor()
+    if (mode === 'grid') {
+      await page.locator('.cn-composer-frame .cn-image-open').nth(1).waitFor()
+      await page.locator('.cn-composer-frame').getByRole('button', { name: '保存', exact: true }).click()
+    }
+    await page.waitForFunction(() => window.writes.at(-1)?.images.length === 2)
+    assert.deepEqual(await page.evaluate(() => window.imports), [['a.png', 97], ['bad.png', 98], ['b.png', 98]])
+    const saved = await page.evaluate(() => window.writes.at(-1))
+    assert.deepEqual(saved.images.map(path => path.split('/').pop()), ['a.png', 'b.png'])
+    if (mode === 'split') {
+      assert.deepEqual([saved.id, saved.title], ['0', '导入时改名'])
+      assert.equal(await page.locator('.cn-note-title-input').inputValue(), '对照笔记')
+      assert.equal(await page.locator('.cn-reader .cn-image-open').count(), 0)
+    }
+  })
+}
+
+test('目录中的文件链接相对原件，选图失败保留恢复稿，重试后能移除图片', async t => {
+  const page = await open(t, { first: { path: '/local/Crow Note/a/b/0.md' } })
+  await nativeWorkspace(page)
+  await page.evaluate(() => {
+    window.upload = async name => '/local/Crow Note/.crow-note/assets/' + name
+    window.save = async payload => {
+      if (payload.images.length && !window.retry) throw new Error('写入失败')
+      window.latest = payload
+      return { ...payload, fileName: '0.md', updatedAt: 2 }
+    }
+    window.drafts = () => JSON.parse(localStorage.getItem('crow-note:drafts-v1:/local/Crow Note') || '[]')
+  })
+  await page.getByText('正文段落').click()
+  await page.locator('.cn-reader input[type="file"]:not([accept])').setInputFiles({
+    name: '记录 1.pdf', mimeType: 'application/pdf', buffer: Buffer.from('data'),
+  })
+  await page.waitForFunction(() => window.latest?.content.includes('1.pdf'))
+  assert.ok((await page.evaluate(() => window.latest.content)).includes('../../.crow-note/assets/%E8%AE%B0%E5%BD%95%201.pdf'))
+  const picker = page.locator('.cn-reader input[accept="image/*"]')
+  await picker.setInputFiles({ name: 'example.png', mimeType: 'image/png', buffer: Buffer.from('img') })
+  await page.waitForFunction(() => window.drafts()[0]?.images.length === 1)
+  assert.equal(await picker.inputValue(), '')
+  await page.evaluate(() => { window.retry = true; window.dispatchEvent(new Event('pagehide')) })
+  await page.waitForFunction(() => !window.drafts().length && window.latest.images.length === 1)
+  await page.getByTitle('移除图片').click()
+  await page.waitForFunction(() => !window.latest.images.length)
+  assert.equal(await page.locator('.cn-reader .cn-image-open').count(), 0)
 })

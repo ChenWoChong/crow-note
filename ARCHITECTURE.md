@@ -95,6 +95,8 @@
 
 **附件有三条路径。**
 
+桌面卡片和普通文档共用 [附件导入](src/hooks/useAttachmentInputs.tsx) 和 [图片展示与移除](src/components/ImagePreview.tsx)。卡片导入时保持忙碌，成功的图片按原顺序加入草稿。文档把结果追加到发起导入的原件并立即提交。原生导入与新建笔记共用写锁和重名处理，同毫秒同名附件依次加 `-2`、`-3`。
+
 1. 导入图片和粘贴图片先调用 `save_note_image`，路径保存在 `images`。[macOS 资源协议](src-tauri/tauri.conf.json) 配置 `**`，另显式允许隐藏目录下的 `**/.crow-note/assets/*`。iOS 沙盒迁移见[手机入口](#4-iphone-入口)。浏览器用 Data URL。
 2. 普通文件复用同一资源写入命令，`attachFile` 按笔记目录深度构造相对 Markdown 链接。放弃草稿不会自动删除先前导入的文件。
 3. 正文相对图片由 `resolveMarkdownImage` 以当前文档所在目录解析，仅转换同目录及下级路径。保留原始引用和非数字图片说明，兼容旧数值比例。显示用的 WebView 地址不得写回。
