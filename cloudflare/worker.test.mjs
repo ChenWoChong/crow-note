@@ -46,3 +46,48 @@ test('isolated Worker: auth, assets, race, cursor, history and terminal delete',
   assert.equal((await get('versions/' + first.seq)).status, 404)
   assert.equal((await get(asset)).status, 404)
 })
+
+test('wait wakes all clients only after a commit, recovers missed updates and signals deletion', {
+  skip: !CROW_TEST_URL && 'Set CROW_TEST_URL and SYNC_TOKEN for an isolated test Worker',
+}, async () => {
+  const url = CROW_TEST_URL + '/v1/'
+  const auth = { Authorization: 'Bearer ' + SYNC_TOKEN }
+  const { workspace, changes } = await (await fetch(url + 'changes', { headers: auth })).json()
+  const cursor = changes.at(-1)?.seq ?? 0
+  const headers = { ...auth, 'Crow-Workspace': workspace }
+  const wait = (after, signal = AbortSignal.timeout(26_000)) =>
+    fetch(url + 'wait?after=' + after, { headers, signal, redirect: 'error' })
+  const hint = async (response, expected) => {
+    assert.equal(response.status, 204)
+    assert.equal(response.headers.get('Crow-Workspace'), workspace)
+    assert.equal(response.headers.get('Crow-Head'), String(expected))
+    assert.equal(response.headers.get('Cache-Control'), 'no-store')
+    assert.equal(await response.text(), '')
+  }
+  assert.equal((await fetch(url + 'wait?after=0')).status, 401)
+  assert.equal((await fetch(url + 'wait?after=0', { headers: auth })).status, 409)
+  assert.equal((await wait(-1)).status, 400)
+  assert.equal((await wait(cursor + 1)).status, 409)
+  const urlItem = url + 'items/' + hash(randomUUID())
+  const body = JSON.stringify({ path: 'wait.md', text: 'test', assets: {} })
+  const controller = new AbortController()
+  const unplug = wait(cursor, controller.signal).catch(error => error.name)
+  const a = wait(cursor)
+  const b = wait(cursor)
+  const stale = await fetch(urlItem, { method: 'PUT', headers, body })
+  assert.equal(stale.status, 412)
+  const timeout = new Promise(resolve => setTimeout(() => resolve('pending'), 100))
+  assert.equal(await Promise.race([a, b, timeout]), 'pending')
+  controller.abort()
+  assert.equal(await unplug, 'AbortError')
+  const first = await (await fetch(urlItem, { method: 'PUT', headers: { ...headers, 'If-None-Match': '*' }, body })).json()
+  await hint(await a, first.seq)
+  await hint(await b, first.seq)
+  await hint(await wait(cursor), first.seq)
+  const deletion = wait(first.seq)
+  const removed = await (await fetch(urlItem, {
+    method: 'DELETE', headers: { ...headers, 'If-Match': '"' + first.seq + '"' },
+  })).json()
+  await hint(await deletion, removed.seq)
+  await hint(await wait(removed.seq), removed.seq)
+})

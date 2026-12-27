@@ -32,6 +32,12 @@
 
 [部署配置](wrangler.jsonc) 只绑定一个 `VAULT` 对象，无需另外创建 D1 数据库、R2 存储桶或 KV。Wrangler 是部署和调试工具。
 
+## 已保存版本的变更通知
+
+支持通知的客户端通过 `GET /v1/wait?after=N` 等待下一次提交。令牌和库标识校验通过后，已落后的客户端立即收到提示，其余请求最长等 20 秒。同一库最多同时等待 64 个请求。写入成功或永久删除后唤醒所有等待者，失败的写入和单独上传附件不触发。提示只含库标识与最新序号，客户端继续用 `/v1/changes` 补拉。自建旧服务不提供此接口时可返回 404。
+
+更新时沿用原 Worker 名称、绑定、令牌和 SQLite 存储。部署时包含 [wrangler.jsonc](wrangler.jsonc) 中的 [请求断开信号配置](https://developers.cloudflare.com/workers/runtime-apis/request/)。长轮询会产生请求，等待定时器也会影响 [Durable Object 休眠](https://developers.cloudflare.com/durable-objects/concepts/durable-object-lifecycle/)。请按前台在线时长评估用量。
+
 ## 自行部署
 
 从仓库根目录进入 `cloudflare/`，使用 Wrangler 4。选择独立的 Worker 名称，按提示在终端输入随机令牌。令牌应保存在本机私有文件或密码管理器中，避免放进命令、仓库或日志。
@@ -81,4 +87,4 @@ Worker 选项也接受实现了[同一套 HTTPS 接口](../ARCHITECTURE.md#24-�
 )
 ```
 
-接口测试覆盖身份验证、附件分块与内容指纹、同版本并发提交、历史和删除。Rust 测试用两个独立目录与两份 SQLite 记录模拟两台设备。要验证公网，请为测试单独部署一个空 Worker，并为上述两个测试命令设置该服务的 `CROW_TEST_URL` 和 `SYNC_TOKEN`。
+接口测试覆盖身份验证、附件分块与内容指纹、同版本并发提交、历史和删除，并用约 20 秒验证多端唤醒、迟到订阅、断开和空闲超时。Rust 测试用两个独立目录与两份 SQLite 记录模拟两台设备。要验证公网，请为测试单独部署一个空 Worker，并为上述两个测试命令设置该服务的 `CROW_TEST_URL` 和 `SYNC_TOKEN`。

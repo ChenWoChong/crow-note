@@ -14,7 +14,7 @@ use crate::commands::vault::{
 pub use commands::*;
 use remote::{Backend, Change, Remote};
 use serde::Serialize;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 #[derive(Default, Debug, Serialize)]
@@ -40,15 +40,7 @@ impl Engine<'_> {
         if cursor > 0 && page.changes.is_empty() {
             return Err("云端进度已回退，请检查服务和本机文件后重新连接".into());
         }
-        if poll
-            && page
-                .changes
-                .last()
-                .is_none_or(|change| change.seq == cursor)
-        {
-            return Ok(report);
-        }
-        let mut files = replica::scan(self.root)?;
+        let mut files = None;
         // A push may have already acknowledged a higher sequence for one
         // item. Only a complete, ordered pull is allowed to advance the cursor.
         loop {
@@ -60,7 +52,7 @@ impl Engine<'_> {
                 if change.seq < cursor || change.id != "labels" && !is_hash(&change.id) {
                     return Err("云端变更顺序或标识无效".into());
                 }
-                self.pull(&change, files.get(&change.id), &mut report)?;
+                self.pull(&change, &mut files, &mut report)?;
                 cursor = change.seq;
                 self.store.advance(cursor)?;
             }
@@ -69,9 +61,11 @@ impl Engine<'_> {
             }
             page = self.remote.changes(cursor)?;
         }
-        if report.pulled > 0 {
-            files = replica::scan(self.root)?
-        }
+        let files = match files {
+            None if poll => return Ok(report),
+            Some(files) if report.pulled == 0 => files,
+            _ => replica::scan(self.root)?,
+        };
         let mut writes = Vec::new();
         for id in self.store.deletions()? {
             if files.contains_key(&id) {
@@ -122,12 +116,24 @@ impl Engine<'_> {
         Ok(report)
     }
 
-    fn pull(&self, change: &Change, local: Option<&Local>, report: &mut Report) -> Result<()> {
+    fn pull(
+        &self,
+        change: &Change,
+        files: &mut Option<BTreeMap<String, Local>>,
+        report: &mut Report,
+    ) -> Result<()> {
         let id = &change.id;
         let entry = self.store.entry(id)?;
         if entry.seq >= change.seq {
             return Ok(());
         }
+        // Our own Worker writes also wake the listener. Defer the expensive
+        // Markdown and asset scan until the first unacknowledged change.
+        let local = match files {
+            Some(known) => known,
+            None => files.insert(replica::scan(self.root)?),
+        }
+        .get(id);
         let remote = change
             .hash
             .as_deref()

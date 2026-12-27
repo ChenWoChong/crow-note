@@ -1,6 +1,6 @@
 use super::{
     objects::{ObjectStore, Objects},
-    remote::Version,
+    remote::{Signal, Version},
     storage::{Bucket, Credentials, Provider, Target},
     Backend, Engine, Remote, Report, Result, Store,
 };
@@ -191,6 +191,13 @@ impl Endpoint {
             }
         }
     }
+
+    fn wait(&self, workspace: &str, cursor: i64) -> Result<Signal> {
+        match self {
+            Self::Service(remote) => remote.wait(cursor),
+            Self::Direct(bucket) => Objects::wait(bucket.as_ref(), workspace, cursor),
+        }
+    }
 }
 
 fn connected<T>(
@@ -361,6 +368,29 @@ pub async fn cloud_sync(
         })
     })
     .await
+}
+
+#[tauri::command]
+pub async fn cloud_wait(
+    app: AppHandle,
+    vault_path: String,
+    target: Target,
+) -> std::result::Result<Signal, String> {
+    let (endpoint, workspace, cursor) = run(app, vault_path, move |_, store, account| {
+        let target = target.normalized()?;
+        let key = target.key()?;
+        let (workspace, cursor) = store.automatic(&key)?.ok_or("此连接未启用自动同步")?;
+        let value = token::get(&credential(account, &key))?;
+        let endpoint = Endpoint::new(target, &value, Some(&workspace))?;
+        Ok((endpoint, workspace, cursor))
+    })
+    .await?;
+    // Never hold SYNC, a SQLite handle or a file lock while waiting. A local
+    // save, a switch, or a manual sync can finish before this request returns.
+    tauri::async_runtime::spawn_blocking(move || endpoint.wait(&workspace, cursor))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]

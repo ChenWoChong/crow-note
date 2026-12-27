@@ -38,6 +38,7 @@ pub fn run() {
             sync::cloud_configure,
             sync::cloud_disconnect,
             sync::cloud_sync,
+            sync::cloud_wait,
             sync::cloud_history,
             sync::cloud_restore,
         ])

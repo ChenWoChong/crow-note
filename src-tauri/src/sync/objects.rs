@@ -2,7 +2,7 @@
 //! mutable "latest" pointer: a late writer cannot move the remote head backwards.
 use super::{
     digest, is_hash,
-    remote::{Backend, Change, Page, Version},
+    remote::{Backend, Change, Page, Signal, Version},
     Document, Result,
 };
 use serde::{Deserialize, Serialize};
@@ -18,6 +18,10 @@ const INDEX_LIMIT: u64 = 16 << 20;
 const STRIDE: i64 = 1_000_000;
 const MAX_GENERATION: i64 = 9_000_000_000;
 const ROOT: &str = "crow-v1.json";
+
+fn object_key(workspace: &str, kind: &str, value: impl std::fmt::Display) -> String {
+    format!("crow-v1-{workspace}-{kind}-{value}")
+}
 
 #[derive(Serialize, Deserialize, PartialEq)]
 struct Marker {
@@ -104,6 +108,15 @@ pub trait ObjectStore: Send {
     fn create(&self, key: &str, bytes: &[u8]) -> Result<bool>;
     fn remove(&self, key: &str) -> Result<()>;
 
+    // A store with native notifications may wait for this key instead.
+    fn wait(&self, key: &str) -> Result<Signal> {
+        Ok(if self.exists(key)? {
+            Signal::Changed
+        } else {
+            Signal::Idle
+        })
+    }
+
     fn check_overwrite_policy(&self) -> Result<()> {
         Ok(())
     }
@@ -144,6 +157,18 @@ pub struct Objects {
 }
 
 impl Objects {
+    // Call after a successful round. Failed/partial pages are resumed by
+    // load(), never skipped by advancing to a generation seen in a hint.
+    pub fn wait(bucket: &dyn ObjectStore, workspace: &str, cursor: i64) -> Result<Signal> {
+        if Uuid::try_parse(workspace).is_err()
+            || !(0..=MAX_GENERATION).contains(&(cursor / STRIDE))
+            || cursor < 0
+        {
+            return Err("库标识或进度无效".into());
+        }
+        bucket.wait(&object_key(workspace, "commit", cursor / STRIDE + 1))
+    }
+
     // Only an explicit new connection may initialize an empty prefix. In normal
     // operation a missing identity or a regressed checkpoint is a hard failure.
     pub fn open(bucket: Box<dyn ObjectStore>, expected: Option<&str>, cursor: i64) -> Result<Self> {
@@ -200,7 +225,7 @@ impl Objects {
     }
 
     fn key(&self, kind: &str, value: impl std::fmt::Display) -> String {
-        format!("crow-v1-{}-{kind}-{value}", self.workspace)
+        object_key(&self.workspace, kind, value)
     }
 
     fn marker(&self, generation: i64) -> Result<Marker> {

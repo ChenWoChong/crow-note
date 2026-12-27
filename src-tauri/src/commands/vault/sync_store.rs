@@ -85,6 +85,17 @@ impl Store {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
+    pub fn automatic(&self, key: &str) -> Result<Option<(String, i64)>> {
+        Ok(self
+            .0
+            .query_row(
+                "SELECT workspace,cursor FROM targets WHERE active=1 AND manual=0 AND url=?",
+                [key],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?)
+    }
+
     pub fn known(&self, key: &str) -> Result<Option<(String, i64)>> {
         Ok(self
             .0

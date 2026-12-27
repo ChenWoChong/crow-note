@@ -46,6 +46,14 @@ const server = createServer(async (req, res) => {
   const [,provider, scenario] = url.pathname.split('/')
   const key = url.pathname
   const reply = (status, body) => { res.writeHead(status); res.end(body) }
+  if (url.pathname.endsWith('/v1/wait')) {
+    if (provider === 'legacy') return reply(404)
+    if (provider === 'denied' || req.headers.authorization !== 'Bearer test' ||
+      req.headers['crow-workspace'] !== 'space') return reply(401)
+    res.setHeader('Crow-Head', '5')
+    res.setHeader('Crow-Workspace', provider === 'other-space' ? 'other' : 'space')
+    return reply(204)
+  }
   const chunks = []
   for await (const part of req) chunks.push(part)
   const data = Buffer.concat(chunks)

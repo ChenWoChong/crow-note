@@ -46,6 +46,33 @@ export class Vault extends DurableObject {
       CREATE INDEX IF NOT EXISTS asset_refs ON refs(hash);
     `)
     this.workspace = ctx.id.toString()
+    this.waiters = new Set()
+  }
+
+  wait(after, signal) {
+    if (!Number.isSafeInteger(after) || after < 0) return error(400)
+    const reply = seq => new Response(null, { status: 204, headers: {
+      'Cache-Control': 'no-store', 'Crow-Workspace': this.workspace, 'Crow-Head': String(seq),
+    } })
+    // No await between reading the head and registering. A write that won
+    // before the request arrived must wake this client too.
+    const { seq } = this.sql.exec('SELECT COALESCE(MAX(seq),0) AS seq FROM versions').one()
+    if (after > seq) return error(409)
+    if (after < seq) return reply(seq)
+    if (this.waiters.size >= 64) return error(429)
+    return new Promise(resolve => {
+      const finish = head => {
+        this.waiters.delete(finish)
+        clearTimeout(timer)
+        signal.removeEventListener('abort', close)
+        resolve(reply(head))
+      }
+      const close = () => finish(seq)
+      const timer = setTimeout(close, 20_000)
+      this.waiters.add(finish)
+      if (signal.aborted) close()
+      else signal.addEventListener('abort', close, { once: true })
+    })
   }
 
   async fetch(request) {
@@ -60,6 +87,9 @@ export class Vault extends DurableObject {
       return json({ workspace: this.workspace, changes })
     }
     if (headers.get('Crow-Workspace') !== this.workspace) return error(409)
+    if (pathname === '/v1/wait' && method === 'GET') {
+      return this.wait(Number(searchParams.get('after') ?? 0), request.signal)
+    }
     if (pathname === '/v1/history' && method === 'GET') {
       const before = Number(searchParams.get('before') ?? Number.MAX_SAFE_INTEGER)
       if (!Number.isSafeInteger(before)) return error(400)
@@ -95,7 +125,7 @@ export class Vault extends DurableObject {
     }
 
     // No await between the conditional check and the commit.
-    return this.ctx.storage.transactionSync(() => {
+    const change = this.ctx.storage.transactionSync(() => {
       const head = this.sql.exec('SELECT seq,hash FROM versions WHERE id=? AND head=1', key).next().value
       const matches = head
         ? head.hash && headers.get('If-Match') === '"' + head.seq + '"'
@@ -109,8 +139,11 @@ export class Vault extends DurableObject {
       ).one()
       for (const h of assets) this.sql.exec('INSERT INTO refs VALUES(?,?)', seq, h)
       this.prune(key, hash ? 20 : 1)
-      return json({ seq, id: key, hash })
+      return { seq, id: key, hash }
     })
+    if (change instanceof Response) return change
+    for (const send of this.waiters) send(change.seq)
+    return json(change)
   }
 
   prune(id, keep) {

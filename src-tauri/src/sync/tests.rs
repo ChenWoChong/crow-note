@@ -229,6 +229,8 @@ fn two_devices() -> Result<()> {
     fs::write(&p, text(1, "甲\n\n乙"))?;
     fs::write(a.root.join(LABELS_PATH), "[\"中文标签\"]")?;
     assert_eq!(a.run(false)?.pushed, 2);
+    assert_eq!(remote.wait(db2.cursor()?)?, remote::Signal::Changed);
+    assert_eq!(db2.cursor()?, 0);
     assert_eq!(b.run(false)?.pulled, 2);
     assert_eq!(fs::read_to_string(&q)?, b_text(1, "甲\n\n乙"));
     let ws = load_workspace(b.root.to_string_lossy().into())?;

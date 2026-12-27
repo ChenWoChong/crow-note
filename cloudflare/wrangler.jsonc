@@ -3,6 +3,7 @@
   "name": "crow-note-sync",
   "main": "worker.js",
   "compatibility_date": "2026-06-01",
+  "compatibility_flags": ["enable_request_signal"],
   "workers_dev": true,
   "preview_urls": false,
   "durable_objects": {

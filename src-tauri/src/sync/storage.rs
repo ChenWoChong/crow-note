@@ -5,6 +5,7 @@ use reqwest::blocking::{Client, Request};
 use reqwest::{header, redirect, Method, StatusCode, Url};
 use serde::{Deserialize, Serialize};
 use std::io::Read;
+use std::sync::OnceLock;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -131,10 +132,17 @@ pub fn endpoint(raw: &str) -> Result<String> {
 }
 
 pub fn client() -> Result<Client> {
-    Ok(Client::builder()
+    // Reuse the connection pool between short probes and sync rounds. No
+    // per-vault headers, cookies or credentials are stored on the client.
+    static HTTP: OnceLock<Client> = OnceLock::new();
+    if let Some(http) = HTTP.get() {
+        return Ok(http.clone());
+    }
+    let http = Client::builder()
         .timeout(Duration::from_secs(30))
         .redirect(redirect::Policy::none())
-        .build()?)
+        .build()?;
+    Ok(HTTP.get_or_init(|| http).clone())
 }
 
 impl Bucket {

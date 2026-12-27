@@ -6,7 +6,7 @@ import { open } from '@tauri-apps/plugin-dialog'
 import { APP_NAME, APP_SLUG } from './brand.ts'
 import { includeLabels, replaceLabel, replaceNote, sameNoteData } from './workspace.ts'
 import { noteFields } from './notePayload.ts'
-import type { CloudAction, CloudProfile } from './cloud.ts'
+import type { CloudAction, CloudProfile, CloudTarget } from './cloud.ts'
 import type { Note, NoteWorkspace, SaveNotePayload } from '../types/note'
 
 const BROWSER_STORAGE_KEY = `${APP_SLUG}:browser-workspace-v1`
@@ -202,6 +202,8 @@ export const cloudApi = isTauri() ? {
     invoke<void>('cloud_configure', { vaultPath, action }),
   disconnect: (vaultPath: string) => invoke<void>('cloud_disconnect', { vaultPath }),
   sync: (vaultPath: string, poll: boolean) => invoke<SyncReport>('cloud_sync', { vaultPath, poll }),
+  wait: (vaultPath: string, target: CloudTarget) =>
+    invoke<'changed' | 'timeout' | 'idle' | 'unsupported'>('cloud_wait', { vaultPath, target }),
   history: (vaultPath: string, before?: number) =>
     invoke<CloudVersion[]>('cloud_history', { vaultPath, before }),
   restore: (vaultPath: string, { seq, hash }: CloudVersion) =>

@@ -26,9 +26,23 @@ pub struct Version {
     pub path: String,
 }
 
+// A hint may be stale, duplicated or lost. Only Engine::run advances the
+// durable cursor. Adapters without a change feed retain periodic pulls.
+#[derive(Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Signal {
+    Changed,
+    Timeout,
+    Idle,
+    Unsupported,
+}
+
 // A Worker commits each item immediately. Direct storage publishes one conditional
 // checkpoint after every referenced object has reached the provider.
 pub trait Backend: Send {
+    fn wait(&self, _after: i64) -> Result<Signal> {
+        Ok(Signal::Unsupported)
+    }
     fn changes(&self, after: i64) -> Result<Page>;
     fn history(&self, before: Option<i64>) -> Result<Vec<Version>>;
     fn document(&self, seq: i64, hash: &str) -> Result<Document>;
@@ -96,6 +110,38 @@ impl Remote {
 }
 
 impl Backend for Remote {
+    fn wait(&self, after: i64) -> Result<Signal> {
+        let response = self
+            .request(Method::GET, &format!("wait?after={after}"))
+            .send()?;
+        match response.status() {
+            StatusCode::NOT_FOUND
+            | StatusCode::METHOD_NOT_ALLOWED
+            | StatusCode::NOT_IMPLEMENTED => {
+                return Ok(Signal::Unsupported);
+            }
+            StatusCode::NO_CONTENT => {}
+            _ => {
+                checked(response)?;
+                return Ok(Signal::Unsupported);
+            }
+        }
+        let headers = response.headers();
+        if headers.get("Crow-Workspace").map(|v| v.as_bytes()) != Some(self.workspace.as_bytes()) {
+            return Err("云端笔记库身份已变化，已暂停同步".into());
+        }
+        let head: i64 = headers
+            .get("Crow-Head")
+            .ok_or("缺少云端进度")?
+            .to_str()?
+            .parse()?;
+        match head.cmp(&after) {
+            std::cmp::Ordering::Greater => Ok(Signal::Changed),
+            std::cmp::Ordering::Equal => Ok(Signal::Timeout),
+            std::cmp::Ordering::Less => Err("云端进度已回退，请核对服务".into()),
+        }
+    }
+
     fn changes(&self, after: i64) -> Result<Page> {
         let response = self
             .request(Method::GET, &format!("changes?after={after}"))

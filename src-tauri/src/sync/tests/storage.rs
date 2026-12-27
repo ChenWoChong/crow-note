@@ -49,8 +49,18 @@ fn independent_store_uses_the_same_versions_and_atomic_publication() -> Result<(
     let second = body.replace("first", "second");
     let first = mac.commit(&id, 0, Some(body))?;
     assert!(phone.changes(0)?.changes.is_empty());
+    assert_eq!(Objects::wait(&memory, &workspace, 0)?, remote::Signal::Idle);
     phone.commit(&id, 0, Some(&second))?;
     assert_eq!(mac.finish()?, Some(first.seq));
+    assert_eq!(
+        Objects::wait(&memory, &workspace, 0)?,
+        remote::Signal::Changed
+    );
+    assert_eq!(
+        Objects::wait(&memory, &workspace, first.seq)?,
+        remote::Signal::Idle
+    );
+    assert!(Objects::wait(&memory, "../other", first.seq).is_err());
     assert!(phone.finish().is_err());
     let mut phone = Objects::open(adapter(), Some(&workspace), 0)?;
     assert_eq!(phone.document(first.seq, &digest(body))?.text, "first");
@@ -64,6 +74,77 @@ fn independent_store_uses_the_same_versions_and_atomic_publication() -> Result<(
     let phone = Objects::open(adapter(), Some(&workspace), next.seq)?;
     assert!(phone.history(None)?.is_empty());
     assert!(phone.changes(next.seq)?.changes[0].hash.is_none());
+    Ok(())
+}
+
+#[test]
+fn own_notifications_advance_in_order_without_reading_the_vault() -> Result<()> {
+    let root = Sandbox::new();
+    let mut service = Objects::open(Box::new(Memory::default()), None, 0)?;
+    let mut store = Store::open(&root.0.join("local.db"))?;
+    store.connect("service", &service.changes(0)?.workspace, true)?;
+    let id = digest("n");
+    let body = r#"{"path":"n.md","text":"first","assets":{}}"#;
+    let first = service.commit(&id, 0, Some(body))?;
+    service.finish()?;
+    // As with a Worker PUT, the individual write is confirmed, but the global
+    // cursor must wait until the complete feed has been read.
+    store.acknowledge(&id, first.seq, Some(body), false)?;
+    fs::write(root.0.join("unreadable.md"), [255])?;
+    let check = |remote: &mut dyn Backend| {
+        Engine {
+            root: &root.0,
+            store: &store,
+            remote,
+        }
+        .run(true)
+    };
+    assert_eq!(check(&mut service)?.pulled, 0);
+    assert_eq!(store.cursor()?, first.seq);
+    let other = service.commit(&digest("other"), 0, Some(body))?;
+    let mine = service.commit(&id, first.seq, Some(body))?;
+    service.finish()?;
+    store.acknowledge(&id, mine.seq, Some(body), false)?;
+    assert!(check(&mut service).is_err());
+    assert!(store.cursor()? < other.seq);
+    Ok(())
+}
+
+#[test]
+fn only_the_active_automatic_profile_can_start_a_listener() -> Result<()> {
+    let root = Sandbox::new();
+    let mut store = Store::open(&root.0.join("live.db"))?;
+    assert_eq!(store.automatic("one")?, None);
+    store.select("one", "space", true, false)?;
+    store.advance(9)?;
+    assert_eq!(store.automatic("one")?, Some(("space".into(), 9)));
+    store.set_manual(true)?;
+    assert_eq!(store.automatic("one")?, None);
+    store.set_manual(false)?;
+    store.select("two", "other", true, false)?;
+    assert_eq!(store.automatic("one")?, None);
+    assert_eq!(store.automatic("two")?, Some(("other".into(), 0)));
+    store.disconnect()?;
+    assert_eq!(store.automatic("two")?, None);
+    Ok(())
+}
+
+#[test]
+fn version_service_can_omit_notifications_without_breaking_sync() -> Result<()> {
+    let fixture = Fixture::start()?;
+    let server = |name: &str| {
+        Remote::new(
+            &format!("{}/{name}", fixture.address),
+            "test",
+            "space".into(),
+        )
+    };
+    assert_eq!(server("legacy")?.wait(5)?, remote::Signal::Unsupported);
+    assert_eq!(server("live")?.wait(5)?, remote::Signal::Timeout);
+    assert_eq!(server("live")?.wait(3)?, remote::Signal::Changed);
+    assert!(server("live")?.wait(6).is_err());
+    assert!(server("other-space")?.wait(5).is_err());
+    assert!(server("denied")?.wait(5).is_err());
     Ok(())
 }
 
@@ -225,6 +306,11 @@ fn mac_and_iphone_share_conditional_storage_without_a_live_cloud() -> Result<()>
         };
         let space = open(None, 0)?.changes(0)?.workspace;
         assert!(open(Some("wrong-library"), 0).is_err());
+        let probe = bucket("vault", "fixture-secret")?;
+        assert_eq!(
+            Objects::wait(probe.as_ref(), &space, 0)?,
+            remote::Signal::Idle
+        );
         let tmp = Sandbox::new();
         let connect = |device: &str| -> Result<_> {
             let dir = tmp.0.join(device);
@@ -262,6 +348,14 @@ fn mac_and_iphone_share_conditional_storage_without_a_live_cloud() -> Result<()>
         fs::write(mac.join(LABELS_PATH), "[\"观鸟\"]")?;
         let mut stale = open(Some(&space), 0)?;
         assert_eq!(run(&mac, &a)?.pushed, 2);
+        assert_eq!(
+            Objects::wait(probe.as_ref(), &space, b.cursor()?)?,
+            remote::Signal::Changed
+        );
+        assert_eq!(
+            Objects::wait(probe.as_ref(), &space, a.cursor()?)?,
+            remote::Signal::Idle
+        );
         // Both devices read an empty bucket. The second writer must re-read the winner.
         let (other, independent) = connect("concurrent")?;
         fs::write(
