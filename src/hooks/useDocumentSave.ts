@@ -9,16 +9,20 @@ type SaveState = 'clean' | 'pending' | 'saving' | 'failed'
 interface DocumentSave {
   initial: NoteFields
   note?: Note
+  externalVersion?: number
+  holdSync: () => () => void
   onSave: (note: SaveNotePayload, fields?: NoteFields) => Promise<Note | null>
   onRecover: (input: NoteFields | null, previous: SaveNotePayload | null) => SaveNotePayload | null
   onCreated?: (saved: Note) => void
   onDraft?: (input: NoteFields) => void
 }
 
-export function useDocumentSave({ initial, note, onSave, onRecover, onCreated, onDraft }: DocumentSave) {
-  const [draft, setDraft] = useState<Input>(() => ({
-    title: initial.title, content: initial.content, images: initial.images,
-  }))
+function inputOf({ title, content, images }: NoteFields): Input {
+  return { title, content, images }
+}
+
+export function useDocumentSave({ initial, note, externalVersion, holdSync, onSave, onRecover, onCreated, onDraft }: DocumentSave) {
+  const [draft, setDraft] = useState<Input>(() => inputOf(initial))
   const [status, setStatus] = useState<SaveState>('clean')
   const latest = useRef(draft)
   const persisted = useRef(draft)
@@ -26,11 +30,29 @@ export function useDocumentSave({ initial, note, onSave, onRecover, onCreated, o
   const backup = useRef<SaveNotePayload | null>(null)
   const timer = useRef<number | undefined>(undefined)
   const pending = useRef<{ input: Input, task: Promise<boolean> } | null>(null)
+  const version = useRef(externalVersion)
+  const resume = useRef<(() => void) | null>(null)
+  const composing = useRef(false)
+  const auto = !onDraft && !note?.trashed
 
   // A pin or label edit can advance the revision without replacing the open editor.
   useLayoutEffect(() => {
     if (note?.path) source.current = note
-  }, [note])
+    if (version.current === externalVersion) return
+    version.current = externalVersion
+    // The old revision may have a recovery card. A later successful edit of
+    // the new revision must not remove that independent draft.
+    backup.current = null
+    latest.current = persisted.current = inputOf(initial)
+    setDraft(latest.current)
+    setStatus('clean')
+  }, [note, initial, externalVersion])
+
+  function release() {
+    const done = resume.current
+    resume.current = null
+    done?.()
+  }
 
   function fields(input: Input) {
     const base = source.current ?? initial
@@ -75,7 +97,11 @@ export function useDocumentSave({ initial, note, onSave, onRecover, onCreated, o
     // Resolve source inside write, after the previous path and revision are known.
     const task = queued ? queued.task.then(() => write(input)) : write(input)
     pending.current = { input, task }
-    void task.finally(() => { if (pending.current?.task === task) pending.current = null })
+    void task.finally(() => {
+      if (pending.current?.task !== task) return
+      pending.current = null
+      if (latest.current === input && !composing.current) release()
+    })
     return task
   }
 
@@ -89,13 +115,31 @@ export function useDocumentSave({ initial, note, onSave, onRecover, onCreated, o
       setStatus('clean')
       return
     }
+    resume.current ??= holdSync()
     setStatus('pending')
     window.clearTimeout(timer.current)
-    timer.current = window.setTimeout(() => void flush(), 450)
+    if (!composing.current) timer.current = window.setTimeout(() => void flush(), 450)
   }
 
-  const auto = !onDraft && !note?.trashed
-  const saveOnLeave = useEffectEvent(() => void flush())
+  const composition = {
+    onCompositionStartCapture() {
+      if (!auto) return
+      composing.current = true
+      resume.current ??= holdSync()
+      window.clearTimeout(timer.current)
+    },
+    onCompositionEndCapture() {
+      if (!composing.current) return
+      composing.current = false
+      if (latest.current === persisted.current && !pending.current) release()
+      else timer.current = window.setTimeout(() => void flush(), 450)
+    },
+  }
+
+  const saveOnLeave = useEffectEvent(() => {
+    composing.current = false
+    void flush()
+  })
   useEffect(() => {
     if (!auto) return
     const hide = () => { if (document.hidden) saveOnLeave() }
@@ -108,5 +152,5 @@ export function useDocumentSave({ initial, note, onSave, onRecover, onCreated, o
     }
   }, [auto])
 
-  return { draft, change, status, flush, savedNote: () => source.current }
+  return { draft, change, status, flush, composition, savedNote: () => source.current }
 }

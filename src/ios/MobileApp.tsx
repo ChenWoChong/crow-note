@@ -13,7 +13,7 @@ import { Feed } from './Feed'
 import { PhotoViewer } from './Photos'
 import { useViewport } from './useViewport'
 
-type Writing = { note?: Note; initial: NoteFields }
+type Writing = { id: string } | { initial: NoteFields }
 
 function SyncPanel({ vault, close }: { vault: Vault, close: () => void }) {
   const dialog = useModalFocus(close)
@@ -41,10 +41,9 @@ export function MobileApp() {
   const [syncing, setSyncing] = useState(false)
   const covered = !!writing || syncing
   usePhoneAppearance(appearance, vault.setTheme)
-  const { hold } = cloud
-  useEffect(() => {
-    if (writing) return hold()
-  }, [writing, hold])
+  const opened = writing && 'id' in writing ? vault.visibleNotes.find(n => n.id === writing.id) : undefined
+  const initial = writing && ('initial' in writing ? writing.initial : opened)
+  if (writing && !initial) setWriting(null)
 
   // Ignore deep links left by the former category and search screens.
   // In particular, a hidden label must not be inherited by a new note.
@@ -52,7 +51,7 @@ export function MobileApp() {
     if (route.kind !== 'home') setRoute({ kind: 'home' })
   }, [route.kind, setRoute])
 
-  const open = useCallback((note: Note) => setWriting({ note, initial: note }), [])
+  const open = useCallback((note: Note) => setWriting({ id: note.id }), [])
   const draft = drafts.cards.find(hasCardContent)
   const summary = draft && (draft.title.trim() || stripMarkdownSyntax(draft.content.slice(0, 150)).trim() || '图片笔记')
   const start = () => {
@@ -100,7 +99,7 @@ export function MobileApp() {
           </button>
         </div>}
       </div>
-      {writing && <Editor {...writing} vault={vault} close={close} />}
+      {initial && <Editor note={opened} initial={initial} vault={vault} close={close} />}
       {syncing && <SyncPanel vault={vault} close={() => setSyncing(false)} />}
       {picture && <PhotoViewer images={[picture]} index={0} resolved close={() => setPicture('')} />}
       <Notice vault={vault} />

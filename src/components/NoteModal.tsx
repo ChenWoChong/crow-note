@@ -14,6 +14,8 @@ import { Button } from './ui/button'
 
 interface NoteModalProps extends AttachmentProps {
   note: Note
+  externalVersion?: number
+  holdSync: () => () => void
   onClose: () => void
   onSave: (note: SaveNotePayload, patch?: Partial<SaveNotePayload>) => Promise<Note | null>
   onCreated?: (saved: Note) => void
@@ -25,6 +27,8 @@ interface NoteModalProps extends AttachmentProps {
 
 export function NoteModal({
   note,
+  externalVersion,
+  holdSync,
   onClose,
   onSave,
   onCreated,
@@ -40,8 +44,8 @@ export function NoteModal({
   const scroll = useRef<HTMLDivElement>(null)
   const modalRef = useRef<HTMLDivElement>(null)
   const editorRef = useRef<NoteEditorHandle>(null)
-  const { draft: input, change, flush, status: saveState } = useDocumentSave({
-    note, initial: note, onSave, onRecover,
+  const { draft: input, change, flush, status: saveState, composition } = useDocumentSave({
+    note, initial: note, externalVersion, holdSync, onSave, onRecover,
     onCreated: saved => { if (modalRef.current) onCreated?.(saved) },
   })
   const { title, content } = input
@@ -114,6 +118,7 @@ export function NoteModal({
     <div className="cn-reader">
       <div
         ref={modalRef}
+        {...composition}
         className="cn-modal cn-editor-page cn-page"
         onBlurCapture={(event) => {
           if (!event.currentTarget.contains(event.relatedTarget)) void flush()
@@ -183,7 +188,8 @@ export function NoteModal({
               <NoteMilkdown
                 ref={editorRef}
                 onFormatChange={setFormat}
-                initialValue={content}
+                initialValue={note.content}
+                externalVersion={externalVersion}
                 notePath={note.path}
                 autoFocus={focusEditor && !note.trashed}
                 readOnly={note.trashed}

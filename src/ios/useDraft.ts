@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useMemo, useRef } from 'react'
 import type { NoteEditorHandle } from '../components/NoteMilkdown'
 import { useDocumentSave } from '../hooks/useDocumentSave'
 import { hasCardContent } from '../lib/notes'
@@ -20,11 +20,12 @@ function localImages(draft: NoteFields, root: string, saving: boolean) {
 
 export function useDraft(vault: Vault, initial: NoteFields, note?: Note) {
   const root = vault.vaultPath ?? ''
-  const [start] = useState(() => localImages(noteFields(initial, { trashed: false }), root, false))
+  const start = useMemo(() => localImages(noteFields(initial, { trashed: false }), root, false), [initial, root])
+  const externalVersion = note && vault.externalEdits.get(note.id)
   const editor = useRef<NoteEditorHandle>(null)
   const { drafts, upsertNote, clearError } = vault
-  const { draft, change, status, flush, savedNote } = useDocumentSave({
-    note, initial: start,
+  const { draft, change, status, flush, savedNote, composition } = useDocumentSave({
+    note, initial: start, externalVersion, holdSync: vault.cloud.hold,
     onDraft: note ? undefined : input => drafts.patch(0, localImages(input, root, true)),
     onSave: upsertNote,
     onRecover(input, previous) {
@@ -37,5 +38,6 @@ export function useDraft(vault: Vault, initial: NoteFields, note?: Note) {
     },
   })
 
-  return { draft, change, editor, status, hasContent: hasCardContent({ ...start, ...draft }), save: flush, savedNote }
+  return { draft, change, editor, status, composition, externalVersion,
+    hasContent: hasCardContent({ ...start, ...draft }), save: flush, savedNote }
 }

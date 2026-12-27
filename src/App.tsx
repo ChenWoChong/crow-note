@@ -803,7 +803,9 @@ export default function App() {
 
         {editorNote ? (
           <NoteModal
-            key={[vaultPath, editorNote.id, readerVersion, externalEdits.get(editorNote.id)].join(':')}
+            key={[vaultPath, editorNote.id, readerVersion].join(':')}
+            externalVersion={externalEdits.get(editorNote.id)}
+            holdSync={cloud.hold}
             onSave={upsertNote}
             onRecover={(input, previous) => {
               const backup = drafts.recover(input, previous)

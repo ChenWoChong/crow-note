@@ -47,6 +47,7 @@ import {
   useContext,
   useEffect,
   useImperativeHandle,
+  useLayoutEffect,
   useRef,
   type KeyboardEvent as ReactKeyboardEvent,
 } from 'react'
@@ -118,6 +119,7 @@ interface NoteMilkdownProps {
   notePath?: string
   resume?: DraftPlace
   initialValue: string
+  externalVersion?: number
   placeholder?: string
   autoFocus?: boolean
   readOnly?: boolean
@@ -214,15 +216,23 @@ function isLocalImage(url: string) {
 
 const offlineImages = $remark('offlineImages', () => () => tree => previewMedia(tree as MdAstNode))
 
-// Apply saved Markdown to a mounted card without tearing down CodeMirror,
-// losing keyboard focus or accepting edits from a read-only DOM.
-function updatePreview(crepe: Crepe, markdown: string) {
+// Apply a saved version without replacing the focused DOM. Positions after
+// the changed range follow the text, including backwards selections.
+function updateDocument(crepe: Crepe, markdown: string, editable: boolean) {
   crepe.editor.action(ctx => {
     const view = ctx.get(editorViewCtx)
     const { state } = view
     const doc = ctx.get(parserCtx)(markdown)
     if (doc.eq(state.doc)) return
     const tr = state.tr.replaceWith(0, state.doc.content.size, doc.content)
+    if (editable) {
+      const end = state.doc.content.findDiffEnd(doc.content)
+      const resolve = (pos: number) => {
+        const mapped = end && pos >= end.a ? pos + end.b - end.a : pos
+        return tr.doc.resolve(Math.min(mapped, tr.doc.content.size))
+      }
+      tr.setSelection(TextSelection.between(resolve(state.selection.anchor), resolve(state.selection.head)))
+    }
     view.updateState(state.apply(tr.setMeta('addToHistory', false)))
   })
 }
@@ -232,6 +242,7 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
     {
       notePath,
       initialValue,
+      externalVersion,
       resume,
       placeholder = '写点什么…',
       autoFocus = false,
@@ -252,6 +263,8 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
     const formatRef = useRef(onFormatChange)
     const initialPlace = useRef(resume)
     const initialValueRef = useRef(initialValue)
+    const versionRef = useRef(externalVersion)
+    const applying = useRef(false)
     const notePathRef = useRef(notePath)
 
     // A new document acquires its path on first save. Keep its cursor and undo history.
@@ -265,12 +278,16 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
       toggleRef.current = onToggleTask
     }, [onChange, onFormatChange, onToggleTask])
 
-    useEffect(() => {
-      if (!readOnly || initialValue === initialValueRef.current) return
+    useLayoutEffect(() => {
+      if (readOnly ? initialValue === initialValueRef.current : versionRef.current === externalVersion) return
+      versionRef.current = externalVersion
       initialValueRef.current = initialValue
       const crepe = crepeRef.current
-      if (crepe?.editor.status === EditorStatus.Created) updatePreview(crepe, initialValue)
-    }, [readOnly, initialValue])
+      if (crepe?.editor.status !== EditorStatus.Created) return
+      applying.current = true
+      try { updateDocument(crepe, initialValue, !readOnly) }
+      finally { applying.current = false }
+    }, [readOnly, initialValue, externalVersion])
 
     const runAction = useCallback((action: NoteFormatAction) => {
       const crepe = crepeRef.current
@@ -523,7 +540,7 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
             update(view, previous) {
               if (disposed || readOnly || view.state === previous) return
               syncFormat(view.state)
-              if (!initialized || view.state.doc === previous.doc) return
+              if (!initialized || applying.current || view.state.doc === previous.doc) return
               const doc = noteDocument(view.state)
               if (!doc.eq(noteDocument(previous))) onChangeRef.current(ctx.get(serializerCtx)(doc))
             },
@@ -545,11 +562,9 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
           if (mobile && readOnly) view.dom.removeAttribute('role')
           view.dispatch(view.state.tr.setMeta('addToHistory', false))
         })
+        if (defaultValue !== initialValueRef.current) updateDocument(crepe, initialValueRef.current, !readOnly)
         initialized = true
-        if (readOnly) {
-          if (defaultValue !== initialValueRef.current) updatePreview(crepe, initialValueRef.current)
-          return
-        }
+        if (readOnly) return
         const place = initialPlace.current
         const focus = autoFocus && !readOnly && !document.activeElement?.matches('input, textarea')
         if (!focus && !place) return

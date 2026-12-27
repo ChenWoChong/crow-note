@@ -5,12 +5,14 @@ import { cloudSession } from '../src/hooks/useCloudSync.ts'
 const tick = () => new Promise(resolve => setImmediate(resolve))
 const target = { provider: 'webdav', url: 'https://example.net/a', bucket: '', region: '' }
 
-async function start(t, manual = true, mobile = false) {
+async function start(t, manual = true, mobile = false, options = {}) {
   const events = new EventTarget()
   t.mock.timers.enable({ apis: ['setInterval', 'setTimeout'] })
   globalThis.window = Object.assign(events, { setInterval, setTimeout, clearInterval, clearTimeout })
   globalThis.document = new EventTarget()
   const calls = []
+  const waits = []
+  const refreshed = []
   let profiles = [{ target, active: true, manual }]
   let changed
   const session = cloudSession({
@@ -24,22 +26,34 @@ async function start(t, manual = true, mobile = false) {
     },
     disconnect: async () => { profiles = [] },
     watch: async notify => { changed = notify; return () => { changed = undefined } },
-    sync: async (_, poll) => { calls.push([profiles[0].target.url, poll]); return { pulled: 0, pushed: 0, copies: 0 } },
-  }, '/vault', async () => {}, () => {}, mobile)
+    wait: (_, destination) => {
+      const pending = Promise.withResolvers()
+      waits.push({ ...pending, url: destination.url })
+      return pending.promise
+    },
+    sync: async (_, poll) => {
+      calls.push([profiles[0].target.url, poll])
+      return options.sync?.(calls.length) ?? { pulled: 0, pushed: 0, copies: 0 }
+    },
+  }, '/vault', async (path, ready) => {
+    await options.loading?.()
+    if (!ready || ready()) refreshed.push(path)
+  }, () => {}, mobile)
   const stop = session.subscribe(() => {})
   t.after(() => { stop(); delete globalThis.window; delete globalThis.document })
   await tick()
-  return { session, calls, change: () => changed?.('/vault') }
+  return { session, calls, waits, refreshed, stop, change: () => changed?.('/vault') }
 }
 
 test('仅手动不受启动、文件变更、重联网、回前台及定时轮询影响', async t => {
-  const { session, calls, change } = await start(t)
+  const { session, calls, change, waits } = await start(t)
   change()
   window.dispatchEvent(new Event('online'))
   document.dispatchEvent(new Event('visibilitychange'))
   t.mock.timers.tick(310_000)
   await tick()
   assert.deepEqual(calls, [])
+  assert.deepEqual(waits, [])
   await session.sync()
   assert.deepEqual(calls, [[target.url, false]])
   await session.configure({ kind: 'mode', manual: false })
@@ -69,7 +83,7 @@ test('验证失败不触发旧库同步，切到手动连接会取消前一个�
   assert.equal(calls.length, 2)
 })
 
-test('手机编辑期间暂缓拉取，多次保存只在退出编辑后发一次同步', async t => {
+test('手机尚未落盘的编辑暂缓拉取，保存结束后合并为一次同步', async t => {
   const { session, calls } = await start(t, false, true)
   const resume = session.hold()
   session.localChange()
@@ -81,4 +95,167 @@ test('手机编辑期间暂缓拉取，多次保存只在退出编辑后发一�
   t.mock.timers.tick(1500)
   await tick()
   assert.deepEqual(calls, [[target.url, false], [target.url, false]])
+})
+
+test('等待云端不会占用同步按钮，本机保存后迅速上传，收到通知立即补拉', async t => {
+  const { session, calls, waits } = await start(t, false)
+  assert.equal(waits.length, 1)
+  assert.equal(session.snapshot().busy, false)
+  session.localChange()
+  t.mock.timers.tick(200)
+  await tick()
+  assert.equal(calls.length, 2)
+  assert.equal(waits.length, 1)
+  waits[0].resolve('changed')
+  await tick()
+  assert.deepEqual(calls[2], [target.url, true])
+  t.mock.timers.tick(500)
+  await tick()
+  assert.equal(waits.length, 2)
+  waits[1].resolve('timeout')
+  await tick()
+  t.mock.timers.tick(500)
+  await tick()
+  assert.equal(waits.length, 3)
+  assert.equal(calls.length, 3)
+})
+
+test('直连存储空闲只探测提交，持续无变化时放慢，定期仍核对本机', async t => {
+  const { waits, calls } = await start(t, false)
+  for (let index = 0; index < 6; index++) {
+    waits[index].resolve('idle')
+    await tick()
+    t.mock.timers.tick(2000)
+    await tick()
+  }
+  assert.equal(waits.length, 7)
+  assert.equal(calls.length, 1)
+  waits[6].resolve('idle')
+  await tick()
+  t.mock.timers.tick(4999)
+  await tick()
+  assert.equal(waits.length, 7)
+  t.mock.timers.tick(1)
+  await tick()
+  assert.equal(waits.length, 8)
+  t.mock.timers.tick(300_000)
+  await tick()
+  assert.deepEqual(calls, [[target.url, false], [target.url, false]])
+})
+
+test('旧服务退回定时检查，连续保存不会一直推迟上传', async t => {
+  const { session, waits, calls } = await start(t, false)
+  waits[0].resolve('unsupported')
+  await tick()
+  t.mock.timers.tick(30_000)
+  await tick()
+  assert.deepEqual(calls[1], [target.url, true])
+  assert.equal(waits.length, 1)
+  for (let i = 0; i < 15; i++) {
+    session.localChange()
+    t.mock.timers.tick(100)
+  }
+  await tick()
+  assert.deepEqual(calls[2], [target.url, false])
+})
+
+test('同步进行中收到另一次保存和通知，只追加一次完整检查', async t => {
+  const busy = Promise.withResolvers()
+  const { session, waits, calls } = await start(t, false, false, {
+    sync: n => n === 2 ? busy.promise : undefined,
+  })
+  void session.sync()
+  session.localChange()
+  waits[0].resolve('changed')
+  t.mock.timers.tick(2000)
+  await tick()
+  assert.equal(calls.length, 2)
+  busy.resolve({ pulled: 1, pushed: 0, copies: 0 })
+  await tick()
+  assert.deepEqual(calls, Array(3).fill([target.url, false]))
+})
+
+test('部分下载失败和断线均重试完整同步，离线、手机后台不发起请求', async t => {
+  const { session, waits, calls } = await start(t, false, true, {
+    sync: n => n === 2 || n === 3 ? Promise.reject(new Error('暂时断开')) : undefined,
+  })
+  waits[0].resolve('changed')
+  await tick()
+  assert.match(session.snapshot().error, /暂时断开/)
+  t.mock.timers.tick(999)
+  assert.equal(calls.length, 2)
+  t.mock.timers.tick(1)
+  await tick()
+  assert.deepEqual(calls[2], [target.url, false])
+  t.mock.timers.tick(1999)
+  assert.equal(calls.length, 3)
+  window.dispatchEvent(new Event('offline'))
+  session.localChange()
+  t.mock.timers.tick(310_000)
+  await tick()
+  assert.equal(calls.length, 3)
+  document.hidden = true
+  document.dispatchEvent(new Event('visibilitychange'))
+  window.dispatchEvent(new Event('online'))
+  await tick()
+  assert.equal(calls.length, 3)
+  document.hidden = false
+  document.dispatchEvent(new Event('visibilitychange'))
+  await tick()
+  assert.deepEqual(calls[3], [target.url, false])
+  assert.equal(session.snapshot().error, '')
+})
+
+test('监听失败仍会补拉，手动模式、切换回原目标和离开库忽略迟到通知', async t => {
+  const { session, waits, calls, stop } = await start(t, false)
+  waits[0].reject(new Error('连接中断'))
+  await tick()
+  t.mock.timers.tick(1000)
+  await tick()
+  assert.deepEqual(calls[1], [target.url, true])
+  assert.equal(waits.length, 2)
+  const connect = url => session.configure({ kind: 'connect', target: { ...target, url }, manual: false })
+  await connect('https://example.net/b')
+  await tick()
+  await connect(target.url)
+  await tick()
+  assert.equal(waits.length, 4)
+  assert.equal(calls.length, 4)
+  waits[1].resolve('changed')
+  waits[2].resolve('changed')
+  await tick()
+  assert.equal(calls.length, 4)
+  await session.configure({ kind: 'mode', manual: true })
+  waits[3].resolve('changed')
+  t.mock.timers.tick(310_000)
+  await tick()
+  assert.equal(calls.length, 4)
+  await session.configure({ kind: 'mode', manual: false })
+  await tick()
+  stop()
+  waits[4].resolve('changed')
+  t.mock.timers.tick(310_000)
+  await tick()
+  assert.equal(calls.length, 5)
+})
+
+test('读取快照时才开始输入，等待全部编辑结束再刷新界面', async t => {
+  const loading = Promise.withResolvers()
+  const { session, waits, refreshed } = await start(t, false, true, {
+    sync: n => n === 2 ? { pulled: 1, pushed: 0, copies: 0 } : undefined,
+    loading: () => loading.promise,
+  })
+  waits[0].resolve('changed')
+  await tick()
+  const resume = session.hold()
+  const composition = session.hold()
+  loading.resolve()
+  await tick()
+  assert.deepEqual(refreshed, [])
+  resume()
+  await tick()
+  assert.deepEqual(refreshed, [])
+  composition()
+  await tick()
+  assert.deepEqual(refreshed, ['/vault'])
 })

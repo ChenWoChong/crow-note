@@ -130,12 +130,19 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
     }, 5500)
   }, [session])
 
-  const reloadNotes = useCallback(async (path: string) => {
-    if (path !== currentWorkspace()?.vaultPath) return
-    const workspace = await loadWorkspaceApi(path)
-    const current = currentWorkspace()
-    if (!current) return
-    // Remount only editors whose source changed outside this window.
+  const reloadNotes = useCallback(async (path: string, canPublish: () => boolean = () => true) => {
+    let current = currentWorkspace()
+    let workspace: NoteWorkspace
+    // A save can finish between requesting the snapshot and receiving it.
+    // Never publish the older copy over its receipt or over a new input.
+    for (;;) {
+      if (path !== current?.vaultPath) return
+      workspace = await loadWorkspaceApi(path)
+      if (!canPublish()) return
+      if (current === currentWorkspace()) break
+      current = currentWorkspace()
+    }
+    // Only editors whose source changed outside this window need new content.
     const known = new Map(current.notes.map(n => [n.id, n.revision]))
     const changed = workspace.notes.filter(n => known.has(n.id) && n.revision !== known.get(n.id))
     if (changed.length) setExternalEdits(previous => {
@@ -271,7 +278,7 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
       if (!vaultPath) return null
       try {
         const saved = await saveNote(vaultPath, savePayload(note, patch))
-        if (phoneLibrary) localChange()
+        localChange()
         const current = currentWorkspace()
         if (current) publish({
           ...current,
@@ -287,7 +294,7 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
         return null
       }
     },
-    [currentWorkspace, localChange, phoneLibrary, publish, vaultPath],
+    [currentWorkspace, localChange, publish, vaultPath],
   )
 
   async function moveNoteOrder(id: string, direction: -1 | 1) {
@@ -324,6 +331,7 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
       if (!vaultPath) return
       try {
         await deleteNoteForever(vaultPath, note)
+        localChange()
         const current = currentWorkspace()
         if (!current) return
         publish({ ...current, notes: current.notes.filter(n => n.path !== note.path) })
@@ -334,13 +342,14 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
         setError(String(err))
       }
     },
-    [currentWorkspace, publish, showToast, vaultPath],
+    [currentWorkspace, localChange, publish, showToast, vaultPath],
   )
 
   const emptyTrash = useCallback(async (targets: Note[]) => {
     if (!vaultPath) return
     try {
       await emptyTrashApi(vaultPath, targets)
+      localChange()
       await reloadNotes(vaultPath)
       showToast('已清空回收站')
     } catch (err) {
@@ -349,7 +358,7 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
       setError(String(err))
       await reloadNotes(vaultPath).catch(() => {})
     }
-  }, [currentWorkspace, reloadNotes, showToast, vaultPath])
+  }, [currentWorkspace, localChange, reloadNotes, showToast, vaultPath])
 
   const addLabel = useCallback(
     async (name: string) => {
@@ -357,10 +366,11 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
       const clean = name.trim()
       if (!clean || labels.includes(clean)) return
       const next = await saveLabelsApi(vaultPath, [...labels, clean])
+      localChange()
       const current = currentWorkspace()
       if (current) publish({ ...current, labels: next })
     },
-    [currentWorkspace, labels, publish, vaultPath],
+    [currentWorkspace, labels, localChange, publish, vaultPath],
   )
 
   async function changeLabel(name: string, replacement: string | null) {
@@ -370,6 +380,7 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
     const workspace = clean
       ? await renameLabelApi(before.vaultPath, name, clean)
       : await deleteLabelApi(before.vaultPath, name)
+    localChange()
     if (!currentWorkspace()) return
     drafts.changeLabel(before.notes, workspace.notes, name, clean)
     publish(workspace)

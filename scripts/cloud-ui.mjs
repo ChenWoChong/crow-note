@@ -11,7 +11,7 @@ let browser
 before(async () => { browser = await chromium.launch({ channel: 'chrome', headless: true }) })
 after(async () => { await browser?.close() })
 
-async function open(t, mobile, theme) {
+async function open(t, mobile, theme, live = false) {
   const dist = new URL(mobile ? '../src-tauri/target/ios-dist/' : '../dist/', import.meta.url)
   const page = await browser.newPage({
     viewport: mobile ? { width: 402, height: 874 } : { width: 1000, height: 740 },
@@ -30,7 +30,7 @@ async function open(t, mobile, theme) {
     }
     return route.fulfill({ path: fileURLToPath(path) })
   })
-  await page.addInitScript(theme => {
+  await page.addInitScript(({ theme, live }) => {
     localStorage.setItem('crow-note:ios-library', 'device')
     for (const key of ['theme', 'ios-appearance']) localStorage.setItem('crow-note:' + key, theme)
     window.isTauri = true
@@ -38,14 +38,30 @@ async function open(t, mobile, theme) {
     window.reused = false
     const vaultPath = '/local/Crow Note'
     let profiles = []
+    let notes = []
+    if (live) {
+      localStorage.setItem('crow-note:view', 'split')
+      profiles = [{ target: { provider: 'worker', url: 'https://example.org', region: '', bucket: '' }, active: true, manual: false }]
+      notes = [{ id: 'one', path: vaultPath + '/one.md', fileName: 'one.md', title: '两端记录', content: '起点',
+        revision: 'v1', color: 'default', labels: [], images: [], pinned: false, archived: false, trashed: false,
+        createdAt: 1, updatedAt: 1, isChecklist: false, reminder: null }]
+      window.writes = []
+      window.transfers = []
+      window.change = patch => { window.incoming = patch; window.wake('changed'); window.wake = null }
+    }
     window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener() {} }
     window.__TAURI_INTERNALS__ = {
       transformCallback: () => 1,
-      async invoke(command, { action } = {}) {
+      async invoke(command, { action, payload } = {}) {
         switch (command) {
           case 'plugin:path|resolve_directory': return '/local'
           case 'get_default_vault': return vaultPath
-          case 'load_workspace': return { notes: [], labels: [], vaultPath }
+          case 'load_workspace': return { notes: structuredClone(notes), labels: [], vaultPath }
+          case 'save_note':
+            if (payload.revision !== notes[0]?.revision) throw new Error('原件已变化')
+            window.writes.push(payload.content)
+            notes[0] = { ...notes[0], ...payload, revision: 'local-' + window.writes.length }
+            return structuredClone(notes[0])
           case 'plugin:event|listen':
           case 'plugin:event|unlisten': return null
           case 'cloud_profiles': return structuredClone(profiles)
@@ -63,8 +79,18 @@ async function open(t, mobile, theme) {
             }
             return
           }
+          case 'cloud_wait': return new Promise(resolve => { window.wake = resolve })
           case 'cloud_sync':
             window.syncCount++
+            if (live) {
+              window.transfers.push(notes[0]?.content)
+              if (window.incoming) {
+                if (window.slow) await new Promise(resolve => { window.finish = resolve })
+                notes[0] = { ...notes[0], ...window.incoming, revision: 'remote-' + window.syncCount }
+                window.incoming = null
+                return { pulled: 1, pushed: 0, copies: 0 }
+              }
+            }
             return { pulled: 0, pushed: 1, copies: 0 }
           case 'cloud_history': return [{ path: '旧版本.md', hash: 'h', seq: 1, at: 1 }]
           case 'cloud_restore': return '恢复的副本.md'
@@ -73,8 +99,13 @@ async function open(t, mobile, theme) {
         }
       },
     }
-  }, theme)
+  }, { theme, live })
   await page.goto(origin)
+  if (live) {
+    await page.waitForFunction(() => !!window.wake)
+    if (mobile) await page.locator('#ios-note-one .cn-ios-open').tap()
+    return page
+  }
   if (!mobile) await page.getByRole('button', { name: '设置', exact: true }).click()
   await page.getByRole('button', { name: '云同步', exact: true }).click()
   return page
@@ -152,5 +183,65 @@ for (const mobile of [false, true]) for (const theme of ['light', 'dark']) {
       await page.getByRole('button', { name: '返回笔记' }).click()
       await page.getByRole('button', { name: '写笔记' }).waitFor()
     }
+  })
+}
+
+for (const mobile of [false, true]) {
+  const label = mobile ? 'iPhone' : 'Mac'
+  const editor = mobile ? '.cn-ios-editor .ProseMirror' : '.cn-modal-body .ProseMirror'
+
+  test(label + ' · 打开的文档实时更新并保留焦点，中文输入和自动保存不会被通知打断', async t => {
+    const page = await open(t, mobile, 'light', true)
+    const body = page.locator(editor)
+    await body.waitFor()
+    await body.focus()
+    await page.evaluate(() => window.change({ content: '对端修改' }))
+    await body.getByText('对端修改').waitFor()
+    assert.equal(await body.evaluate(el => document.activeElement === el), true)
+    await page.waitForFunction(() => !!window.wake)
+    await body.evaluate(el => {
+      const text = el.querySelector('p').firstChild
+      getSelection().collapse(text, text.length)
+    })
+    await page.waitForFunction(() => getSelection().anchorOffset === '对端修改'.length)
+    await body.dispatchEvent('compositionstart', { data: '' })
+    await page.keyboard.insertText('本机输入')
+    await page.evaluate(() => window.change({ pinned: true }))
+    await page.waitForTimeout(750)
+    assert.equal(await page.evaluate(() => window.transfers.length), 2)
+    assert.deepEqual(await page.evaluate(() => window.writes), [])
+    await body.dispatchEvent('compositionend', { data: '本机输入' })
+    await page.waitForFunction(() => window.transfers.some(s => s.includes('本机输入')))
+    assert.equal((await body.innerText()).trim(), '对端修改本机输入')
+    await page.waitForFunction(() => !!window.wake)
+    await page.evaluate(() => window.change({ content: '第二次更新' }))
+    await body.getByText('第二次更新').waitFor()
+    await page.waitForTimeout(600)
+    assert.deepEqual(await page.evaluate(() => window.writes.map(s => s.trim())), ['对端修改本机输入'])
+    if (mobile) {
+      await page.waitForFunction(() => !!window.wake)
+      await page.evaluate(() => window.change({ trashed: true }))
+      await body.waitFor({ state: 'hidden' })
+      await page.locator('#ios-note-one').waitFor({ state: 'hidden' })
+    }
+  })
+
+  test(label + ' · 云端已在写入时开始输入，旧版本被拒绝后可从本机草稿找回', async t => {
+    const page = await open(t, mobile, 'dark', true)
+    const body = page.locator(editor)
+    await body.waitFor()
+    await page.evaluate(() => {
+      window.slow = true
+      window.change({ content: '远端已经保存' })
+    })
+    await page.waitForFunction(() => !!window.finish)
+    await body.focus()
+    await page.keyboard.press('End')
+    await page.keyboard.insertText('本地新内容')
+    await page.evaluate(() => window.finish())
+    await page.waitForFunction(() => Object.keys(localStorage).some(key =>
+      key.startsWith('crow-note:drafts-v1:') && localStorage.getItem(key).includes('本地新内容')))
+    await body.getByText('远端已经保存').waitFor()
+    assert.deepEqual(await page.evaluate(() => window.writes), [])
   })
 }

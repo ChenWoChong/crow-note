@@ -8,22 +8,54 @@ export type CloudSync = ReturnType<typeof useCloudSync>
 type Status = { profiles: CloudProfile[], busy: boolean, message: string, error: string }
 type Client = NonNullable<typeof cloudApi>
 
-// Each vault owns its timers and status. A late response can only update the
-// session that started it, even when the user switches folders twice.
+type Reload = (path: string, canPublish: () => boolean) => Promise<void>
+type Request = 'pull' | 'full'
+const backoff = (failures: number) => Math.min(30_000, 1000 * 2 ** failures)
+
+// Each vault owns one queue. A change hint is only a reason to pull, never an
+// acknowledgement. A local change always upgrades a pending pull to a full run.
 export function cloudSession(api: typeof cloudApi, path: string | null,
-  reload: (path: string) => Promise<void>, notify: (message: string) => void, mobile: boolean) {
+  reload: Reload, notify: (message: string) => void, mobile: boolean) {
   let state: Status = { profiles: [], busy: false, message: '', error: '' }
   let changed: (() => void) | undefined
-  let pending = false
-  let held = false
-  let timer: number
-  let polls = 0
+  let pending: Request | undefined
+  let refreshPending = false
+  let holds = 0
+  let offline = false
+  let debounce: number | undefined
+  let deadline: number | undefined
+  let retry: number | undefined
+  let failures = 0
+
+  let generation = 0
+  let waiting = false
+  let legacy = false
+  let wake: number | undefined
+  let idle = 0
+  let waitFailures = 0
   const current = () => state.profiles.find(p => p.active)
   const automatic = () => !!changed && current()?.manual === false
 
   function update(patch: Partial<Status>) {
     state = { ...state, ...patch }
     changed?.()
+  }
+
+  function clearLocal() {
+    window.clearTimeout(debounce)
+    window.clearTimeout(deadline)
+    window.clearTimeout(retry)
+    debounce = deadline = retry = undefined
+    pending = undefined
+  }
+
+  function reset() {
+    clearLocal()
+    generation++
+    window.clearTimeout(wake)
+    wake = undefined
+    waiting = legacy = false
+    failures = waitFailures = idle = 0
   }
 
   async function perform(action: (client: Client, vault: string) => Promise<void>) {
@@ -38,45 +70,113 @@ export function cloudSession(api: typeof cloudApi, path: string | null,
       return false
     } finally {
       update({ busy: false })
-      if (pending) localChange()
+      pump()
     }
+  }
+
+  async function refresh(vault: string) {
+    const ready = () => {
+      refreshPending = holds > 0
+      return !!changed && !refreshPending
+    }
+    if (ready()) await reload(vault, ready)
   }
 
   function sync(poll = false) {
-    if (!current() || state.busy) return
-    window.clearTimeout(timer)
-    const dirty = pending
-    pending = false
+    if (!current() || state.busy || !changed) return
+    const dirty = deadline !== undefined
+    const incremental = poll && !dirty && !state.error
+    clearLocal()
     return perform(async (client, vault) => {
-      const result = await client.sync(vault, poll && !dirty && !state.error)
-      if (!changed) return
-      if (result.pulled || dirty || state.error || current()?.manual) await reload(vault)
-      const time = new Date().toLocaleTimeString('zh-CN', { hour12: false })
-      update({ message: time + ' 已同步 · 上传 ' + result.pushed + '，下载 ' + result.pulled })
-      if (result.copies) notify('有 ' + result.copies + ' 篇笔记修改冲突，已保留副本')
+      try {
+        const result = await client.sync(vault, incremental)
+        if (!changed) return
+        if (result.pulled || dirty || state.error || current()?.manual) await refresh(vault)
+        failures = 0
+        if (!incremental || result.pulled || result.pushed) {
+          const time = new Date().toLocaleTimeString('zh-CN', { hour12: false })
+          update({ message: time + ' 已同步 · 上传 ' + result.pushed + '，下载 ' + result.pulled })
+        }
+        if (result.copies) notify('有 ' + result.copies + ' 篇笔记修改冲突，已保留副本')
+      } catch (error) {
+        if (automatic()) {
+          pending = 'full'
+          retry = window.setTimeout(() => { retry = undefined; pump() }, backoff(failures++))
+        }
+        throw error
+      }
     })
   }
 
-  function autoSync(poll = false) {
+  function request(kind: Request) {
     if (!automatic()) return
-    if (held || (mobile && document.hidden) || state.busy) {
-      if (!poll) pending = true
+    if (pending !== 'full') pending = kind
+    pump()
+  }
+
+  // Waiting is independent of the write queue and never disables the UI.
+  // An old A → B → A request must not wake the new A session.
+  async function listen() {
+    const profile = current()
+    if (!api || !path || !profile || waiting || wake !== undefined) return
+    const ticket = generation
+    waiting = true
+    let signal
+    try {
+      signal = legacy ? 'unsupported' : await api.wait(path, profile.target)
+    } catch {
+      // Check the real feed even when a proxy drops the notification request.
+      signal = 'failed'
+    }
+    if (ticket !== generation) return
+    waiting = false
+    if (!automatic()) return
+    if (signal !== 'failed') waitFailures = 0
+    if (signal !== 'idle') idle = 0
+    legacy = signal === 'unsupported'
+    let delay = 200 // Bound fast timeouts and duplicate notifications.
+    if (legacy) delay = 30_000
+    if (signal === 'failed') delay = backoff(waitFailures++)
+    if (signal === 'idle') delay = document.hidden ? 30_000 : idle++ < 6 ? 2000 : 5000
+    wake = window.setTimeout(() => {
+      wake = undefined
+      if (legacy || signal === 'failed') request('pull')
+      else pump()
+    }, delay)
+    if (signal === 'changed') request('pull')
+  }
+
+  function pump() {
+    if (!changed || holds || state.busy) return
+    if (refreshPending) {
+      void perform((_, vault) => refresh(vault))
       return
     }
-    void sync(poll)
+    if (!automatic() || offline || (mobile && document.hidden) || retry !== undefined) return
+    if (pending) void sync(pending === 'pull')
+    else void listen()
   }
 
   function localChange() {
     if (!automatic()) return
-    pending = true
-    window.clearTimeout(timer)
-    if (!held) timer = window.setTimeout(() => autoSync(), 1500)
+    idle = 0
+    window.clearTimeout(debounce)
+    debounce = window.setTimeout(() => request('full'), 200)
+    deadline ??= window.setTimeout(() => request('full'), 1500)
   }
 
   function subscribe(listener: () => void) {
     if (!api || !path) return () => {}
     changed = listener
-    const start = () => autoSync()
+    offline = window.navigator?.onLine === false
+    const start = () => {
+      window.clearTimeout(retry)
+      retry = undefined
+      idle = 0
+      request('full')
+    }
+    const online = () => { offline = false; start() }
+    const lost = () => { offline = true }
     const visible = () => { if (!document.hidden) start() }
     void api.profiles(path).then(profiles => {
       if (changed !== listener) return
@@ -88,28 +188,28 @@ export function cloudSession(api: typeof cloudApi, path: string | null,
     const watch = mobile ? null : api.watch(vault => {
       if (changed === listener && vault === path) localChange()
     })
-    const poll = window.setInterval(() => autoSync(++polls % 10 !== 0), 30_000)
-    window.addEventListener('online', start)
+    const audit = window.setInterval(() => request('full'), 300_000)
+    window.addEventListener('online', online)
+    window.addEventListener('offline', lost)
     document.addEventListener('visibilitychange', visible)
     return () => {
       changed = undefined
-      window.clearTimeout(timer)
-      window.clearInterval(poll)
-      window.removeEventListener('online', start)
+      reset()
+      window.clearInterval(audit)
+      window.removeEventListener('online', online)
+      window.removeEventListener('offline', lost)
       document.removeEventListener('visibilitychange', visible)
       void watch?.then(stop => stop())
     }
   }
 
-  async function configure(action?: CloudAction) {
-    const ok = await perform(async (client, vault) => {
+  function configure(action?: CloudAction) {
+    return perform(async (client, vault) => {
       if (action) await client.configure(vault, action)
       else await client.disconnect(vault)
       if (!changed) return
       if (action?.kind !== 'forget') {
-        window.clearTimeout(timer)
-        pending = false
-        polls = 0
+        reset()
         update({ message: '' })
       }
       try {
@@ -119,20 +219,16 @@ export function cloudSession(api: typeof cloudApi, path: string | null,
         update({ profiles: [] })
         throw error
       }
+      if (action?.kind !== 'forget') request('full')
     })
-    if (ok && action && action.kind !== 'forget') autoSync()
-    return ok
   }
 
   return {
     subscribe, snapshot: () => state, sync: () => sync(), configure, localChange,
     disconnect: () => configure(),
     hold: () => {
-      held = true
-      return () => {
-        held = false
-        if (pending) localChange()
-      }
+      holds++
+      return () => { holds--; pump() }
     },
     history: (receive: (versions: CloudVersion[]) => void, before?: number) => perform(async (client, vault) => {
       const versions = await client.history(vault, before)
@@ -141,7 +237,7 @@ export function cloudSession(api: typeof cloudApi, path: string | null,
     restore: (version: CloudVersion) => perform(async (client, vault) => {
       const name = await client.restore(vault, version)
       if (changed) {
-        await reload(vault)
+        await refresh(vault)
         if (!changed) return
         notify('已恢复为 ' + name)
         localChange()
@@ -151,7 +247,7 @@ export function cloudSession(api: typeof cloudApi, path: string | null,
 }
 
 export function useCloudSync(api: typeof cloudApi, path: string | null,
-  reload: (path: string) => Promise<void>, notify: (message: string) => void, mobile: boolean) {
+  reload: Reload, notify: (message: string) => void, mobile: boolean) {
   const store = useMemo(() => cloudSession(api, path, reload, notify, mobile), [api, path, reload, notify, mobile])
   const status = useSyncExternalStore(store.subscribe, store.snapshot)
   const current = status.profiles.find(p => p.active)

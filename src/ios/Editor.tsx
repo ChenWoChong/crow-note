@@ -21,7 +21,8 @@ interface EditorProps {
 }
 
 export function Editor({ vault, note, initial, close }: EditorProps) {
-  const { draft, editor, change, status, save, savedNote, hasContent } = useDraft(vault, initial, note)
+  const { draft, editor, change, status, save, savedNote, hasContent, composition, externalVersion } = useDraft(vault, initial, note)
+  const [original] = useState(initial)
   const root = useRef<HTMLDivElement>(null)
   const title = useRef<HTMLTextAreaElement>(null)
   const scroll = useCaretScroll()
@@ -62,7 +63,7 @@ export function Editor({ vault, note, initial, close }: EditorProps) {
     return () => window.removeEventListener('resize', measure)
   }, [draft.title])
 
-  const changed = draft.content !== initial.content || draft.title !== initial.title
+  const changed = draft.content !== original.content || draft.title !== original.title
   const state = status === 'failed' ? '未保存' : status === 'saving' || status === 'pending' ? '正在保存…'
     : note ? changed ? '已保存' : dayKey(new Date(note.createdAt))
     : !hasContent ? '新笔记' : vault.drafts.warning ? '未暂存' : '已暂存'
@@ -81,7 +82,7 @@ export function Editor({ vault, note, initial, close }: EditorProps) {
         </button>}
       </header>
       {vault.drafts.warning && <div role="alert" className="cn-ios-warning">{vault.drafts.warning}</div>}
-      <div ref={scroll} className="cn-ios-writing" inert={busy}
+      <div ref={scroll} className="cn-ios-writing" inert={busy} {...composition}
         onFocusCapture={event => {
           if (event.target.matches('textarea, [contenteditable="true"]')) setEditing(true)
         }}
@@ -97,6 +98,7 @@ export function Editor({ vault, note, initial, close }: EditorProps) {
             }} />}
           {draft.images.length > 0 && <Photos images={draft.images} />}
           <NoteMilkdown ref={editor} mobile notePath={note?.path} initialValue={initial.content}
+            externalVersion={externalVersion}
             autoFocus={!note} resume={place} placeholder="写下此刻的想法…"
             onChange={content => change({ content })} />
         </div>
