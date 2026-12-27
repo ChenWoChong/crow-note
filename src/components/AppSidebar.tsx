@@ -1,10 +1,27 @@
 import type { KeyboardEvent } from 'react'
 import { formatShortcut, isComposing } from '../lib/shortcuts'
 import { PaneEdge } from './PaneEdge'
-import { Archive, Pencil, FileText, Plus, Search, Settings, Trash2 } from 'lucide-react'
+import {
+  Archive,
+  BookOpen,
+  ChevronDown,
+  Feather,
+  FileText,
+  NotebookPen,
+  Pencil,
+  Plus,
+  Search,
+  Settings,
+  Trash2,
+  X,
+} from 'lucide-react'
 import type { useSidebar } from '../hooks/useSidebar'
+import type { WorkspaceView } from '../hooks/useNoteVault'
 import { APP_NAME } from '../lib/brand'
+import { routeTitle } from '../lib/notes'
+import type { NoteQuery } from '../lib/noteQuery'
 import { Button } from './ui/button'
+import { Input } from './ui/input'
 import { windowDragRegion } from './windowDragRegion'
 import type { AppRoute } from '../types/note'
 
@@ -12,12 +29,17 @@ interface AppSidebarProps {
   sidebar: ReturnType<typeof useSidebar>
   onToggleWindowFullscreen: () => void
   route: AppRoute
+  viewMode: WorkspaceView
+  query: NoteQuery
   labels: string[]
   cloudError: string
   onOpenSettings: () => void
   onNew: () => void
   onSearch: () => void
+  onQueryChange: (patch: Partial<NoteQuery>) => void
+  onExitSearch: () => void
   onNavigate: (route: AppRoute) => void
+  onOpenView: (view: WorkspaceView) => void
   onOpenEditLabels: () => void
 }
 
@@ -25,23 +47,38 @@ export function AppSidebar({
   sidebar,
   onToggleWindowFullscreen,
   route,
+  viewMode,
+  query,
   labels,
   cloudError,
   onOpenSettings,
   onNew,
   onSearch,
+  onQueryChange,
+  onExitSearch,
   onNavigate,
+  onOpenView,
   onOpenEditLabels,
 }: AppSidebarProps) {
   const { collapsed, preview } = sidebar
 
   const isExpanded = !collapsed || preview
+  const filterCount = [query.type, query.color, query.label].filter(Boolean).length
+  const searchLabel = route.kind === 'home' || route.kind === 'search' ? '搜索全部笔记' : '搜索' + routeTitle(route)
 
   const navItemProps = (target: AppRoute, divider = false) => {
     const active = route.kind === target.kind &&
       (route.kind !== 'label' || (target.kind === 'label' && route.label === target.label))
     return {
       className: `cn-nav-item${divider ? ' cn-nav-item--divider' : ''}${active ? ' is-active' : ''}`,
+      'aria-current': active ? 'page' as const : undefined,
+    }
+  }
+
+  const viewItemProps = (view: WorkspaceView) => {
+    const active = route.kind === 'home' && viewMode === view
+    return {
+      className: `cn-nav-item${active ? ' is-active' : ''}`,
       'aria-current': active ? 'page' as const : undefined,
     }
   }
@@ -81,31 +118,86 @@ export function AppSidebar({
       >
         <nav className="cn-sidebar-nav" onKeyDown={navigateByKey}>
           <div className="cn-brand" {...windowDragRegion(onToggleWindowFullscreen)}>
-            <span className="cn-logo-mark" aria-hidden="true" />
-            {isExpanded && <span className="cn-brand-title">{APP_NAME}</span>}
+            <span className="cn-logo-mark" aria-hidden="true"><Feather /></span>
+            {isExpanded && (
+              <>
+                <span className="cn-brand-title">{APP_NAME}</span>
+                <ChevronDown className="cn-brand-chevron" aria-hidden="true" />
+              </>
+            )}
           </div>
-          <Button className="cn-create" aria-label="新建笔记" title={formatShortcut('新建笔记 (⌘N)')} onClick={onNew}>
-            <Plus />{isExpanded && <>新建笔记<kbd>{formatShortcut('⌘ N')}</kbd></>}
-          </Button>
-          <button type="button" {...navItemProps({ kind: 'search' })}
-            title="搜索" onClick={onSearch}>
-            <span className="cn-nav-icon"><Search /></span>
-            <span className="cn-nav-label">搜索</span>
-            {isExpanded && <kbd>{formatShortcut('⌘ K')}</kbd>}
+          <div className="cn-sidebar-search-row">
+            {isExpanded ? (
+              <div className="cn-sidebar-search">
+                <Search aria-hidden="true" />
+                <Input
+                  id="cn-global-search-input"
+                  type="text"
+                  className="cn-sidebar-search-input"
+                  aria-label={searchLabel}
+                  placeholder="搜索"
+                  value={query.text}
+                  onChange={event => onQueryChange({ text: event.target.value })}
+                  onKeyDown={event => {
+                    if (event.key === 'Escape' && !isComposing(event.nativeEvent)) {
+                      event.stopPropagation()
+                      onExitSearch()
+                      event.currentTarget.blur()
+                    }
+                  }}
+                />
+                {query.text || filterCount > 0 ? (
+                  <button
+                    type="button"
+                    className="cn-sidebar-search-clear"
+                    aria-label="清除搜索"
+                    title="清除搜索条件"
+                    onClick={() => {
+                      onExitSearch()
+                      requestAnimationFrame(() => document.getElementById('cn-global-search-input')?.focus())
+                    }}
+                  >
+                    <X aria-hidden="true" />
+                  </button>
+                ) : (
+                  <kbd>{formatShortcut('⌘ K')}</kbd>
+                )}
+              </div>
+            ) : (
+              <button type="button" className="cn-sidebar-search" title={formatShortcut('搜索 (⌘K)')} onClick={() => {
+                onSearch()
+              }}>
+                <Search aria-hidden="true" />
+              </button>
+            )}
+            <Button className="cn-create" aria-label="新建笔记" title={formatShortcut('新建笔记 (⌘N)')} onClick={onNew}>
+              <Plus />
+            </Button>
+          </div>
+          <button
+            type="button"
+            {...viewItemProps('grid')}
+            onClick={() => onOpenView('grid')}
+            title="快捷记录"
+          >
+            <span className="cn-nav-icon">
+              <NotebookPen />
+            </span>
+            <span className="cn-nav-label">快捷记录</span>
           </button>
           <button
             type="button"
-            {...navItemProps({ kind: 'home' }, true)}
-            onClick={() => onNavigate({ kind: 'home' })}
-            title="全部笔记"
+            {...viewItemProps('split')}
+            onClick={() => onOpenView('split')}
+            title="文档"
           >
             <span className="cn-nav-icon">
-              <FileText size={20} />
+              <FileText />
             </span>
-            <span className="cn-nav-label">全部笔记</span>
+            <span className="cn-nav-label">文档</span>
           </button>
 
-          <span className="cn-label-heading">标签</span>
+          <span className="cn-label-heading">笔记库</span>
           {labels.map((label, index) => (
             <button
               key={label}
@@ -115,7 +207,7 @@ export function AppSidebar({
               title={label}
             >
               <span className="cn-nav-icon">
-                <i className="cn-label-dot" data-tone={index % 5} />
+                <BookOpen className="cn-label-book" data-tone={index % 5} />
               </span>
               <span className="cn-nav-label">{label}</span>
             </button>
@@ -123,7 +215,7 @@ export function AppSidebar({
 
           <button
             type="button"
-            className="cn-nav-item cn-nav-item--divider"
+            className="cn-nav-item"
             onClick={onOpenEditLabels}
             title="修改标签"
           >

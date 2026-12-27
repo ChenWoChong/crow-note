@@ -28,6 +28,8 @@ export default function App() {
   const feedback = useInteractionFeedback()
   const sidebar = useSidebar('sidebar')
   const indexPane = useSidebar('index', sidebar.occupied)
+  const sidebarCollapsed = sidebar.collapsed
+  const toggleSidebar = sidebar.toggle
   const [editLabelsOpen, setEditLabelsOpen] = useState(false)
   const [settings, setSettings] = useState<SettingsPage | null>(null)
   const [confirmEmptyTrash, setConfirmEmptyTrash] = useState<Note[] | null>(null)
@@ -138,8 +140,9 @@ export default function App() {
     setFullscreen(false)
     clearSelection()
     setFocusedNoteId(null)
+    if (sidebarCollapsed) toggleSidebar()
     requestAnimationFrame(() => document.getElementById('cn-global-search-input')?.focus())
-  }, [clearSelection])
+  }, [clearSelection, sidebarCollapsed, toggleSidebar])
 
   const changeView = (view: WorkspaceView) => {
     if (busy || view === viewMode) return
@@ -308,7 +311,7 @@ export default function App() {
     const handleSave = (event: KeyboardEvent) => {
       if (document.querySelector('dialog[open]')) return
       if (isComposing(event) || !hasPrimaryModifier(event) || event.shiftKey || event.altKey) return
-      if (event.target instanceof Element && event.target.closest('.cn-popover, [aria-modal="true"], .cn-header-search') && event.code !== 'KeyN') return
+      if (event.target instanceof Element && event.target.closest('.cn-popover, [aria-modal="true"], .cn-sidebar-search') && event.code !== 'KeyN') return
       if (event.code === 'KeyS' || event.key === 'Enter' || (!split && event.code === 'KeyN')) {
         event.preventDefault()
         event.stopPropagation()
@@ -664,49 +667,62 @@ export default function App() {
       }}>
       <link rel="icon" type="image/png" sizes="16x16" href={`/favicon-${theme}-16.png`} />
       <link rel="icon" type="image/png" sizes="32x32" href={`/favicon-${theme}-32.png`} />
-      <AppHeader
-        key={scope + ':' + Boolean(selectedIds.size)}
-        onLeaveHeader={sidebar.leavePreview}
-        onToggleWindowFullscreen={toggleWindowFullscreen}
-        route={route}
-        query={query}
-        onQueryChange={updateQuery}
-        onEnterSearch={enterSearchMode}
-        onExitSearch={exitSearchMode}
-        viewMode={viewMode}
-        onViewChange={changeView}
-        sort={sort}
-        onSortChange={setSort}
-        availableSearchColors={availableSearchColors}
-        selection={selection}
-        onClearSelection={clearSelection}
-        onBulkPin={() => void togglePin(selection)}
-        onBulkColor={bulkColor}
-        onBulkToggleLabel={bulkLabel}
-        onBulkCreateLabel={async label => {
-          await addLabel(label)
-          await bulkLabel(label)
-        }}
-        onBulkArchive={() => void toggleArchive(selection)}
-        onBulkTrash={() => void moveToTrash(selection)}
-        allLabels={labels}
-      />
+      <div className="cn-sidebar-slot">
+        <AppSidebar
+          onToggleWindowFullscreen={toggleWindowFullscreen}
+          sidebar={sidebar}
+          route={route}
+          viewMode={viewMode}
+          query={query}
+          labels={labels}
+          cloudError={cloud.error}
+          onNew={() => void createNote()}
+          onSearch={enterSearchMode}
+          onQueryChange={updateQuery}
+          onExitSearch={exitSearchMode}
+          onOpenSettings={() => setSettings('general')}
+          onNavigate={next => { if (!busy) setRoute(next) }}
+          onOpenView={next => {
+            if (busy) return
+            setRoute({ kind: 'home' })
+            changeView(next)
+          }}
+          onOpenEditLabels={() => setEditLabelsOpen(true)}
+        />
+      </div>
 
-      <div className="cn-shell-body">
-        <div className="cn-sidebar-slot">
-          <AppSidebar
-            onToggleWindowFullscreen={toggleWindowFullscreen}
-            sidebar={sidebar}
-            route={route}
-            labels={labels}
-            cloudError={cloud.error}
-            onNew={() => void createNote()}
-            onSearch={enterSearchMode}
-            onOpenSettings={() => setSettings('general')}
-            onNavigate={next => { if (!busy) setRoute(next) }}
-            onOpenEditLabels={() => setEditLabelsOpen(true)}
-          />
-        </div>
+      <div className="cn-stage">
+        <AppHeader
+          key={scope + ':' + Boolean(selectedIds.size)}
+          onLeaveHeader={sidebar.leavePreview}
+          onToggleWindowFullscreen={toggleWindowFullscreen}
+          route={route}
+          query={query}
+          onQueryChange={updateQuery}
+          onEnterSearch={enterSearchMode}
+          viewMode={viewMode}
+          onViewChange={changeView}
+          split={split}
+          onToggleIndex={indexPane.toggle}
+          onNew={() => void createNote()}
+          sort={sort}
+          onSortChange={setSort}
+          availableSearchColors={availableSearchColors}
+          selection={selection}
+          onClearSelection={clearSelection}
+          onBulkPin={() => void togglePin(selection)}
+          onBulkColor={bulkColor}
+          onBulkToggleLabel={bulkLabel}
+          onBulkCreateLabel={async label => {
+            await addLabel(label)
+            await bulkLabel(label)
+          }}
+          onBulkArchive={() => void toggleArchive(selection)}
+          onBulkTrash={() => void moveToTrash(selection)}
+          allLabels={labels}
+        />
+
+        <div className="cn-shell-body">
 
         <div className="cn-workspace" data-page={fullscreen}
           data-index-collapsed={indexPane.collapsed} data-index-preview={indexPane.preview}
@@ -829,6 +845,7 @@ export default function App() {
             onAttachFile={file => attachFile(file, editorNote.path)}
           />
         ) : null}
+        </div>
       </div>
 
       {discard !== null && (

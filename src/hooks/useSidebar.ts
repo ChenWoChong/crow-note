@@ -2,8 +2,8 @@ import { useEffect, useRef, useState, type PointerEvent } from 'react'
 import { APP_SLUG } from '../lib/brand'
 
 const panes = {
-  sidebar: { min: 180, max: 360, closed: 72, initial: 196 },
-  index: { min: 180, max: 420, closed: 26, initial: 0 },
+  sidebar: { min: 180, max: 360, closed: 72, initial: 200 },
+  index: { min: 180, max: 420, closed: 26, initial: 256 },
 }
 
 function readPreference(key: string, pane: typeof panes[keyof typeof panes]) {

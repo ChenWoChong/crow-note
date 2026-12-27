@@ -1,15 +1,17 @@
-import { formatShortcut, isComposing } from '../lib/shortcuts'
+import { isComposing } from '../lib/shortcuts'
 import {
   Archive,
   ArchiveRestore,
   ArrowDownWideNarrow,
+  BookOpen,
   Check,
+  ChevronLeft,
   Columns3,
   Funnel,
   LayoutGrid,
   Palette,
   Pin,
-  Search,
+  Plus,
   Tag,
   Trash2,
   X,
@@ -23,7 +25,6 @@ import type { AppRoute } from '../types/note'
 import { ColorPalettePopover, LabelPickerPopover } from './NotePopovers'
 import { SearchExploreView } from './SearchExploreView'
 import { Button } from './ui/button'
-import { Input } from './ui/input'
 import { windowDragRegion } from './windowDragRegion'
 
 const views = [
@@ -48,9 +49,11 @@ interface AppHeaderProps {
   query: NoteQuery
   onQueryChange: (patch: Partial<NoteQuery>) => void
   onEnterSearch: () => void
-  onExitSearch: () => void
   viewMode: WorkspaceView
   onViewChange: (view: WorkspaceView) => void
+  split: boolean
+  onToggleIndex: () => void
+  onNew: () => void
   onLeaveHeader: (target: EventTarget | null) => void
   onToggleWindowFullscreen: () => void
   selection: NoteSelection
@@ -72,9 +75,11 @@ export function AppHeader({
   query,
   onQueryChange,
   onEnterSearch,
-  onExitSearch,
   viewMode,
   onViewChange,
+  split,
+  onToggleIndex,
+  onNew,
   onLeaveHeader,
   onToggleWindowFullscreen,
   selection,
@@ -88,7 +93,6 @@ export function AppHeader({
   allLabels,
 }: AppHeaderProps) {
   const selectedCount = selection.notes.length
-  const searchInputRef = useRef<HTMLInputElement>(null)
   const menuAnchor = useRef<HTMLDivElement>(null)
   const [menu, setMenu] = usePopover<HeaderMenu>(menuAnchor)
   const toggleMenu = (next: HeaderMenu) => setMenu((prev) => prev === next ? null : next)
@@ -116,11 +120,14 @@ export function AppHeader({
 
   const filterCount = [query.type, query.color, query.label].filter(Boolean).length
   const dragRegion = windowDragRegion(onToggleWindowFullscreen)
-  const searchLabel = route.kind === 'home' || route.kind === 'search' ? '搜索全部笔记' : '搜索' + routeTitle(route)
+  const headerTitle = route.kind === 'home'
+    ? (viewMode === 'grid' ? '快捷记录' : '全部笔记')
+    : routeTitle(route)
 
   if (selectedCount > 0) {
     return (
-      <header className="cn-header cn-header--selection" {...dragRegion} onMouseLeave={event => onLeaveHeader(event.relatedTarget)}>
+      <header className={`cn-header cn-header--selection${split ? ' cn-header--split-selection' : ''}`}
+        {...dragRegion} onMouseLeave={event => onLeaveHeader(event.relatedTarget)}>
         <div className="cn-header-left" {...dragRegion}>
           <Button
             variant="ghost"
@@ -210,84 +217,84 @@ export function AppHeader({
     )
   }
 
-  return (
-    <header className="cn-header" {...dragRegion} onMouseLeave={event => onLeaveHeader(event.relatedTarget)}>
-      <div className="cn-header-left" {...dragRegion} />
-      <div className="cn-view-switch" role="group" aria-label="视图">
-        {views.map(([value, Icon, label]) => (
-          <Button key={value} variant="ghost" size="icon" title={label} aria-label={label}
-            aria-pressed={viewMode === value} onClick={() => onViewChange(value)}>
-            <Icon />
-          </Button>
-        ))}
-      </div>
-      <div className="cn-header-search">
-        <div className="cn-search-box">
-          <Button variant="ghost" size="icon-sm" aria-label="搜索" title={formatShortcut('搜索 (⌘K)')} onClick={onEnterSearch}>
-            <Search />
-          </Button>
-          <Input
-            ref={searchInputRef}
-            id="cn-global-search-input"
-            type="text"
-            className="cn-search-input"
-            aria-label={searchLabel}
-            placeholder={searchLabel}
-            value={query.text}
-            onChange={(event) => onQueryChange({ text: event.target.value })}
-            onKeyDown={(event) => {
-              if (event.key === 'Escape' && !isComposing(event.nativeEvent)) {
-                event.stopPropagation()
-                onExitSearch()
-                searchInputRef.current?.blur()
-              }
-            }}
-          />
-          {(query.text || filterCount > 0) && (
-            <Button variant="ghost" size="icon-sm" title="清除搜索条件" aria-label="清除搜索"
+  const filterButton = (
+    <div className="cn-popover-anchor" ref={menu === 'filters' ? menuAnchor : null}>
+      <Button variant="ghost" size="icon" title="筛选" aria-label="筛选" aria-expanded={menu === 'filters'}
+        className={filterCount ? 'is-active' : ''} onClick={() => toggleMenu('filters')}>
+        <Funnel />
+        {filterCount > 0 && <span className="cn-filter-count">{filterCount}</span>}
+      </Button>
+      {menu === 'filters' && (
+        <SearchExploreView
+          labels={allLabels}
+          availableColors={availableSearchColors}
+          query={query}
+          onQueryChange={onQueryChange}
+        />
+      )}
+    </div>
+  )
+  const sortButton = (
+    <div className="cn-popover-anchor" ref={menu === 'sort' ? menuAnchor : null}>
+      <Button variant="ghost" size="icon" title="排序" aria-label="排序" aria-expanded={menu === 'sort'}
+        className={sort === 'default' ? '' : 'is-active'} onClick={() => toggleMenu('sort')}>
+        <ArrowDownWideNarrow />
+      </Button>
+      {menu === 'sort' && (
+        <div className="cn-popover cn-sort-menu" role="group" aria-label="排序方式">
+          {sortOptions.map(([value, label]) => (
+            <button type="button" key={value} className="cn-menu-item" aria-pressed={sort === value}
               onClick={() => {
-                onExitSearch()
-                searchInputRef.current?.focus()
+                onSortChange(value)
+                setMenu(null)
               }}>
-              <X />
+              {label}
+              {sort === value && <Check size={15} />}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+
+  if (split) {
+    return (
+      <header className="cn-header cn-header--index" {...dragRegion} onMouseLeave={event => onLeaveHeader(event.relatedTarget)}>
+        <div className="cn-index-titlebar" {...dragRegion}>
+          <Button variant="ghost" size="icon-sm" className="cn-index-back" title="收起笔记目录"
+            aria-label="收起笔记目录" aria-expanded="true" onClick={onToggleIndex}>
+            <ChevronLeft />
+          </Button>
+          <span className="cn-index-book" aria-hidden="true"><BookOpen /></span>
+          <span className="cn-index-title" title={headerTitle}>{headerTitle}</span>
+        </div>
+        <div className="cn-header-tools">
+          {filterButton}
+          {sortButton}
+          <Button className="cn-index-create" size="icon" title="新建笔记" aria-label="新建笔记" onClick={onNew}>
+            <Plus />
+          </Button>
+        </div>
+      </header>
+    )
+  }
+
+  return (
+    <header className="cn-header cn-header--workspace" {...dragRegion} onMouseLeave={event => onLeaveHeader(event.relatedTarget)}>
+      <div className="cn-header-leading" {...dragRegion}>
+        <div className="cn-view-switch" role="group" aria-label="视图">
+          {views.map(([value, Icon, label]) => (
+            <Button key={value} variant="ghost" size="icon" title={label} aria-label={label}
+              aria-pressed={viewMode === value} onClick={() => onViewChange(value)}>
+              <Icon />
             </Button>
-          )}
+          ))}
         </div>
-        <div className="cn-popover-anchor" ref={menu === 'filters' ? menuAnchor : null}>
-          <Button variant="ghost" size="icon" title="筛选" aria-label="筛选" aria-expanded={menu === 'filters'}
-            className={filterCount ? 'is-active' : ''} onClick={() => toggleMenu('filters')}>
-            <Funnel />
-            {filterCount > 0 && <span className="cn-filter-count">{filterCount}</span>}
-          </Button>
-          {menu === 'filters' && (
-            <SearchExploreView
-              labels={allLabels}
-              availableColors={availableSearchColors}
-              query={query}
-              onQueryChange={onQueryChange}
-            />
-          )}
-        </div>
-        <div className="cn-popover-anchor" ref={menu === 'sort' ? menuAnchor : null}>
-          <Button variant="ghost" size="icon" title="排序" aria-label="排序" aria-expanded={menu === 'sort'}
-            className={sort === 'default' ? '' : 'is-active'} onClick={() => toggleMenu('sort')}>
-            <ArrowDownWideNarrow />
-          </Button>
-          {menu === 'sort' && (
-            <div className="cn-popover cn-sort-menu" role="group" aria-label="排序方式">
-              {sortOptions.map(([value, label]) => (
-                <button type="button" key={value} className="cn-menu-item" aria-pressed={sort === value}
-                  onClick={() => {
-                    onSortChange(value)
-                    setMenu(null)
-                  }}>
-                  {label}
-                  {sort === value && <Check size={15} />}
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
+        <span className="cn-header-title" title={headerTitle}>{headerTitle}</span>
+      </div>
+      <div className="cn-header-tools">
+        {filterButton}
+        {sortButton}
       </div>
     </header>
   )
