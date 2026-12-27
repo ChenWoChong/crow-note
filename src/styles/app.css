@@ -22,6 +22,15 @@
 :root {
   --cn-font: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Helvetica Neue', Arial, sans-serif;
   --cn-mono: 'SF Mono', ui-monospace, Menlo, Monaco, Consolas, monospace;
+  --cn-md-size: 15px;
+  --cn-md-leading: 1.75;
+  --cn-md-heading-leading: 1.4;
+  --cn-md-h1: 32px;
+  --cn-md-h2: 24px;
+  --cn-md-h3: 20px;
+  --cn-md-h4: 17px;
+  --cn-md-h5: 16px;
+  --cn-md-h6: 15px;
   --cn-radius-panel: 8px;
   --cn-radius-modal: var(--cn-radius-panel);
   --cn-radius-pill: 6px;
@@ -3406,10 +3415,10 @@ body,
 }
 
 .cn-editor-page .cn-document-title {
-  font-size: 36px;
-  line-height: 52px;
+  font-size: 32px;
+  line-height: 46px;
   font-weight: 650;
-  letter-spacing: -.7px;
+  letter-spacing: -.5px;
   margin: 0 0 22px;
 }
 
@@ -3483,7 +3492,7 @@ body,
 }
 
 .cn-milkdown-host.cn-markdown .milkdown .ProseMirror {
-  font: 400 var(--cn-md-size, .875rem)/1.625 var(--cn-md-font);
+  font: 400 var(--cn-md-size)/var(--cn-md-leading) var(--cn-md-font);
   /* Use system glyph metrics for mixed CJK/Latin text. Keep the page's lang. */
   -webkit-locale: auto;
   letter-spacing: normal;
@@ -3493,17 +3502,20 @@ body,
   word-break: break-word;
 
   :where(p, ul[data-spread], ol, blockquote, .milkdown-table-block, .milkdown-code-block, .milkdown-image-block) {
-    margin: .65rem 0;
+    margin: .85rem 0;
   }
   :is(h1, h2, h3, h4, h5, h6) {
-    margin: 1.25rem 0 .5rem;
+    margin: 1.5rem 0 .65rem;
     padding: 0;
     color: var(--cn-md-ink);
-    font: 600 var(--cn-md-size, .875rem)/1.3 var(--cn-md-font);
+    font: 600 var(--cn-md-h3)/var(--cn-md-heading-leading) var(--cn-md-font);
   }
-  h1 { font-size: calc(var(--cn-md-size, .875rem) + .375rem); }
-  h2 { font-size: calc(var(--cn-md-size, .875rem) + .25rem); }
-  h3 { font-size: calc(var(--cn-md-size, .875rem) + .125rem); }
+  h1 { font-size: var(--cn-md-h1); }
+  h2 { font-size: var(--cn-md-h2); }
+  h3 { font-size: var(--cn-md-h3); }
+  h4 { font-size: var(--cn-md-h4); line-height: 1.5; }
+  h5 { font-size: var(--cn-md-h5); line-height: 1.5; }
+  h6 { font-size: var(--cn-md-h6); line-height: 1.5; }
   h6 { color: var(--cn-md-muted); }
   strong { font-weight: 700; }
   :not(pre) > code {
@@ -3515,7 +3527,7 @@ body,
     border: 1px solid transparent;
     border-radius: var(--cn-radius-tool);
     padding: .1em .35em;
-    font: 400 .85em/1.625 var(--cn-md-mono);
+    font: 400 .85em/1.65 var(--cn-md-mono);
   }
   a {
     color: var(--cn-md-link);
@@ -3976,6 +3988,14 @@ body,
 
 .cn-ios {
   --cn-md-size: 1rem;
+  --cn-md-leading: 1.625;
+  --cn-md-heading-leading: 1.3;
+  --cn-md-h1: calc(var(--cn-md-size) + .375rem);
+  --cn-md-h2: calc(var(--cn-md-size) + .25rem);
+  --cn-md-h3: calc(var(--cn-md-size) + .125rem);
+  --cn-md-h4: calc(var(--cn-md-size) + .0625rem);
+  --cn-md-h5: var(--cn-md-size);
+  --cn-md-h6: var(--cn-md-size);
   --cn-radius-panel: 10px;
   --cn-radius-modal: 16px;
   --cn-radius-pill: 7px;

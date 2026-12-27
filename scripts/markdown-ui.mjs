@@ -131,7 +131,9 @@ for (const theme of ['light', 'dark']) {
   test(theme + ' 全文、折叠、展开及原地编辑使用同一套 Markdown 排版', async t => {
     const page = await open(t, { theme })
     const full = await appearance(page.locator('.cn-editor-page'))
-    assert.equal(full.p[2], '14px')
+    assert.equal(full.p[2], '15px')
+    assert.equal(full.h2[2], '24px')
+    assert.equal(full.p[3], '26.25px')
     await page.getByRole('button', { name: '快捷记录', exact: true }).click()
     const card = page.locator('article[data-note-id="0"]')
     assert.deepEqual(await appearance(card), full)
