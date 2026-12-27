@@ -1,6 +1,12 @@
-use super::{remote::Version, Engine, Remote, Report, Result, Store};
+use super::{
+    objects::Objects,
+    remote::Version,
+    storage::{Bucket, Credentials, Provider, Target},
+    Backend, Engine, Remote, Report, Result, Store,
+};
 use crate::commands::vault::{is_markdown_file, sync_store::database, ASSETS_DIR, LABELS_PATH};
 use notify::{RecommendedWatcher, RecursiveMode, Watcher};
+use serde::{Deserialize, Serialize};
 use std::path::Path;
 use std::sync::Mutex;
 use tauri::{AppHandle, Emitter, Manager};
@@ -8,13 +14,17 @@ use tauri::{AppHandle, Emitter, Manager};
 static SYNC: Mutex<()> = Mutex::new(());
 static WATCHER: Mutex<Option<RecommendedWatcher>> = Mutex::new(None);
 
-#[cfg(target_os = "macos")]
+#[cfg(target_vendor = "apple")]
 mod token {
     use super::Result;
     use security_framework::passwords::*;
     const SERVICE: &str = "com.wochong.crownote.sync";
     pub fn get(account: &str) -> Result<String> {
-        Ok(String::from_utf8(get_generic_password(SERVICE, account)?)?)
+        match get_generic_password(SERVICE, account) {
+            Ok(bytes) => Ok(String::from_utf8(bytes)?),
+            Err(e) if e.code() == -25300 => Err("未找到此连接的凭据，请重新填写密钥".into()),
+            Err(e) => Err(e.into()),
+        }
     }
     pub fn set(account: &str, value: &str) -> Result<()> {
         Ok(set_generic_password(SERVICE, account, value.as_bytes())?)
@@ -28,14 +38,14 @@ mod token {
     }
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(target_vendor = "apple"))]
 mod token {
     use super::Result;
     pub fn get(_: &str) -> Result<String> {
-        Err("云同步需要 macOS 钥匙串".into())
+        Err("云同步需要 macOS 或 iOS 钥匙串".into())
     }
     pub fn set(_: &str, _: &str) -> Result<()> {
-        Err("云同步需要 macOS 钥匙串".into())
+        Err("云同步需要 macOS 或 iOS 钥匙串".into())
     }
     pub fn clear(_: &str) -> Result<()> {
         Ok(())
@@ -60,22 +70,63 @@ fn watch(app: AppHandle, root: &Path) -> Result<RecommendedWatcher> {
     Ok(watcher)
 }
 
-#[tauri::command]
-pub fn cloud_status(app: AppHandle, vault_path: String) -> std::result::Result<Option<String>, String> {
-    let status = || -> Result<_> {
-        let root = Path::new(&vault_path);
-        let mut watcher = WATCHER.lock().unwrap();
-        *watcher = None;
-        let Some(store) = Store::existing(&app.path().app_data_dir()?, root)? else {
-            return Ok(None);
-        };
-        let Some((url, _)) = store.profile()? else {
-            return Ok(None);
-        };
-        *watcher = Some(watch(app, root)?);
-        Ok(Some(url))
+#[derive(Serialize)]
+pub struct Profile {
+    target: Target,
+    active: bool,
+    manual: bool,
+}
+
+fn check_root(_app: &AppHandle, root: &Path) -> Result<()> {
+    if !root.is_dir() {
+        return Err("本地笔记库不可用".into());
+    }
+    #[cfg(target_os = "ios")]
+    if root != _app.path().document_dir()?.join("Crow Note") || root.is_symlink() {
+        return Err("只能同步本机笔记库".into());
+    }
+    Ok(())
+}
+
+fn profiles(app: AppHandle, vault_path: String) -> Result<Vec<Profile>> {
+    let root = Path::new(&vault_path);
+    check_root(&app, root)?;
+    let mut watcher = WATCHER.lock().unwrap();
+    *watcher = None;
+    let Some(store) = Store::existing(&app.path().app_data_dir()?, root)? else {
+        return Ok(vec![]);
     };
-    status().map_err(|e| e.to_string())
+    let mut profiles = vec![];
+    for (key, active, manual) in store.saved()? {
+        profiles.push(Profile {
+            target: Target::from_key(&key)?,
+            active,
+            manual,
+        });
+    }
+    if !cfg!(target_os = "ios") && profiles.iter().any(|p| p.active && !p.manual) {
+        *watcher = Some(watch(app, root)?);
+    }
+    Ok(profiles)
+}
+
+#[tauri::command]
+pub fn cloud_profiles(
+    app: AppHandle,
+    vault_path: String,
+) -> std::result::Result<Vec<Profile>, String> {
+    profiles(app, vault_path).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn cloud_status(
+    app: AppHandle,
+    vault_path: String,
+) -> std::result::Result<Option<String>, String> {
+    Ok(cloud_profiles(app, vault_path)?
+        .into_iter()
+        .find(|p| p.active)
+        .map(|p| p.target.url))
 }
 
 // Never run blocking HTTP or Keychain calls on Tauri's UI thread.
@@ -87,12 +138,14 @@ async fn run<T: Send + 'static>(
     tauri::async_runtime::spawn_blocking(move || -> Result<T> {
         let _session = SYNC.lock().unwrap();
         let root = Path::new(&path);
-        if !root.is_dir() {
-            return Err("本地笔记库不可用".into());
-        }
+        check_root(&app, root)?;
         let file = database(&app.path().app_data_dir()?, root)?;
         let mut store = Store::open(&file)?;
-        task(root, &mut store, file.file_stem().unwrap().to_str().unwrap())
+        task(
+            root,
+            &mut store,
+            file.file_stem().unwrap().to_str().unwrap(),
+        )
     })
     .await
     .map_err(|e| e.to_string())?
@@ -104,9 +157,150 @@ fn credential(vault: &str, url: &str) -> String {
     super::digest(format!("{vault}:{url}"))
 }
 
-fn connected(store: &Store, account: &str) -> Result<Remote> {
-    let (url, workspace) = store.profile()?.ok_or("未连接云同步")?;
-    Remote::new(&url, &token::get(&credential(account, &url))?, workspace)
+// The same storage selection is used for first contact, sync and version history.
+enum Endpoint {
+    Worker(Remote),
+    Direct(Bucket),
+}
+
+impl Endpoint {
+    fn new(target: Target, value: &str, workspace: Option<&str>) -> Result<Self> {
+        if target.provider == Provider::Worker {
+            Ok(Self::Worker(Remote::new(
+                &target.url,
+                value,
+                workspace.unwrap_or_default().into(),
+            )?))
+        } else {
+            Ok(Self::Direct(Bucket::new(
+                target,
+                serde_json::from_str(value)?,
+            )?))
+        }
+    }
+
+    fn verify(self, workspace: Option<&str>, cursor: i64) -> Result<super::remote::Page> {
+        let after = (cursor - 1).max(0);
+        match self {
+            Self::Worker(remote) => remote.changes(after),
+            Self::Direct(bucket) => {
+                if workspace.is_some() {
+                    bucket.probe()?;
+                }
+                Objects::open(bucket, workspace, cursor)?.changes(after)
+            }
+        }
+    }
+}
+
+fn connected<T>(
+    store: &Store,
+    account: &str,
+    idle: Option<T>,
+    task: impl FnOnce(&mut dyn Backend) -> Result<T>,
+) -> Result<T> {
+    let (key, workspace) = store.profile()?.ok_or("未连接云同步")?;
+    let value = token::get(&credential(account, &key))?;
+    match Endpoint::new(Target::from_key(&key)?, &value, Some(&workspace))? {
+        Endpoint::Worker(mut remote) => task(&mut remote),
+        Endpoint::Direct(bucket) => {
+            match Objects::load(bucket, Some(&workspace), store.cursor()?, idle.is_some())? {
+                Some(mut remote) => task(&mut remote),
+                None => idle.ok_or_else(|| "无法检查远端进度".into()),
+            }
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum Operation {
+    Connect {
+        target: Target,
+        credentials: Option<Credentials>,
+        manual: bool,
+    },
+    Mode {
+        manual: bool,
+    },
+    Forget {
+        target: Target,
+    },
+}
+
+fn connect(
+    store: &mut Store,
+    account: &str,
+    target: Target,
+    credentials: Option<Credentials>,
+    manual: bool,
+) -> Result<()> {
+    let target = target.normalized()?;
+    let key = target.key()?;
+    let known = store.known(&key)?;
+    let account = credential(account, &key);
+    let replace = credentials.is_some();
+    let value = match credentials {
+        Some(keys) if target.provider == Provider::Worker => keys.secret.trim().to_owned(),
+        Some(keys) => serde_json::to_string(&keys)?,
+        None if known.is_some() => token::get(&account)?,
+        None => return Err("未保存此连接，请重新输入凭据".into()),
+    };
+    let cursor = known.as_ref().map_or(0, |(_, cursor)| *cursor);
+    let workspace = known.as_ref().map(|(workspace, _)| workspace.as_str());
+    // A failed probe, expired key or different remote vault leaves the active
+    // connection intact. Only the explicit connection flow initializes a new vault.
+    let page = Endpoint::new(target, &value, workspace)?.verify(workspace, cursor)?;
+    if cursor > 0 && page.changes.is_empty() {
+        return Err("远端进度已回退，未切换连接".into());
+    }
+    let previous = if replace && known.is_some() {
+        token::get(&account).ok()
+    } else {
+        None
+    };
+    if replace {
+        token::set(&account, &value)?;
+    }
+    if let Err(error) = store.select(&key, &page.workspace, page.changes.is_empty(), manual) {
+        if replace {
+            if let Some(previous) = previous {
+                token::set(&account, &previous)?;
+            } else {
+                token::clear(&account)?;
+            }
+        }
+        return Err(error);
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn cloud_configure(
+    app: AppHandle,
+    vault_path: String,
+    action: Operation,
+) -> std::result::Result<(), String> {
+    run(app, vault_path, move |_, store, account| match action {
+        Operation::Connect {
+            target,
+            credentials,
+            manual,
+        } => connect(store, account, target, credentials, manual),
+        Operation::Mode { manual } => store.set_manual(manual),
+        Operation::Forget { target } => {
+            let key = target.normalized()?.key()?;
+            if store.profile()?.is_some_and(|(active, _)| active == key) {
+                return Err("请先断开当前连接".into());
+            }
+            if store.known(&key)?.is_some() {
+                token::clear(&credential(account, &key))?;
+                store.forget(&key)?;
+            }
+            Ok(())
+        }
+    })
+    .await
 }
 
 #[tauri::command]
@@ -120,21 +314,27 @@ pub async fn cloud_connect(
         if store.profile()?.is_some() {
             return Err("请先断开当前连接".into());
         }
-        let remote = Remote::new(&url, &token, String::new())?;
-        let page = remote.changes(0)?;
-        let key = credential(account, &remote.url);
-        token::set(&key, token.trim())?;
-        if let Err(error) = store.connect(&remote.url, &page.workspace, page.changes.is_empty()) {
-            let _ = token::clear(&key);
-            return Err(error);
-        }
-        Ok(())
+        let target = Target {
+            provider: Provider::Worker,
+            url,
+            region: String::new(),
+            bucket: String::new(),
+        };
+        let credentials = Credentials {
+            secret: token,
+            access: String::new(),
+            session: String::new(),
+        };
+        connect(store, account, target, Some(credentials), false)
     })
     .await
 }
 
 #[tauri::command]
-pub async fn cloud_disconnect(app: AppHandle, vault_path: String) -> std::result::Result<(), String> {
+pub async fn cloud_disconnect(
+    app: AppHandle,
+    vault_path: String,
+) -> std::result::Result<(), String> {
     run(app, vault_path, |_, store, account| {
         if let Some((url, _)) = store.profile()? {
             token::clear(&credential(account, &url))?;
@@ -151,13 +351,14 @@ pub async fn cloud_sync(
     poll: bool,
 ) -> std::result::Result<Report, String> {
     run(app, vault_path, move |root, store, account| {
-        let remote = connected(store, account)?;
-        Engine {
-            root,
-            store,
-            remote: &remote,
-        }
-        .run(poll)
+        connected(store, account, poll.then(Report::default), |remote| {
+            Engine {
+                root,
+                store,
+                remote,
+            }
+            .run(poll)
+        })
     })
     .await
 }
@@ -169,7 +370,7 @@ pub async fn cloud_history(
     before: Option<i64>,
 ) -> std::result::Result<Vec<Version>, String> {
     run(app, vault_path, move |_, store, account| {
-        connected(store, account)?.history(before)
+        connected(store, account, None, |remote| remote.history(before))
     })
     .await
 }
@@ -182,13 +383,14 @@ pub async fn cloud_restore(
     hash: String,
 ) -> std::result::Result<String, String> {
     run(app, vault_path, move |root, store, account| {
-        let remote = connected(store, account)?;
-        Engine {
-            root,
-            store,
-            remote: &remote,
-        }
-        .restore(seq, &hash)
+        connected(store, account, None, |remote| {
+            Engine {
+                root,
+                store,
+                remote,
+            }
+            .restore(seq, &hash)
+        })
     })
     .await
 }

@@ -1,0 +1,156 @@
+// Use production assets and native IPC branches with an in-memory Keychain substitute.
+// Run after building desktop and phone bundles. All network requests stay in the test.
+import assert from 'node:assert/strict'
+import { after, before, test } from 'node:test'
+import { fileURLToPath } from 'node:url'
+import { providers } from '../src/lib/cloud.ts'
+
+const { chromium } = await import(process.env.CROW_PLAYWRIGHT || 'playwright')
+const origin = 'https://sync.crow.test'
+let browser
+before(async () => { browser = await chromium.launch({ channel: 'chrome', headless: true }) })
+after(async () => { await browser?.close() })
+
+async function open(t, mobile, theme) {
+  const dist = new URL(mobile ? '../src-tauri/target/ios-dist/' : '../dist/', import.meta.url)
+  const page = await browser.newPage({
+    viewport: mobile ? { width: 402, height: 874 } : { width: 1000, height: 740 },
+    isMobile: mobile, hasTouch: mobile, locale: 'zh-CN', reducedMotion: 'reduce',
+  })
+  const errors = []
+  page.setDefaultTimeout(4500)
+  page.on('pageerror', e => errors.push(e.message))
+  t.after(async () => { await page.close(); assert.deepEqual(errors, []) })
+  await page.route('**/*', route => {
+    const url = new URL(route.request().url())
+    const path = new URL(url.pathname === '/' ? 'index.html' : url.pathname.slice(1), dist)
+    if (url.origin !== origin || !path.href.startsWith(dist.href)) {
+      errors.push('unexpected network request')
+      return route.abort()
+    }
+    return route.fulfill({ path: fileURLToPath(path) })
+  })
+  await page.addInitScript(theme => {
+    localStorage.setItem('crow-note:ios-library', 'device')
+    for (const key of ['theme', 'ios-appearance']) localStorage.setItem('crow-note:' + key, theme)
+    window.isTauri = true
+    window.syncCount = 0
+    window.reused = false
+    const vaultPath = '/local/Crow Note'
+    let profiles = []
+    window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener() {} }
+    window.__TAURI_INTERNALS__ = {
+      transformCallback: () => 1,
+      async invoke(command, { action } = {}) {
+        switch (command) {
+          case 'plugin:path|resolve_directory': return '/local'
+          case 'get_default_vault': return vaultPath
+          case 'load_workspace': return { notes: [], labels: [], vaultPath }
+          case 'plugin:event|listen':
+          case 'plugin:event|unlisten': return null
+          case 'cloud_profiles': return structuredClone(profiles)
+          case 'cloud_configure': {
+            const { kind, target, manual, credentials } = action
+            if (kind === 'mode') profiles[0].manual = manual
+            else if (kind === 'forget') profiles = profiles.filter(p => p.target.url !== target.url)
+            else {
+              if (credentials?.session) throw new Error('上一个服务的临时凭据仍在使用')
+              if (credentials?.secret === 'wrong') throw new Error('密钥错误，原连接未变')
+              window.reused = !credentials && profiles.some(p => p.target.url === target.url)
+              profiles = profiles.filter(p => p.target.url !== target.url)
+              for (const profile of profiles) profile.active = false
+              profiles.unshift({ target, manual, active: true })
+            }
+            return
+          }
+          case 'cloud_sync':
+            window.syncCount++
+            return { pulled: 0, pushed: 1, copies: 0 }
+          case 'cloud_history': return [{ path: '旧版本.md', hash: 'h', seq: 1, at: 1 }]
+          case 'cloud_restore': return '恢复的副本.md'
+          case 'cloud_disconnect': profiles = profiles.filter(p => !p.active); return
+          default: throw new Error(command)
+        }
+      },
+    }
+  }, theme)
+  await page.goto(origin)
+  if (!mobile) await page.getByRole('button', { name: '设置', exact: true }).click()
+  await page.getByRole('button', { name: '云同步', exact: true }).click()
+  return page
+}
+
+for (const mobile of [false, true]) for (const theme of ['light', 'dark']) {
+  test((mobile ? 'iPhone' : 'Mac') + ' · ' + theme + ' · 密钥隔离、手动、切换失败、复用与历史', async t => {
+    const page = await open(t, mobile, theme)
+    const body = page.locator('.cn-cloud-body')
+    const field = name => body.locator('[name="' + name + '"]')
+    const click = name => body.getByRole('button', { name, exact: true }).click()
+    const count = () => page.evaluate(() => window.syncCount)
+    await field('provider').waitFor()
+    assert.equal(await field('provider').locator('option').count(), Object.keys(providers).length)
+    await click('使用临时凭据')
+    await field('session').fill('previous-session')
+    await field('token').fill('previous-secret')
+    await field('provider').selectOption('gcs')
+    assert.equal(await field('session').count(), 0)
+    assert.equal(await field('token').inputValue(), '')
+    for (const provider of Object.keys(providers)) {
+      await field('provider').selectOption(provider)
+      assert.equal(await field('token').getAttribute('type'), 'password')
+      assert.ok(await body.evaluate(el => el.scrollWidth <= el.clientWidth + 1))
+      if (mobile) assert.ok(await body.locator('input, select, button').evaluateAll(items =>
+        items.every(item => item.getBoundingClientRect().height >= 44)))
+    }
+    await field('url').fill('https://server.test/DAV/notes')
+    await field('access').fill('user')
+    await field('token').fill('test-private-password')
+    await field('mode').selectOption('manual')
+    await click('验证并连接')
+    await body.getByText('WebDAV', { exact: true }).waitFor()
+    assert.equal(await count(), 0)
+    await click('更新凭据')
+    await field('access').fill('new-user')
+    await field('token').fill('renewed')
+    await click('验证并连接')
+    assert.equal(await count(), 0)
+    await click('立即同步')
+    await body.getByText(/已同步 · 上传 1/).waitFor()
+    await click('版本历史')
+    await body.getByText('旧版本.md').waitFor()
+    await click('添加连接')
+    await field('provider').selectOption('oss')
+    await field('bucket').fill('my-notes')
+    await field('region').fill('cn-hangzhou')
+    await field('access').fill('private-access-id')
+    await field('token').fill('wrong')
+    await click('连接并同步')
+    await body.getByRole('alert').waitFor()
+    assert.equal(await count(), 1)
+    await field('token').fill('test-private-password')
+    await click('连接并同步')
+    await body.getByText('阿里云 OSS', { exact: true }).waitFor()
+    assert.equal(await count(), 2)
+    assert.equal(await body.locator('input').count(), 0)
+    assert.ok(!await page.evaluate(() => /test-private-password|private-access-id/.test(
+      JSON.stringify(localStorage) + document.body.innerText)))
+    await click('切换（手动）')
+    assert.ok(await page.evaluate(() => window.reused))
+    assert.equal(await count(), 2)
+    assert.equal(await field('mode').inputValue(), 'manual')
+    assert.equal(await body.getByText('旧版本.md').count(), 0)
+    await click('切换并同步')
+    assert.equal(await count(), 3)
+    await click('移除')
+    await click('确认移除')
+    await click('断开连接')
+    await click('取消')
+    await click('断开连接')
+    await click('确认断开')
+    await field('provider').waitFor()
+    if (mobile) {
+      await page.getByRole('button', { name: '返回笔记' }).click()
+      await page.getByRole('button', { name: '写笔记' }).waitFor()
+    }
+  })
+}

@@ -1,11 +1,13 @@
-import { SquarePen } from 'lucide-react'
+import { ChevronLeft, Cloud, CloudAlert, CloudCheck, SquarePen } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
+import { CloudSettings } from '../components/CloudSettings'
+import { useModalFocus } from '../hooks/useModalFocus'
 import { useNoteVault } from '../hooks/useNoteVault'
 import { usePhonePreferences } from '../hooks/usePhonePreferences'
 import { hasCardContent, stripMarkdownSyntax } from '../lib/notes'
 import type { Note, NoteFields } from '../types/note'
-import { Notice } from './Controls'
-import { feedback, openNoteLink, usePhoneAppearance } from './device'
+import { IconButton, Notice } from './Controls'
+import { feedback, openNoteLink, usePhoneAppearance, type Vault } from './device'
 import { Editor } from './Editor'
 import { Feed } from './Feed'
 import { PhotoViewer } from './Photos'
@@ -13,14 +15,36 @@ import { useViewport } from './useViewport'
 
 type Writing = { note?: Note; initial: NoteFields }
 
+function SyncPanel({ vault, close }: { vault: Vault, close: () => void }) {
+  const dialog = useModalFocus(close)
+  return (
+    <div ref={dialog} role="dialog" aria-modal="true" aria-label="云同步" tabIndex={-1}
+      className="cn-ios-editor cn-ios-sync">
+      <header className="cn-ios-header">
+        <IconButton icon={ChevronLeft} label="返回笔记" onClick={close} />
+        <h1>云同步</h1>
+      </header>
+      <div className="cn-ios-scroll">
+        {vault.vaultPath && <CloudSettings vault={vault.vaultPath} cloud={vault.cloud} />}
+      </div>
+    </div>
+  )
+}
+
 export function MobileApp() {
   const { appearance, library } = usePhonePreferences()
   const vault = useNoteVault(library)
-  const { drafts, route, setRoute } = vault
+  const { cloud, drafts, route, setRoute } = vault
   const root = useViewport()
   const [writing, setWriting] = useState<Writing | null>(null)
   const [picture, setPicture] = useState('')
+  const [syncing, setSyncing] = useState(false)
+  const covered = !!writing || syncing
   usePhoneAppearance(appearance, vault.setTheme)
+  const { hold } = cloud
+  useEffect(() => {
+    if (writing) return hold()
+  }, [writing, hold])
 
   // Ignore deep links left by the former category and search screens.
   // In particular, a hidden label must not be inherited by a new note.
@@ -59,12 +83,15 @@ export function MobileApp() {
         setPicture(target.src)
       }
     }}>
-      <div className="cn-ios-stack" inert={!!writing}>
+      <div className="cn-ios-stack" inert={covered}>
         <header className="cn-ios-header">
           <span className="cn-ios-crow" aria-hidden />
           <h1>笔记</h1>
+          {cloud.available && <IconButton label="云同步" className="cn-ios-cloud" data-error={!!cloud.error}
+            icon={cloud.error ? CloudAlert : cloud.current ? CloudCheck : Cloud}
+            onClick={() => setSyncing(true)} />}
         </header>
-        <Feed vault={vault} covered={!!writing} open={open} />
+        <Feed vault={vault} covered={covered} open={open} />
         {vault.vaultPath && <div className="cn-ios-capture">
           <button aria-label={draft ? '继续写' : '写笔记'} onClick={start}>
             {draft && <strong>草稿</strong>}
@@ -74,6 +101,7 @@ export function MobileApp() {
         </div>}
       </div>
       {writing && <Editor {...writing} vault={vault} close={close} />}
+      {syncing && <SyncPanel vault={vault} close={() => setSyncing(false)} />}
       {picture && <PhotoViewer images={[picture]} index={0} resolved close={() => setPicture('')} />}
       <Notice vault={vault} />
     </div>

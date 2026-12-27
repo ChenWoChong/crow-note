@@ -193,15 +193,15 @@ fn two_devices() -> Result<()> {
         Ok(db)
     };
     let (db1, db2) = (connect("one")?, connect("two")?);
-    let a = Engine {
+    let mut a = Engine {
         root: &sandbox.0.join("one"),
         store: &db1,
-        remote: &remote,
+        remote: &mut remote.clone(),
     };
-    let b = Engine {
+    let mut b = Engine {
         root: &sandbox.0.join("two"),
         store: &db2,
-        remote: &remote,
+        remote: &mut remote.clone(),
     };
     let id = Uuid::new_v4().to_string();
     let key = digest(&id);
@@ -291,3 +291,5 @@ fn two_devices() -> Result<()> {
     eprintln!("PASS concurrent permanent deletion, preserved draft and convergence");
     Ok(())
 }
+
+mod storage;

@@ -1,9 +1,9 @@
+use super::storage::{client, endpoint};
 use super::{digest, Document, Result};
 use reqwest::blocking::{Client, RequestBuilder, Response};
-use reqwest::{header, redirect, Method, StatusCode, Url};
+use reqwest::{header, Method, StatusCode};
 use serde::{Deserialize, Serialize};
 use std::io::Read;
-use std::time::Duration;
 
 #[derive(Deserialize)]
 pub struct Change {
@@ -26,7 +26,25 @@ pub struct Version {
     pub path: String,
 }
 
+// A Worker commits each item immediately. Direct storage publishes one conditional
+// checkpoint after every referenced object has reached the provider.
+pub trait Backend {
+    fn changes(&self, after: i64) -> Result<Page>;
+    fn history(&self, before: Option<i64>) -> Result<Vec<Version>>;
+    fn document(&self, seq: i64, hash: &str) -> Result<Document>;
+    fn asset(&self, hash: &str) -> Result<Vec<u8>>;
+    fn upload_asset(&mut self, hash: &str, read: &dyn Fn() -> Result<Vec<u8>>) -> Result<()>;
+    fn commit(&mut self, id: &str, seq: i64, body: Option<&str>) -> Result<Change>;
+    // Only an atomic batch proves that no unseen changes precede our writes.
+    // Worker responses can interleave other devices' sequences.
+    fn finish(&mut self) -> Result<Option<i64>> {
+        Ok(None)
+    }
+}
+
+#[derive(Clone)]
 pub struct Remote {
+    authorization: header::HeaderValue,
     http: Client,
     pub url: String,
     pub workspace: String,
@@ -45,29 +63,16 @@ fn checked(response: Response) -> Result<Response> {
 
 impl Remote {
     pub fn new(url: &str, token: &str, workspace: String) -> Result<Self> {
-        let url = Url::parse(url.trim())?;
-        let loopback = matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"));
-        if !(url.scheme() == "https" || url.scheme() == "http" && loopback)
-            || !url.username().is_empty()
-            || url.password().is_some()
-            || url.query().is_some()
-            || url.fragment().is_some()
-            || token.trim().is_empty()
-        {
-            return Err("请填写 HTTPS 服务地址和访问令牌".into());
+        let url = endpoint(url)?;
+        if token.trim().is_empty() {
+            return Err("请填写访问令牌".into());
         }
-        let mut headers = header::HeaderMap::new();
-        let mut auth = header::HeaderValue::from_str(&format!("Bearer {}", token.trim()))?;
-        auth.set_sensitive(true);
-        headers.insert(header::AUTHORIZATION, auth);
-        let http = Client::builder()
-            .timeout(Duration::from_secs(30))
-            .redirect(redirect::Policy::none())
-            .default_headers(headers)
-            .build()?;
+        let mut authorization = header::HeaderValue::from_str(&format!("Bearer {}", token.trim()))?;
+        authorization.set_sensitive(true);
         Ok(Self {
-            http,
-            url: url.as_str().trim_end_matches('/').into(),
+            http: client()?,
+            authorization,
+            url,
             workspace,
         })
     }
@@ -75,32 +80,8 @@ impl Remote {
     fn request(&self, method: Method, path: &str) -> RequestBuilder {
         self.http
             .request(method, format!("{}/v1/{path}", self.url))
+            .header(header::AUTHORIZATION, self.authorization.clone())
             .header("Crow-Workspace", &self.workspace)
-    }
-
-    pub fn changes(&self, after: i64) -> Result<Page> {
-        let response = self
-            .request(Method::GET, &format!("changes?after={after}"))
-            .send()?;
-        let page: Page = checked(response)?.json()?;
-        if page.workspace.is_empty() || (!self.workspace.is_empty() && self.workspace != page.workspace) {
-            return Err("云端笔记库身份已变化，已暂停同步".into());
-        }
-        Ok(page)
-    }
-
-    pub fn history(&self, before: Option<i64>) -> Result<Vec<Version>> {
-        let path = before.map_or("history".into(), |seq| format!("history?before={seq}"));
-        Ok(checked(self.request(Method::GET, &path).send()?)?.json()?)
-    }
-
-    pub fn document(&self, seq: i64, hash: &str) -> Result<Document> {
-        let bytes = self.download(&format!("versions/{seq}"), hash, 1 << 20)?;
-        Ok(serde_json::from_slice(&bytes)?)
-    }
-
-    pub fn asset(&self, hash: &str) -> Result<Vec<u8>> {
-        self.download(&format!("assets/{hash}"), hash, 16 << 20)
     }
 
     fn download(&self, path: &str, hash: &str, limit: u64) -> Result<Vec<u8>> {
@@ -112,19 +93,52 @@ impl Remote {
         }
         Ok(bytes)
     }
+}
 
-    pub fn upload_asset(&self, hash: &str, read: impl FnOnce() -> Result<Vec<u8>>) -> Result<()> {
+impl Backend for Remote {
+    fn changes(&self, after: i64) -> Result<Page> {
+        let response = self
+            .request(Method::GET, &format!("changes?after={after}"))
+            .send()?;
+        let page: Page = checked(response)?.json()?;
+        if page.workspace.is_empty()
+            || (!self.workspace.is_empty() && self.workspace != page.workspace)
+        {
+            return Err("云端笔记库身份已变化，已暂停同步".into());
+        }
+        Ok(page)
+    }
+
+    fn history(&self, before: Option<i64>) -> Result<Vec<Version>> {
+        let path = before.map_or("history".into(), |seq| format!("history?before={seq}"));
+        Ok(checked(self.request(Method::GET, &path).send()?)?.json()?)
+    }
+
+    fn document(&self, seq: i64, hash: &str) -> Result<Document> {
+        let bytes = self.download(&format!("versions/{seq}"), hash, 1 << 20)?;
+        Ok(serde_json::from_slice(&bytes)?)
+    }
+
+    fn asset(&self, hash: &str) -> Result<Vec<u8>> {
+        self.download(&format!("assets/{hash}"), hash, 16 << 20)
+    }
+
+    fn upload_asset(&mut self, hash: &str, read: &dyn Fn() -> Result<Vec<u8>>) -> Result<()> {
         let path = format!("assets/{hash}");
         let head = self.request(Method::HEAD, &path).send()?;
         if head.status() == StatusCode::NOT_FOUND {
-            checked(self.request(Method::PUT, &path).body(read()?).send()?)?;
+            let data = read()?;
+            if digest(&data) != hash {
+                return Err("上传前附件已变化，请重试".into());
+            }
+            checked(self.request(Method::PUT, &path).body(data).send()?)?;
         } else {
             checked(head)?;
         }
         Ok(())
     }
 
-    pub fn commit(&self, id: &str, seq: i64, body: Option<&str>) -> Result<Change> {
+    fn commit(&mut self, id: &str, seq: i64, body: Option<&str>) -> Result<Change> {
         let method = if body.is_some() {
             Method::PUT
         } else {
@@ -136,7 +150,8 @@ impl Remote {
         } else {
             req.header(header::IF_MATCH, format!("\"{seq}\""))
         };
-        let reply: Change = checked(req.body(body.unwrap_or_default().to_owned()).send()?)?.json()?;
+        let reply: Change =
+            checked(req.body(body.unwrap_or_default().to_owned()).send()?)?.json()?;
         if reply.id != id || reply.seq <= seq || reply.hash != body.map(digest) {
             return Err("云端未确认本次写入".into());
         }

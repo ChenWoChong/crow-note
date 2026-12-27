@@ -3480,9 +3480,38 @@ body,
 .cn-cloud-vault strong { font-size: 16px; }
 .cn-cloud-body p { margin: 6px 0; color: var(--cn-text-secondary); }
 .cn-cloud-body label { display: grid; gap: 6px; margin: 16px 0; }
+.cn-cloud-body fieldset { min-width: 0; border: 0; padding: 0; margin: 0; }
+.cn-cloud-body select {
+  width: 100%;
+  min-width: 0;
+  min-height: 36px;
+  border: 1px solid var(--cn-border);
+  border-radius: var(--cn-radius-tool);
+  padding: 0 10px;
+  background: var(--cn-bg);
+  color: var(--cn-text);
+  font: inherit;
+  outline-color: var(--cn-strong);
+}
+.cn-cloud-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));
+  gap: 12px;
+}
+.cn-cloud-fields label { margin: 0; min-width: 0; }
+.cn-cloud-keys { margin-top: 16px; }
+.cn-cloud-body .cn-cloud-session { margin-top: 6px; padding-inline: 0 8px; }
+.cn-cloud-address { display: block; font-size: 13px; color: var(--cn-text-muted); margin-top: 8px; }
+.cn-cloud-body .cn-cloud-mode { grid-template-columns: 1fr auto; align-items: center; }
+.cn-cloud-mode select { width: auto; }
+.cn-cloud-destination { min-width: 0; flex: 1; }
+.cn-cloud-destination p { user-select: text; }
+.cn-cloud-body .cn-cloud-add { margin-top: 16px; width: 100%; }
+.cn-cloud-history { margin-top: 8px; }
 .cn-cloud-actions, .cn-cloud-body section, .cn-cloud-body .cn-cloud-error { margin-top: 18px; }
 .cn-cloud-actions { flex-wrap: wrap; }
-.cn-cloud-actions button:first-child { margin-right: auto; }
+.cn-cloud-actions button:first-child:not(:only-child) { margin-right: auto; }
+.cn-cloud-body form .cn-cloud-actions { justify-content: flex-end; }
 .cn-cloud-version { padding: 12px 0; border-top: 1px solid var(--cn-divider); justify-content: space-between; }
 .cn-cloud-version p { margin: 0; font-size: 12px; }
 .cn-cloud-error { color: var(--cn-danger); }
@@ -3897,6 +3926,37 @@ body,
   gap: 4px;
   background: var(--cn-bg);
 }
+
+.cn-ios .cn-ios-cloud { margin: -5px -8px -5px auto; color: var(--cn-ios-primary); }
+.cn-ios .cn-ios-cloud[data-error=true] { color: var(--cn-danger); }
+.cn-ios .cn-ios-sync, .cn-ios-sync .cn-ios-header { background: var(--cn-ios-canvas); }
+.cn-ios-sync .cn-ios-header h1 { font-size: 19px; }
+.cn-ios-sync .cn-cloud-body { font-size: 16px; }
+.cn-ios-sync .cn-cloud-fields { grid-template-columns: minmax(0, 1fr); }
+.cn-ios-sync .cn-cloud-body :is(input, select) {
+  min-height: 44px;
+  border: 1px solid var(--cn-border);
+  border-radius: var(--cn-radius-panel);
+  font-size: 16px;
+  background: var(--cn-bg);
+}
+.cn-ios-sync .cn-cloud-body button {
+  padding-inline: 9px;
+  color: var(--cn-ios-primary);
+  font-size: 15px;
+  font-weight: 550;
+}
+.cn-ios-sync .cn-cloud-body .cn-cloud-primary {
+  padding-inline: 16px;
+  background: var(--cn-ios-primary);
+  color: var(--cn-ios-on-primary);
+}
+.cn-ios-sync .cn-cloud-body .cn-cloud-add { border: 1px solid var(--cn-border); }
+.cn-ios-sync .cn-cloud-version p { font-size: 14px; }
+.cn-ios-sync .cn-cloud-saved { flex-wrap: wrap; justify-content: flex-end; gap: 4px; }
+.cn-ios-sync .cn-cloud-saved .cn-cloud-destination { flex-basis: 100%; }
+.cn-ios-sync .cn-cloud-actions { gap: 6px; }
+.cn-ios-sync .cn-cloud-actions button:only-child { width: 100%; }
 
 .cn-ios-state { flex: 1; font-size: 14px; color: var(--cn-text-muted); }
 

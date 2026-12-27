@@ -5,6 +5,7 @@ import {
 import { useRef, useState, type ReactNode } from 'react'
 import type { CloudSync } from '../hooks/useCloudSync'
 import { useDialogFocus } from '../hooks/useDialogFocus'
+import { providers } from '../lib/cloud'
 import type { useSidebar } from '../hooks/useSidebar'
 import { formatShortcut, isComposing, isEditableTarget, settingsShortcut, SHORTCUT_GROUPS } from '../lib/shortcuts'
 import type { ThemeMode } from '../types/note'
@@ -138,7 +139,8 @@ export function SettingsDialog({
     const items = group.items.filter(item => matches([item.label, item.detail, item.keywords].join(' ')))
     return items.length ? [{ ...group, items }] : []
   })
-  const showCloud = needle ? matches('云同步 连接 服务地址 访问令牌 版本历史 恢复副本') : page === 'sync'
+  const showCloud = needle ? matches('云同步 自动 手动 连接 服务地址 访问令牌 密钥 存储桶 版本历史 恢复副本 亚马逊 ' +
+    Object.values(providers).join(' ')) : page === 'sync'
   const keys = Object.keys(pages) as SettingsPage[]
   return (
     <div className="cn-modal-backdrop cn-settings-backdrop" role="presentation"

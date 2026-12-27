@@ -827,7 +827,7 @@ async function nativeWorkspace(page) {
           case 'save_note_image': return window.upload(fileName, bytes)
           case 'save_note': return window.save(payload)
           case 'rename_label': return window.rename(original, oldName, newName)
-          case 'cloud_status':
+          case 'cloud_profiles': return []
           case 'plugin:event|listen':
           case 'plugin:event|unlisten': return null
           default: throw new Error(command)

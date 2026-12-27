@@ -34,6 +34,8 @@ pub fn run() {
             save_note_image,
             sync::cloud_status,
             sync::cloud_connect,
+            sync::cloud_profiles,
+            sync::cloud_configure,
             sync::cloud_disconnect,
             sync::cloud_sync,
             sync::cloud_history,

@@ -2,7 +2,9 @@
 //! permanent deletions can produce a DELETE. Missing files are never deletes.
 mod commands;
 mod merge;
+mod objects;
 mod remote;
+mod storage;
 
 use crate::commands::vault::{
     digest,
@@ -10,7 +12,7 @@ use crate::commands::vault::{
     sync_store::Store,
 };
 pub use commands::*;
-use remote::{Change, Remote};
+use remote::{Backend, Change, Remote};
 use serde::Serialize;
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -25,11 +27,11 @@ pub struct Report {
 struct Engine<'a> {
     root: &'a Path,
     store: &'a Store,
-    remote: &'a Remote,
+    remote: &'a mut dyn Backend,
 }
 
 impl Engine<'_> {
-    fn run(&self, poll: bool) -> Result<Report> {
+    fn run(&mut self, poll: bool) -> Result<Report> {
         let mut report = Report::default();
         let mut cursor = self.store.cursor()?;
         // Include the last cursor in the first page. If there is no head
@@ -38,7 +40,12 @@ impl Engine<'_> {
         if cursor > 0 && page.changes.is_empty() {
             return Err("云端进度已回退，请检查服务和本机文件后重新连接".into());
         }
-        if poll && page.changes.last().is_none_or(|change| change.seq == cursor) {
+        if poll
+            && page
+                .changes
+                .last()
+                .is_none_or(|change| change.seq == cursor)
+        {
             return Ok(report);
         }
         let mut files = replica::scan(self.root)?;
@@ -65,14 +72,14 @@ impl Engine<'_> {
         if report.pulled > 0 {
             files = replica::scan(self.root)?
         }
+        let mut writes = Vec::new();
         for id in self.store.deletions()? {
             if files.contains_key(&id) {
                 continue;
             }
             let entry = self.store.entry(&id)?;
             let change = self.remote.commit(&id, entry.seq, None)?;
-            self.store.acknowledge(&id, change.seq, None, false)?;
-            report.pushed += 1;
+            writes.push((change, None));
         }
 
         let mut uploaded = BTreeSet::new();
@@ -95,13 +102,22 @@ impl Engine<'_> {
             for (name, hash) in &local.doc.assets {
                 if uploaded.insert(hash) {
                     self.remote
-                        .upload_asset(hash, || replica::asset(self.root, name))?;
+                        .upload_asset(hash, &|| replica::asset(self.root, name))?;
                 }
             }
             replica::stage(self.root, local, || self.store.stage(id, &digest(&body)))?;
             let change = self.remote.commit(id, entry.seq, Some(&body))?;
-            self.store.acknowledge(id, change.seq, Some(&body), true)?;
-            report.pushed += 1;
+            writes.push((change, Some(body)));
+        }
+        if !writes.is_empty() {
+            let head = self.remote.finish()?;
+            self.store.confirm(
+                writes
+                    .iter()
+                    .map(|(c, body)| (c.id.as_str(), c.seq, body.as_deref())),
+                head,
+            )?;
+            report.pushed = writes.len();
         }
         Ok(report)
     }
@@ -124,7 +140,9 @@ impl Engine<'_> {
         // The PUT succeeded but its reply was lost. Adopt only the baseline,
         // leaving a subsequent edit or deletion on this device intact.
         if change.hash.is_some() && entry.pending == change.hash {
-            return self.store.acknowledge(id, change.seq, body.as_deref(), true);
+            return self
+                .store
+                .acknowledge(id, change.seq, body.as_deref(), true);
         }
         let current = local.map(|l| &l.doc);
         if current != remote.as_ref() {
@@ -148,7 +166,8 @@ impl Engine<'_> {
                 report.copies += usize::from(conflict);
             }
         }
-        self.store.acknowledge(id, change.seq, body.as_deref(), false)
+        self.store
+            .acknowledge(id, change.seq, body.as_deref(), false)
     }
 
     fn fetch_assets(&self, doc: &Document) -> Result<()> {

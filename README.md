@@ -15,14 +15,14 @@ Crow Note 是一款本地优先的 Markdown 笔记应用。**在 Mac 上，用�
 
 ## 在 iPhone 上写和读
 
-点底部记录栏开始写。点「保存」回到新卡片。写到一半返回，底部会显示草稿。点旧卡先读全文，点文字才弹出键盘。修改已有笔记会自动保存，返回时尽量保留原来的浏览位置。手机暂未接入 Mac 的云同步。[查看手机实拍](assets/design/ios/notes/README.md)
+点底部记录栏开始写。点「保存」回到新卡片。写到一半返回，底部会显示草稿。点旧卡先读全文，点文字才弹出键盘。修改已有笔记会自动保存，返回时尽量保留原来的浏览位置。本机库可从右上角的云图标连接与 Mac 相同的存储位置。[查看手机实拍](assets/design/ios/notes/README.md)
 
 ## 笔记存在哪里
 
 - **Mac**　默认使用 `~/Documents/Crow Note`。点侧栏左下角的齿轮或按 `⌘,` 打开「设置」，在「常规 → 笔记库」查看路径、切换目录或刷新。切换不会搬动笔记，下次优先打开上次的库。按 ⌘/ 查快捷键。
 - **iPhone**　真机使用应用的本机库，可在「文件」中查看 Markdown。模拟器首次打开独立演示库，已有库保留原内容。
 - **浏览器**　仅用 `localStorage` 保存预览数据，不读写电脑上的笔记目录。
-- **可选同步**　多台 Mac 可从「设置 → 云同步」连接同一个[个人同步服务](cloudflare/README.md)。默认关闭。首次连接会双向合并，服务端可读取正文和附件。未提交的草稿留在原设备。
+- **可选同步**　Mac 在「设置 → 云同步」、iPhone 本机库在首页右上角选择[存储服务](docs/CLOUD_SYNC.md)。可直连 Amazon S3、阿里云 OSS、Cloudflare R2、腾讯云 COS、华为云 OBS、Google Cloud Storage、Azure Blob、其他 S3 兼容服务或 WebDAV，也可沿用个人 Worker。默认关闭。可保存多个连接，每次只启用一个，支持自动和仅手动同步。首次同步会双向合并，服务端可读取内容，未提交的草稿留在原设备。
 
 **打开已有 Markdown 目录前，建议先备份整个目录，包括隐藏的 `.crow-note/`。** 未启用同步时，打开和刷新只读取笔记。保存笔记、全库改名或删除标签会重建相关文件的 YAML 文件头，可能丢失自定义字段和注释。全库标签操作还会影响回收站里的匹配文件。[查看已知限制](FEATURES.md#2-已知限制与待确认事项)。
 
@@ -46,7 +46,7 @@ Crow Note 是一款本地优先的 Markdown 笔记应用。**在 Mac 上，用�
 | --- | --- |
 | 哪些行为必须保留，什么时候保存，归档后去哪找 | [产品与功能基线](FEATURES.md) |
 | 界面如何布局，浅深色、组件、快捷键怎么用 | [设计与交互规范](DESIGN.md) · [品牌图标](assets/brand/README.md) |
-| 数据如何流转，Markdown、IPC、同步接口如何约定 | [技术架构与数据契约](ARCHITECTURE.md) · [同步部署与恢复](cloudflare/README.md) |
+| 数据如何流转，Markdown、IPC、同步接口如何约定 | [技术架构与数据契约](ARCHITECTURE.md) · [同步配置与恢复](docs/CLOUD_SYNC.md) · [Worker 部署](cloudflare/README.md) |
 | 如何改动、测试、安装本机测试包和管理排版样本 | [协作规则](AGENTS.md) · [回归清单](docs/REGRESSION.md) · [iPhone 开发与验收](docs/IOS_PLAN.md) |
 
 **历史与提案**　[Mac 功能盘点](docs/archive/FEATURE_INVENTORY.md)及[决策表](docs/archive/FEATURE_DECISIONS.csv)、[界面走查](docs/archive/UX_AUDIT.md)、[历次 iPhone 验收](docs/archive/IOS_ACCEPTANCE.md)用于追溯。跨端[实时编辑方案](docs/proposals/SYNC_PLAN.md)仍待评审。

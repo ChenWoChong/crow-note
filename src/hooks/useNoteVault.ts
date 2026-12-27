@@ -145,7 +145,8 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
     })
     publish(workspace)
   }, [currentWorkspace, publish])
-  const cloud = useCloudSync(cloudApi, phoneLibrary ? null : vaultPath, reloadNotes, showToast)
+  const cloud = useCloudSync(phoneLibrary === 'demo' ? null : cloudApi, vaultPath, reloadNotes, showToast, !!phoneLibrary)
+  const { localChange } = cloud
 
   const dismissToast = useCallback(() => {
     if (latest.current.session !== session) return
@@ -270,6 +271,7 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
       if (!vaultPath) return null
       try {
         const saved = await saveNote(vaultPath, savePayload(note, patch))
+        if (phoneLibrary) localChange()
         const current = currentWorkspace()
         if (current) publish({
           ...current,
@@ -285,7 +287,7 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
         return null
       }
     },
-    [currentWorkspace, publish, vaultPath],
+    [currentWorkspace, localChange, phoneLibrary, publish, vaultPath],
   )
 
   async function moveNoteOrder(id: string, direction: -1 | 1) {

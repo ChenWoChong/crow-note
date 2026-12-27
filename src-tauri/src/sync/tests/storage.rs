@@ -1,0 +1,509 @@
+use super::*;
+use crate::sync::{
+    objects::Objects,
+    storage::{Bucket, Credentials, Target},
+};
+use std::io::{BufRead, BufReader};
+use std::process::{Child, Command, Stdio};
+
+struct Fixture {
+    service: Child,
+    address: String,
+}
+
+impl Fixture {
+    fn start() -> Result<Self> {
+        let mut service = Command::new("node")
+            .arg(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../scripts/cloud-fixture.mjs"
+            ))
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()?;
+        let mut address = String::new();
+        BufReader::new(service.stdout.take().unwrap()).read_line(&mut address)?;
+        assert!(address.starts_with("http://127.0.0.1:"));
+        Ok(Self {
+            service,
+            address: address.trim().into(),
+        })
+    }
+
+    fn bucket(&self, provider: &str, region: &str, scenario: &str, secret: &str) -> Result<Bucket> {
+        let target: Target = serde_json::from_value(serde_json::json!({
+            "provider":provider,"region":region,"bucket":"notes",
+            "url":format!("{}/{provider}/{scenario}",self.address)
+        }))?;
+        let secret = if provider == "azure" {
+            format!("sp=rcwd&sig={secret}")
+        } else {
+            secret.into()
+        };
+        let session = if matches!(provider, "aws" | "oss" | "s3" | "r2") {
+            "temporary"
+        } else {
+            ""
+        };
+        Bucket::new(
+            target,
+            Credentials {
+                access: "fixture-id".into(),
+                secret,
+                session: session.into(),
+            },
+        )
+    }
+
+    fn dav(&self, scenario: &str) -> Result<Bucket> {
+        self.bucket("webdav", "", scenario, "fixture-secret")
+    }
+}
+
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        drop(self.service.stdin.take());
+        let _ = self.service.wait();
+    }
+}
+
+#[cfg(target_vendor = "apple")]
+#[test]
+fn storage_requests_match_independent_v4_signatures() -> Result<()> {
+    use reqwest::Method;
+    for (provider, region, signature) in [
+        (
+            "s3",
+            "us-east-1",
+            "89bc3d080b92bd318a4be627ec642777a57cbbe9455555299b5d59618ae924ba",
+        ),
+        (
+            "oss",
+            "cn-hangzhou",
+            "56e053481c0fc2b9614528a5f571d08bf5330c3a945d79bbed8779907bc44174",
+        ),
+    ] {
+        let target: Target = serde_json::from_value(serde_json::json!({
+            "provider":provider,"region":region,"url":"https://notes.example.com/crow","bucket":"notes"
+        }))?;
+        let keys: Credentials = serde_json::from_value(serde_json::json!({
+            "access":"fixture-id","secret":"fixture-secret"
+        }))?;
+        let request =
+            Bucket::new(target, keys)?.request(Method::PUT, "a", Some(b"abc"), 1743156648)?;
+        assert!(request.headers()["authorization"]
+            .to_str()?
+            .ends_with(signature));
+        assert!(request.headers()["authorization"].is_sensitive());
+    }
+    Ok(())
+}
+
+#[test]
+fn switching_retains_each_destinations_cursor_and_pending_deletions() -> Result<()> {
+    let temp = Sandbox::new();
+    let path = temp.0.join("sync.sqlite");
+    // The previous Mac version stored exactly one connection and one set of entries.
+    rusqlite::Connection::open(&path)?.execute_batch("
+        CREATE TABLE profile(slot INTEGER PRIMARY KEY, url TEXT, workspace TEXT, cursor INTEGER, active INTEGER);
+        CREATE TABLE entries(id TEXT PRIMARY KEY, seq INTEGER DEFAULT 0, base TEXT, pending TEXT, removed INTEGER DEFAULT 0);
+        INSERT INTO profile VALUES(1,'https://original','one',7,1);
+        INSERT INTO entries VALUES('x',6,NULL,'still-pending',0);")?;
+    let mut db = Store::open(&path)?;
+    assert_eq!(db.cursor()?, 7);
+    let body = r#"{"path":"a.md","text":"hi","assets":{}}"#;
+    db.acknowledge("y", 7, Some(body), false)?;
+    db.record_deletion("y", || Ok(()))?;
+    db.connect("https://other", "two", true)?;
+    assert_eq!(db.entry("x")?.pending, None);
+    assert!(db.deletions()?.is_empty());
+    db.advance(11)?;
+    db.connect("https://original", "one", false)?;
+    assert_eq!(db.cursor()?, 7);
+    assert_eq!(db.entry("x")?.pending.as_deref(), Some("still-pending"));
+    assert_eq!(db.deletions()?, ["y"]);
+    db.connect("https://other", "two", false)?;
+    assert_eq!(db.cursor()?, 11);
+    assert!(db.deletions()?.is_empty());
+    Ok(())
+}
+
+#[cfg(target_vendor = "apple")]
+#[test]
+fn mac_and_iphone_share_conditional_storage_without_a_live_cloud() -> Result<()> {
+    let fixture = Fixture::start()?;
+    for (provider, region) in [
+        ("aws", "us-west-2"),
+        ("oss", "cn-hangzhou"),
+        ("r2", "auto"),
+        ("gcs", "auto"),
+        ("cos", "ap-guangzhou"),
+        ("obs", "cn-north-4"),
+        ("s3", "us-east-1"),
+        ("webdav", ""),
+        ("azure", ""),
+    ] {
+        let bucket =
+            |scenario: &str, secret: &str| fixture.bucket(provider, region, scenario, secret);
+        for scenario in ["unsafe", "redirect", "readonly"] {
+            assert!(bucket(scenario, "fixture-secret")?.probe().is_err());
+        }
+        let bad = bucket("vault", "redacted-test-key")?
+            .probe()
+            .unwrap_err()
+            .to_string();
+        assert!(!bad.contains("redacted-test-key"));
+        let open = |workspace: Option<&str>, cursor| {
+            Objects::open(bucket("vault", "fixture-secret")?, workspace, cursor)
+        };
+        let space = open(None, 0)?.changes(0)?.workspace;
+        assert!(open(Some("wrong-library"), 0).is_err());
+        let tmp = Sandbox::new();
+        let connect = |device: &str| -> Result<_> {
+            let dir = tmp.0.join(device);
+            fs::create_dir_all(&dir)?;
+            let mut store = Store::open(&tmp.0.join(format!("{device}.db")))?;
+            store.connect("fixture", &space, true)?;
+            Ok((dir, store))
+        };
+        let (mac, a) = connect("Mac")?;
+        let (phone, b) = connect("iPhone")?;
+        let run = |root: &Path, store: &Store| -> Result<_> {
+            Engine {
+                root,
+                store,
+                remote: &mut open(Some(&space), store.cursor()?)?,
+            }
+            .run(false)
+        };
+        let image = save_note_image(
+            mac.to_string_lossy().into(),
+            "相片.png".into(),
+            b"asset".to_vec(),
+        )?;
+        let text = |root: &Path, at, body| {
+            note("n", at, body).replace(
+                "pinned:",
+                &format!(
+                    "images: [\"{}\"]\npinned:",
+                    image.replace(mac.to_str().unwrap(), root.to_str().unwrap())
+                ),
+            )
+        };
+        let (p, q) = (mac.join("游记.md"), phone.join("游记.md"));
+        fs::write(&p, text(&mac, 1, "甲\n\n乙"))?;
+        fs::write(mac.join(LABELS_PATH), "[\"观鸟\"]")?;
+        let mut stale = open(Some(&space), 0)?;
+        assert_eq!(run(&mac, &a)?.pushed, 2);
+        // Both devices read an empty bucket. The second writer must re-read the winner.
+        let (other, independent) = connect("concurrent")?;
+        fs::write(
+            other.join("other.md"),
+            note("other", 1, "concurrent writer"),
+        )?;
+        assert!(Engine {
+            root: &other,
+            store: &independent,
+            remote: &mut stale
+        }
+        .run(false)
+        .is_err());
+        assert!(independent.entry(&digest("other"))?.pending.is_some());
+        assert_eq!(a.cursor()?, 1_000_002);
+        assert!(Objects::load(
+            bucket("vault", "fixture-secret")?,
+            Some(&space),
+            a.cursor()?,
+            true
+        )?
+        .is_none());
+        assert!(Objects::load(
+            bucket("vault", "fixture-secret")?,
+            Some(&space),
+            a.cursor()? - 1,
+            true
+        )?
+        .is_some());
+        assert_eq!(run(&phone, &b)?.pulled, 2);
+        assert_eq!(fs::read_to_string(&q)?, text(&phone, 1, "甲\n\n乙"));
+        assert_eq!(
+            fs::read(image.replace(mac.to_str().unwrap(), phone.to_str().unwrap()))?,
+            b"asset"
+        );
+        assert_eq!(fs::read_to_string(phone.join(LABELS_PATH))?, "[\"观鸟\"]");
+        fs::write(&p, text(&mac, 2, "Mac\n\n乙"))?;
+        fs::write(&q, text(&phone, 3, "甲\n\niPhone"))?;
+        run(&mac, &a)?;
+        assert_eq!(run(&phone, &b)?.copies, 0);
+        run(&mac, &a)?;
+        assert_eq!(fs::read_to_string(&p)?, text(&mac, 3, "Mac\n\niPhone"));
+        let mut remote = open(Some(&space), 0)?;
+        let history = remote.history(None)?;
+        let first = history.last().unwrap();
+        let name = Engine {
+            root: &mac,
+            store: &a,
+            remote: &mut remote,
+        }
+        .restore(first.seq, &first.hash)?;
+        assert!(fs::read_to_string(mac.join(&name))?.contains("甲\n\n乙"));
+        fs::remove_file(mac.join(name))?;
+        fs::write(&p, text(&mac, 4, "左"))?;
+        fs::write(&q, text(&phone, 5, "右"))?;
+        run(&mac, &a)?;
+        assert_eq!(run(&phone, &b)?.copies, 1);
+        run(&mac, &a)?;
+        a.record_deletion(&digest("n"), || fs::remove_file(&p))?;
+        run(&mac, &a)?;
+        run(&phone, &b)?;
+        assert!(!q.exists());
+        assert!(open(Some(&space), 0)?.history(None)?.is_empty());
+        assert!(replica::scan(&phone)?
+            .values()
+            .any(|f| f.doc.text.contains("右")));
+        assert_eq!(run(&mac, &a)?.pushed, 0);
+        assert_eq!(run(&phone, &b)?.pulled, 0);
+        eprintln!("PASS {provider} · desktop ↔ phone, CAS, labels, media, merge, history, conflict, delete");
+    }
+    Ok(())
+}
+
+#[test]
+fn lost_reply_adopts_the_commit_without_losing_an_offline_edit() -> Result<()> {
+    let fixture = Fixture::start()?;
+    let tmp = Sandbox::new();
+    let path = tmp.0.join("本地.md");
+    fs::write(&path, note("one", 1, "first"))?;
+    let space = Objects::open(fixture.dav("lost")?, None, 0)?
+        .changes(0)?
+        .workspace;
+    let mut store = Store::open(&tmp.0.join("state.sqlite"))?;
+    store.connect("lost", &space, true)?;
+    let run = || -> Result<_> {
+        let mut remote = Objects::open(fixture.dav("lost")?, Some(&space), store.cursor()?)?;
+        Engine {
+            root: &tmp.0,
+            store: &store,
+            remote: &mut remote,
+        }
+        .run(false)
+    };
+    assert!(run().is_err());
+    assert_eq!(store.cursor()?, 0);
+    assert!(store.entry(&digest("one"))?.pending.is_some());
+    fs::write(&path, note("one", 2, "second"))?;
+    let report = run()?;
+    assert_eq!((report.copies, report.pushed, report.pulled), (0, 1, 0));
+    assert_eq!(fs::read_to_string(&path)?, note("one", 2, "second"));
+    assert!(store.entry(&digest("one"))?.pending.is_none());
+    assert_eq!(store.cursor()?, 2_000_001);
+    let remote = Objects::open(fixture.dav("lost")?, Some(&space), 0)?;
+    assert_eq!(remote.history(None)?.len(), 1);
+    fixture
+        .dav("lost")?
+        .remove(&format!("crow-v1-{space}-commit-2"))?;
+    assert!(run().is_err());
+    assert_eq!(fs::read_to_string(&path)?, note("one", 2, "second"));
+    Ok(())
+}
+
+#[test]
+fn damaged_blobs_and_indexes_do_not_replace_local_notes_or_advance_progress() -> Result<()> {
+    let fixture = Fixture::start()?;
+    for scenario in ["corrupt", "bad-index"] {
+        let tmp = Sandbox::new();
+        let path = tmp.0.join("分支.md");
+        fs::write(&path, note("n", 1, "local"))?;
+        let mut remote = Objects::open(fixture.dav(scenario)?, None, 0)?;
+        let space = remote.changes(0)?.workspace;
+        let body = serde_json::to_string(&Document {
+            path: "分支.md".into(),
+            text: note("n", 2, "remote"),
+            assets: BTreeMap::new(),
+        })?;
+        remote.commit(&digest("n"), 0, Some(&body))?;
+        remote.finish()?;
+        let mut store = Store::open(&tmp.0.join("sync.db"))?;
+        store.connect("dav", &space, false)?;
+        let read = || -> Result<_> {
+            let mut remote = Objects::open(fixture.dav(scenario)?, Some(&space), 0)?;
+            Engine {
+                root: &tmp.0,
+                store: &store,
+                remote: &mut remote,
+            }
+            .run(false)
+        };
+        assert!(read().unwrap_err().to_string().contains("校验失败"));
+        assert_eq!(store.cursor()?, 0);
+        assert_eq!(replica::scan(&tmp.0)?.len(), 1);
+        assert_eq!(fs::read_to_string(&path)?, note("n", 1, "local"));
+    }
+    Ok(())
+}
+
+#[test]
+fn pagination_retention_and_permanent_delete_reclaim_only_unused_assets() -> Result<()> {
+    let fixture = Fixture::start()?;
+    let bucket = || fixture.dav("pages");
+    let mut remote = Objects::open(bucket()?, None, 0)?;
+    let space = remote.changes(0)?.workspace;
+    let asset = digest("shared");
+    remote.upload_asset(&asset, &|| Ok(b"shared".to_vec()))?;
+    let commit = |remote: &mut Objects, n: u64, seq, version| -> Result<_> {
+        let id = n.to_string();
+        let doc = Document {
+            path: format!("{id}.md"),
+            text: note(&id, version, "text"),
+            assets: if n < 2 {
+                BTreeMap::from([("shared.txt".into(), asset.clone())])
+            } else {
+                BTreeMap::new()
+            },
+        };
+        Ok(remote
+            .commit(&digest(&id), seq, Some(&serde_json::to_string(&doc)?))?
+            .seq)
+    };
+    let mut bases = vec![];
+    for i in 0..107 {
+        bases.push(commit(&mut remote, i, 0, 1)?);
+    }
+    remote.finish()?;
+    let first = remote.changes(0)?.changes;
+    assert_eq!(first.len(), 100);
+    assert_eq!(remote.changes(first.last().unwrap().seq)?.changes.len(), 7);
+    for version in 2..=23 {
+        for n in [0, 1] {
+            bases[n] = commit(&mut remote, n as u64, bases[n], version)?;
+        }
+        remote.finish()?;
+    }
+    let mut remote = Objects::open(bucket()?, Some(&space), 0)?;
+    let history = remote.history(None)?;
+    assert_eq!(history.len(), 30);
+    let rest = remote.history(Some(history.last().unwrap().seq))?;
+    assert_eq!(rest.len(), 8);
+    assert!(rest.last().unwrap().seq > 3_000_000);
+    for n in [0, 1] {
+        remote.commit(&digest(n.to_string()), bases[n], None)?;
+        remote.finish()?;
+        let next = Objects::open(bucket()?, Some(&space), 0)?;
+        if n == 0 {
+            assert_eq!(next.asset(&asset)?, b"shared");
+        } else {
+            assert!(next.asset(&asset).is_err());
+            assert!(next.history(None)?.is_empty());
+        }
+    }
+    Ok(())
+}
+
+#[test]
+#[cfg(target_vendor = "apple")]
+fn versioning_enabled_after_connect_blocks_publication() -> Result<()> {
+    let fixture = Fixture::start()?;
+    for (provider, region) in [
+        ("oss", "cn-hangzhou"),
+        ("cos", "ap-guangzhou"),
+        ("obs", "cn-north-4"),
+    ] {
+        let bucket = || fixture.bucket(provider, region, "versioned", "fixture-secret");
+        let mut remote = Objects::open(bucket()?, None, 0)?;
+        let space = remote.changes(0)?.workspace;
+        remote.commit(
+            &digest("n"),
+            0,
+            Some(r#"{"path":"n.md","text":"before","assets":{}}"#),
+        )?;
+        assert!(remote.finish().is_err());
+        assert!(Objects::open(bucket()?, Some(&space), 0)?
+            .changes(0)?
+            .changes
+            .is_empty());
+    }
+    Ok(())
+}
+
+#[test]
+fn simultaneous_writers_publish_one_index_and_retry_without_data_loss() -> Result<()> {
+    let fixture = Fixture::start()?;
+    let bucket = || fixture.dav("race");
+    let tmp = Sandbox::new();
+    let space = Objects::open(bucket()?, None, 0)?.changes(0)?.workspace;
+    let device = |id: &str| -> Result<_> {
+        let root = tmp.0.join(id);
+        fs::create_dir(&root)?;
+        fs::write(root.join(format!("{id}.md")), note(id, 1, id))?;
+        let mut db = Store::open(&tmp.0.join(format!("{id}.db")))?;
+        db.connect("race", &space, true)?;
+        Ok((root, db, Objects::open(bucket()?, Some(&space), 0)?))
+    };
+    let mac = device("Mac")?;
+    let phone = device("iPhone")?;
+    let barrier = std::sync::Barrier::new(2);
+    let race = |(root, db, mut remote): (PathBuf, Store, Objects)| {
+        barrier.wait();
+        let result = Engine {
+            root: &root,
+            store: &db,
+            remote: &mut remote,
+        }
+        .run(false);
+        (root, db, result)
+    };
+    let mut results = std::thread::scope(|s| {
+        let a = s.spawn(|| race(mac));
+        let b = s.spawn(|| race(phone));
+        [a.join().unwrap(), b.join().unwrap()]
+    });
+    results.sort_by_key(|(_, _, r)| r.is_ok());
+    assert!(results[0]
+        .2
+        .as_ref()
+        .unwrap_err()
+        .to_string()
+        .contains("另一台设备"));
+    assert_eq!(results[1].2.as_ref().unwrap().pushed, 1);
+    for (root, db, _) in &results {
+        let mut remote = Objects::open(bucket()?, Some(&space), db.cursor()?)?;
+        let report = Engine {
+            root,
+            store: db,
+            remote: &mut remote,
+        }
+        .run(false)?;
+        assert_eq!((report.pulled, report.copies), (1, 0));
+        assert_eq!(replica::scan(root)?.len(), 2);
+    }
+    Ok(())
+}
+
+#[test]
+fn only_public_destination_fields_round_trip_and_worker_keeps_its_account() -> Result<()> {
+    for raw in [
+        "http://cloud.example.org",
+        "https://someone:password@host",
+        "https://host?sig=abc",
+        "https://host#token",
+        "https://host/a/%2E%2e/b",
+        "https://host/a/../b",
+    ] {
+        assert!(Target::from_key(raw).is_err());
+    }
+    assert_eq!(
+        Target::from_key("https://worker.example/")?.key()?,
+        "https://worker.example"
+    );
+    let target: Target = serde_json::from_value(serde_json::json!({
+        "provider":"azure","url":"https://storage.blob.core.windows.net/notes/","region":"irrelevant"
+    }))?;
+    let key = target.normalized()?.key()?;
+    assert!(!key.contains("irrelevant"));
+    assert_eq!(Target::from_key(&key)?.key()?, key);
+    assert!(serde_json::from_value::<Target>(serde_json::json!({
+        "provider":"azure","url":"https://host","secret":"mistake"
+    }))
+    .is_err());
+    Ok(())
+}

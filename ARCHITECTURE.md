@@ -10,7 +10,7 @@
 桌面与浏览器 App.tsx / iPhone MobileApp.tsx
 └─ 视图组件与 NoteMilkdown 通过回调交给 useNoteVault
    ├─ useCardDrafts → 按库暂存内容和位置
-   ├─ useCloudSync  → 调用注入的 Mac 同步接口
+   ├─ useCloudSync  → 管理每个本地库的连接状态与同步时机
    └─ lib/tauri.ts
       ├─ 浏览器 → localStorage 模拟工作区
       └─ 原生 IPC → Rust
@@ -28,7 +28,7 @@
 | 适配与工具 | [tauri.ts](src/lib/tauri.ts) 集中原生调用和浏览器回退，不持有 React 状态。[notes.ts](src/lib/notes.ts) 处理路由、颜色、链接、摘要与空卡判定。其中 `resolveImageSrc` 和 `resolveMarkdownImage` 只为显示图片使用 `isTauri` / `convertFileSrc`。[shortcuts.ts](src/lib/shortcuts.ts) 管理键盘约定，[brand.ts](src/lib/brand.ts) 定义名称和键前缀 |
 | 文件存储 | [vault.rs](src-tauri/src/commands/vault.rs) 定义文件指纹和受管路径。[replica.rs](src-tauri/src/commands/vault/replica.rs) 处理可移植文档与附件。两者共用 [markdown.rs](src-tauri/src/commands/vault/markdown.rs) 的编解码和文件头边界。[sync_store.rs](src-tauri/src/commands/vault/sync_store.rs) 存放本机同步进度和删除记录 |
 | 原生入口与同步 | [lib.rs](src-tauri/src/lib.rs) 装配插件与命令。[models.rs](src-tauri/src/models.rs) 只定义数据结构。[sync](src-tauri/src/sync/) 单向调用文件存储，管理网络、合并和凭据，网络等待期间不持有本地文件写锁 |
-| 同步服务 | [Cloudflare Worker](cloudflare/worker.js) 对应一个个人库。每个库的 SQLite Durable Object 保存版本、删除标记、附件和引用，在同一事务中校验版本并提交 |
+| 同步服务 | [Worker](cloudflare/worker.js) 以 Durable Object 事务提交单项。[直连存储](src-tauri/src/sync/objects.rs) 以条件创建发布一批变更。[传输层](src-tauri/src/sync/storage.rs) 处理签名、请求上限和写入能力检查。两条路径共用本机扫描、合并、冲突与恢复逻辑 |
 
 桌面和浏览器入口为 [index.html](index.html)。前端使用 React 19、TypeScript 7、Vite 8、Oxlint、Milkdown Crepe 和 Lucide。Maia 组件只依赖基础交互与样式，Base UI 与 Tailwind CSS 4 的边界见[设计规范](DESIGN.md#组件选用)。原生端使用 Tauri 2、Rust 2021、serde 和系统对话框插件 `tauri-plugin-dialog`。版本以 [package.json](package.json) 和 [Cargo.toml](src-tauri/Cargo.toml) 为准。
 
@@ -106,7 +106,7 @@
 
 ### 2.3 Tauri IPC 命令
 
-[注册入口](src-tauri/src/lib.rs) 共 15 个命令。前 9 个处理本地库，后 6 个供 Mac 个人同步使用。
+[注册入口](src-tauri/src/lib.rs) 共 17 个命令。前 9 个处理本地库，后 8 个供 Mac 与 iPhone 同步使用。浏览器和手机演示库不提供同步。
 
 | Command (`src-tauri/src/lib.rs`) | 参数 | 返回值 |
 | :--- | :--- | :--- |
@@ -119,18 +119,24 @@
 | `rename_label` | `{ vaultPath, oldName, newName }` | `Result<NoteWorkspace, String>` |
 | `delete_label` | `{ vaultPath, name }` | `Result<NoteWorkspace, String>` |
 | `save_note_image` | `{ vaultPath, fileName, bytes }` | `Result<String, String>` |
-| `cloud_status` | `{ vaultPath }` | `Result<Option<String>, String>`，已连接时监听该库 |
-| `cloud_connect` | `{ vaultPath, url, token }` | `Result<(), String>` |
+| `cloud_status` | `{ vaultPath }` | `Result<Option<String>, String>`，兼容旧版的当前地址查询 |
+| `cloud_connect` | `{ vaultPath, url, token }` | `Result<(), String>`，兼容旧版 Worker 连接 |
+| `cloud_profiles` | `{ vaultPath }` | `Result<Vec<Profile>, String>`，仅返回 `target, active, manual`。Mac 仅监听当前自动同步库 |
+| `cloud_configure` | `{ vaultPath, action }` | `Result<(), String>`，`connect` 验证后切换或更新凭据，`mode` 设置同步方式，`forget` 移除未激活的连接 |
 | `cloud_disconnect` | `{ vaultPath }` | `Result<(), String>` |
 | `cloud_sync` | `{ vaultPath, poll }` | `Result<Report, String>`，上传、下载和冲突副本数 |
 | `cloud_history` | `{ vaultPath, before? }` | `Result<Vec<Version>, String>`，每页最多 30 条 |
 | `cloud_restore` | `{ vaultPath, seq, hash }` | `Result<String, String>`，新文件名 |
 
-`crow-vault-changed` 事件只传库路径。连接后，打开库、网络恢复和手动操作会触发同步。文件变动停下 1.5 秒后检查本机。平时每 30 秒检查云端增量，每 5 分钟重新核对本机。
+[连接表单](src/lib/cloud.ts) 生成 `target = {provider, url, region, bucket}`。地址已包含桶和库目录，OSS 另需桶名参与签名。新增时单独传入 `credentials`，切换已保存的目标时省略。凭据只在本机钥匙串和请求过程中使用。连接验证失败时不更改当前选择。切换只影响当前设备和本地库。
+
+[调度](src/hooks/useCloudSync.ts) 的自动模式在打开库、恢复联网、回到前台时检查。Mac 的 `crow-vault-changed` 事件只传库路径，iPhone 在本机保存完成时通知调度器。变动停下 1.5 秒后检查本机，每 30 秒检查云端增量，每 5 分钟重新核对本机。手机打开编辑器或进入后台时暂缓新一轮自动同步。仅手动模式关闭上述触发，仍可立即同步、读取历史或恢复副本。
 
 ### 2.4 云同步协议
 
-[Rust 客户端](src-tauri/src/sync/remote.rs) 通过 HTTPS 访问用户配置的地址，仅本机回环地址允许 HTTP。每个请求携带 `Authorization: Bearer <令牌>`。首次获取变更时取得库标识 `workspace`，之后通过 `Crow-Workspace` 请求头指定目标库。库标识变化时暂停同步。
+所有传输都要求 HTTPS，仅本机回环地址允许 HTTP。拒绝跟随重定向、带凭据的地址、查询参数或片段。Azure 的 SAS 参数仅由原生传输层附在出站请求上，错误中去除地址。
+
+**Worker 接口**　[Rust 客户端](src-tauri/src/sync/remote.rs) 每个请求携带 `Authorization: Bearer <令牌>`。首次获取变更时取得库标识 `workspace`，之后通过 `Crow-Workspace` 请求头指定目标库。库标识变化时暂停同步。
 
 | 接口 | 约定 |
 | --- | --- |
@@ -140,11 +146,17 @@
 | `PUT`、`DELETE /v1/items/{id}` | 笔记键为原笔记 ID 的 SHA-256，标签顺序使用固定键 `labels`，该键只接受 PUT。新建带 `If-None-Match: *`，修改和删除带 `If-Match: "上次序号"`。版本不符返回 412，成功返回新记录 |
 | `GET /v1/history?before=N` | 返回序号小于 N 的旧笔记版本，排除当前版本及标签记录，按序号倒序，每页最多 30 条。首页省略 `before`。恢复时按序号下载并校验内容 |
 
-文档指纹按提交的原始字节计算。上传前记录待确认的指纹，重试时可辨认已成功但未收到响应的写入。只有按序处理完的变更才能推动下载进度。检查变更时带上最后一个已知序号，云端进度回退就暂停。用户主动连接空库或不同标识的库时，丢弃旧同步进度，重新比较本机文件。
+**直连对象和 WebDAV**　客户端以 HTTPS 的 GET、HEAD、PUT、DELETE 访问独立前缀。连接时在随机探测对象上核对首次创建、第二次禁止覆盖、原内容、删除及删除后不可见。OSS、COS、OBS 每次发布前再确认禁止覆盖仍有效。服务商签名与条件头见[配置指南](docs/CLOUD_SYNC.md)。
 
-- **本机状态**　访问令牌存 macOS 钥匙串，按本地库与服务地址区分。应用数据目录的 `sync/<库路径指纹>.sqlite` 记录云端标识、进度、基线文档与待确认操作。断开删除令牌并停用连接，保留进度与本地文件。
+1. 仅显式添加连接可初始化 `crow-v1.json`，内容是库 UUID。后续对象统一以 `crow-v1-<UUID>-` 开头。库标识丢失或变化时停止，禁止自动另建库。
+2. 一轮先上传独立 UUID 的正文与附件对象，再写入以 SHA-256 命名的索引。索引包含当前文档、历史、附件引用与删除标记，最大 16 MiB。最后只允许一端创建该轮 `commit-<代次>`，内容为索引指纹和最大序号。竞争失败的客户端重新读取后再合并。未发布的对象不会作为已同步内容下载。
+3. 代次连续递增，序号为代次乘 1,000,000 再加批内序号。根据本机进度先倍增再二分定位最新提交，免列举远端对象。空闲轮询只检查库标识和小型提交记录。读取索引、正文、附件均校验指纹。上一份索引保留到废弃对象回收成功，重试时可继续清理。提交记录保留供离线设备定位。
+
+**共同约束**　文档指纹按提交的原始字节计算。上传前记录待确认的指纹，重试时可辨认已成功但未收到响应的写入。按序处理下载，进度回退就暂停。Worker 单项提交可穿插其他设备的写入，只在拉取时推进游标。直连整批提交成功后，本机在一个 SQLite 事务内确认合并基线与游标。
+
+- **本机状态**　Mac 按库规范路径、iPhone 按本机库固定标识决定 `sync/<指纹>.sqlite` 与钥匙串账户，iOS 容器 UUID 改变不影响进度。凭据再按完整目标区分。旧 Worker 沿用原地址与账户，旧表 `profile/entries` 在事务内迁至 `targets/records`。一个库最多激活一个连接，每个目标独立保存标识、进度、基线、待确认上传与永久删除。断开或移除删除凭据并隐藏连接，保留本地文件和进度。重新添加时若云端为空或标识不同则重建该目标基线。
 - **合并**　同步相对路径、Markdown 原文和受管附件清单。文件头逐字段比较，更新时间取较新值。正文两端各有不同修改时尝试[三方合并](src-tauri/src/sync/merge.rs)。基线、本机或云端任一份正文超过 512 KiB 或 2048 行，就跳过差异合并。无法合并或从历史恢复时创建独立 ID 的副本。仅同步确认的永久删除，扫描时缺少文件不推导删除。接收删除时隔离原件，保护未同步修改。
-- **部署边界**　服务端可以读取正文和附件。单篇含同步信息上限 1 MiB，单附件 16 MiB。每篇保留最近 20 个版本，含当前。详见[个人同步服务](cloudflare/README.md)。[实时编辑提案](docs/proposals/SYNC_PLAN.md)不属于现有接口。
+- **部署边界**　服务端可以读取正文和附件。单篇含同步信息上限 1 MiB，单附件 16 MiB。每篇保留最近 20 个版本，含当前。详见[同步配置与恢复](docs/CLOUD_SYNC.md)。[实时编辑提案](docs/proposals/SYNC_PLAN.md)不属于现有接口。
 
 ## 3. 状态、编辑和恢复
 

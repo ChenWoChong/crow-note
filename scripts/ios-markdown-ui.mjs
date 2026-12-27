@@ -464,6 +464,7 @@ test('首次定位手机库失败后重试会重新加载，仍然只读未归�
         throw new Error('暂不可用')
       }
       if (command === 'load_workspace') return JSON.parse(localStorage.getItem('crow-note:browser-workspace-v1'))
+      if (command === 'cloud_profiles') return []
       return '/local/Crow Note'
     } }
   })

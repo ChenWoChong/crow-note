@@ -1,0 +1,460 @@
+//! A single conditional create publishes a whole sync round. No lock files or
+//! mutable "latest" pointer: a late writer cannot move the remote head backwards.
+use super::{
+    digest, is_hash,
+    remote::{Backend, Change, Page, Version},
+    storage::Bucket,
+    Document, Result,
+};
+use serde::{Deserialize, Serialize};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    time::{SystemTime, UNIX_EPOCH},
+};
+use uuid::Uuid;
+
+const INDEX_LIMIT: u64 = 16 << 20;
+// Reserve a range of opaque sequence numbers for each batch. A saved cursor also
+// gives offline devices a starting point for finding the newest checkpoint.
+const STRIDE: i64 = 1_000_000;
+const MAX_GENERATION: i64 = 9_000_000_000;
+const ROOT: &str = "crow-v1.json";
+
+#[derive(Serialize, Deserialize, PartialEq)]
+struct Marker {
+    hash: String,
+    last: i64,
+}
+
+#[derive(Serialize, Deserialize)]
+struct Revision {
+    seq: i64,
+    at: u64,
+    path: String,
+    hash: Option<String>,
+    file: Option<String>,
+    assets: Vec<String>,
+}
+
+#[derive(Default, Serialize, Deserialize)]
+struct Index {
+    generation: i64,
+    items: BTreeMap<String, Vec<Revision>>,
+    assets: BTreeMap<String, String>,
+    previous: Option<String>,
+}
+
+impl Index {
+    fn last(&self) -> i64 {
+        self.items
+            .values()
+            .filter_map(|r| r.last())
+            .map(|r| r.seq)
+            .max()
+            .unwrap_or_default()
+    }
+
+    fn blobs(&self) -> BTreeSet<&str> {
+        self.items
+            .values()
+            .flatten()
+            .filter_map(|r| r.file.as_deref())
+            .chain(self.assets.values().map(String::as_str))
+            .collect()
+    }
+
+    fn validate(&self, generation: i64) -> Result<()> {
+        let mut sequences = BTreeSet::new();
+        if self.generation != generation
+            || self.last() / STRIDE != generation
+            || self.items.is_empty()
+            || self.previous.as_deref().is_some_and(|s| !is_hash(s))
+            || self.assets.keys().any(|h| !is_hash(h))
+            || self.blobs().iter().any(|f| Uuid::try_parse(f).is_err())
+        {
+            return Err("云端索引格式错误".into());
+        }
+        for (id, revisions) in &self.items {
+            if (id != "labels" && !is_hash(id)) || revisions.is_empty() || revisions.len() > 20 {
+                return Err("云端版本清单无效".into());
+            }
+            let mut last = 0;
+            for r in revisions {
+                if r.seq <= last
+                    || r.seq / STRIDE > generation
+                    || !sequences.insert(r.seq)
+                    || r.file.is_some() != r.hash.is_some()
+                    || r.hash.as_deref().is_some_and(|h| !is_hash(h))
+                    || (r.hash.is_none() && (revisions.len() != 1 || id == "labels"))
+                    || r.assets.iter().any(|h| !self.assets.contains_key(h))
+                {
+                    return Err("云端版本或附件索引无效".into());
+                }
+                last = r.seq;
+            }
+        }
+        Ok(())
+    }
+}
+
+pub struct Objects {
+    bucket: Bucket,
+    workspace: String,
+    index: Index,
+    index_hash: Option<String>,
+    staged: Vec<String>,
+    writes: i64,
+}
+
+impl Objects {
+    // Only an explicit new connection may initialize an empty prefix. In normal
+    // operation a missing identity or a regressed checkpoint is a hard failure.
+    pub fn open(bucket: Bucket, expected: Option<&str>, cursor: i64) -> Result<Self> {
+        Self::load(bucket, expected, cursor, false)?.ok_or_else(|| "无法检查远端进度".into())
+    }
+
+    // An idle poll needs only the identity and small commit markers. Never skip a
+    // partially consumed page, even when the cursor is in the latest generation.
+    pub fn load(
+        bucket: Bucket,
+        expected: Option<&str>,
+        cursor: i64,
+        poll: bool,
+    ) -> Result<Option<Self>> {
+        if expected.is_none() {
+            bucket.probe()?;
+            if !bucket.exists(ROOT)? {
+                bucket.create(ROOT, &serde_json::to_vec(&Uuid::new_v4().to_string())?)?;
+            }
+        }
+        let bytes = bucket
+            .get(ROOT, 128)?
+            .ok_or("远端库标识已丢失，请检查存储位置")?;
+        let workspace: String = serde_json::from_slice(&bytes)?;
+        if Uuid::try_parse(&workspace).is_err() || expected.is_some_and(|w| w != workspace) {
+            return Err("云端笔记库身份已变化，已暂停同步".into());
+        }
+        let mut remote = Self {
+            bucket,
+            workspace,
+            index: Index::default(),
+            index_hash: None,
+            staged: vec![],
+            writes: 0,
+        };
+        let generation = remote.latest(cursor / STRIDE)?;
+        if generation > 0 {
+            let Marker { hash, last } = remote.marker(generation)?;
+            if poll && last == cursor {
+                return Ok(None);
+            }
+            remote.index = remote
+                .read_index(&hash, generation)?
+                .ok_or("云端索引已更新或丢失，请重试")?;
+            if remote.index.last() != last {
+                return Err("云端索引与提交进度不一致".into());
+            }
+            remote.index_hash = Some(hash);
+            remote.cleanup()?;
+        } else if poll {
+            return Ok(None);
+        }
+        Ok(Some(remote))
+    }
+
+    fn key(&self, kind: &str, value: impl std::fmt::Display) -> String {
+        format!("crow-v1-{}-{kind}-{value}", self.workspace)
+    }
+
+    fn marker(&self, generation: i64) -> Result<Marker> {
+        let bytes = self
+            .bucket
+            .get(&self.key("commit", generation), 160)?
+            .ok_or("云端进度已回退")?;
+        let marker: Marker = serde_json::from_slice(&bytes)?;
+        if !is_hash(&marker.hash) || marker.last / STRIDE != generation {
+            return Err("云端提交记录无效".into());
+        }
+        Ok(marker)
+    }
+
+    // Committed markers are contiguous. Exponential
+    // search then bisection avoids listing a bucket or replaying its history.
+    fn latest(&self, mut low: i64) -> Result<i64> {
+        let exists = |n| self.bucket.exists(&self.key("commit", n));
+        if !(0..=MAX_GENERATION).contains(&low) {
+            return Err("云端进度已回退，请核对存储桶和目录".into());
+        }
+        let mut step = 1;
+        let mut high = low + step;
+        while exists(high)? {
+            low = high;
+            if low > MAX_GENERATION {
+                return Err("云端版本号超出范围".into());
+            }
+            step *= 2;
+            high = low + step;
+        }
+        while high - low > 1 {
+            let mid = (high + low) / 2;
+            if exists(mid)? {
+                low = mid;
+            } else {
+                high = mid;
+            }
+        }
+        Ok(low)
+    }
+
+    fn read_index(&self, hash: &str, generation: i64) -> Result<Option<Index>> {
+        if !is_hash(hash) {
+            return Err("无效的云端索引指纹".into());
+        }
+        let Some(bytes) = self.bucket.get(&self.key("index", hash), INDEX_LIMIT)? else {
+            return Ok(None);
+        };
+        if digest(&bytes) != hash {
+            return Err("云端索引校验失败".into());
+        }
+        let index: Index = serde_json::from_slice(&bytes)?;
+        index.validate(generation)?;
+        Ok(Some(index))
+    }
+
+    // Each upload gets a fresh object name. Another device can reintroduce the
+    // same bytes while old versions are reclaimed without racing a stale DELETE.
+    fn upload(&mut self, bytes: &[u8]) -> Result<String> {
+        let id = Uuid::new_v4().to_string();
+        let key = self.key("blob", &id);
+        if !self.bucket.create(&key, bytes)? {
+            return Err("上传对象命名冲突".into());
+        }
+        self.staged.push(key);
+        Ok(id)
+    }
+
+    fn download(&self, file: &str, hash: &str, limit: u64) -> Result<Vec<u8>> {
+        let bytes = self
+            .bucket
+            .get(&self.key("blob", file), limit)?
+            .ok_or("云端版本或附件已不存在")?;
+        if digest(&bytes) != hash {
+            return Err("云端文件校验失败，已停止写入".into());
+        }
+        Ok(bytes)
+    }
+
+    // The previous index is the retry record. Remove it last so an interrupted
+    // deletion will finish on the next connection. Never delete shared blobs.
+    fn cleanup(&self) -> Result<()> {
+        let Some(hash) = self.index.previous.as_deref() else {
+            return Ok(());
+        };
+        let Some(previous) = self.read_index(hash, self.index.generation - 1)? else {
+            return Ok(());
+        };
+        let live = self.index.blobs();
+        for file in previous.blobs().difference(&live) {
+            self.bucket.remove(&self.key("blob", file))?;
+        }
+        self.bucket.remove(&self.key("index", hash))
+    }
+}
+
+impl Backend for Objects {
+    fn changes(&self, after: i64) -> Result<Page> {
+        let mut changes: Vec<_> = self
+            .index
+            .items
+            .iter()
+            .filter_map(|(id, history)| {
+                let current = history.last()?;
+                (current.seq > after).then(|| Change {
+                    id: id.clone(),
+                    seq: current.seq,
+                    hash: current.hash.clone(),
+                })
+            })
+            .collect();
+        changes.sort_by_key(|v| v.seq);
+        changes.truncate(100);
+        Ok(Page {
+            workspace: self.workspace.clone(),
+            changes,
+        })
+    }
+
+    fn history(&self, before: Option<i64>) -> Result<Vec<Version>> {
+        let mut versions = vec![];
+        for (id, items) in &self.index.items {
+            if id == "labels" {
+                continue;
+            }
+            for r in items
+                .iter()
+                .rev()
+                .skip(1)
+                .filter(|v| v.seq < before.unwrap_or(i64::MAX))
+            {
+                if let Some(hash) = &r.hash {
+                    versions.push(Version {
+                        seq: r.seq,
+                        at: r.at,
+                        hash: hash.clone(),
+                        path: r.path.clone(),
+                    });
+                }
+            }
+        }
+        versions.sort_by_key(|v| std::cmp::Reverse(v.seq));
+        versions.truncate(30);
+        Ok(versions)
+    }
+
+    fn document(&self, seq: i64, hash: &str) -> Result<Document> {
+        let file = self
+            .index
+            .items
+            .values()
+            .flatten()
+            .find(|v| v.seq == seq && v.hash.as_deref() == Some(hash))
+            .and_then(|r| r.file.as_deref())
+            .ok_or("此版本已失效")?;
+        Ok(serde_json::from_slice(&self.download(
+            file,
+            hash,
+            1 << 20,
+        )?)?)
+    }
+
+    fn asset(&self, hash: &str) -> Result<Vec<u8>> {
+        let file = self.index.assets.get(hash).ok_or("附件未记录在云端索引")?;
+        self.download(file, hash, 16 << 20)
+    }
+
+    fn upload_asset(&mut self, hash: &str, read: &dyn Fn() -> Result<Vec<u8>>) -> Result<()> {
+        if !self.index.assets.contains_key(hash) {
+            let bytes = read()?;
+            if digest(&bytes) != hash {
+                return Err("上传前附件已变化，请重试".into());
+            }
+            let file = self.upload(&bytes)?;
+            self.index.assets.insert(hash.into(), file);
+        }
+        Ok(())
+    }
+
+    fn commit(&mut self, id: &str, base: i64, body: Option<&str>) -> Result<Change> {
+        let last = self.index.items.get(id).and_then(|items| items.last());
+        if last.map_or(0, |v| v.seq) != base
+            || last.is_some_and(|v| v.hash.is_none())
+            || body.is_none() && (id == "labels" || base == 0)
+        {
+            return Err("云端原件已变化，请重新同步".into());
+        }
+        self.writes += 1;
+        if self.writes >= STRIDE || self.index.generation >= MAX_GENERATION {
+            return Err("单次同步的版本数量超出限制".into());
+        }
+        let seq = (self.index.generation + 1) * STRIDE + self.writes;
+        let hash = body.map(digest);
+        let (file, path, assets) = if let Some(raw) = body {
+            let doc: Document = serde_json::from_str(raw)?;
+            if doc
+                .assets
+                .values()
+                .any(|h| !self.index.assets.contains_key(h))
+            {
+                return Err("缺少受管附件".into());
+            }
+            (
+                Some(self.upload(raw.as_bytes())?),
+                doc.path,
+                doc.assets.into_values().collect(),
+            )
+        } else {
+            (None, String::new(), vec![])
+        };
+        let at = SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis() as u64;
+        let items = self.index.items.entry(id.to_string()).or_default();
+        if body.is_none() || id == "labels" {
+            items.clear();
+        }
+        items.push(Revision {
+            seq,
+            hash: hash.clone(),
+            at,
+            path,
+            assets,
+            file,
+        });
+        if items.len() > 20 {
+            items.remove(0);
+        }
+        Ok(Change {
+            id: id.into(),
+            seq,
+            hash,
+        })
+    }
+
+    fn finish(&mut self) -> Result<Option<i64>> {
+        let used: BTreeSet<_> = self
+            .index
+            .items
+            .values()
+            .flatten()
+            .flat_map(|r| &r.assets)
+            .collect();
+        self.index.assets.retain(|hash, _| used.contains(hash));
+        self.index.generation += 1;
+        self.index.previous = self.index_hash.take();
+        self.index.validate(self.index.generation)?;
+        let bytes = serde_json::to_vec(&self.index)?;
+        if bytes.len() as u64 > INDEX_LIMIT {
+            return Err("云端索引超出 16 MiB，请拆分笔记库".into());
+        }
+        let hash = digest(&bytes);
+        let key = self.key("index", &hash);
+        self.bucket.check_overwrite_policy()?;
+        if !self.bucket.create(&key, &bytes)?
+            && self.bucket.get(&key, INDEX_LIMIT)?.as_ref() != Some(&bytes)
+        {
+            return Err("索引内容与指纹不匹配".into());
+        }
+        let marker = Marker {
+            hash,
+            last: self.index.last(),
+        };
+        let bytes = serde_json::to_vec(&marker)?;
+        // After this call fails with a network error the commit might have won.
+        // Only discard private uploads when we can prove another writer won.
+        let claim = self.key("commit", self.index.generation);
+        let staged = std::mem::take(&mut self.staged);
+        if !self.bucket.create(&claim, &bytes)? {
+            let winner = self.marker(self.index.generation)?;
+            if winner != marker {
+                self.bucket.remove(&key)?;
+                for name in &staged {
+                    self.bucket.remove(name)?;
+                }
+                return Err("另一台设备刚刚保存了修改，请重新同步".into());
+            }
+        }
+        self.index_hash = Some(marker.hash);
+        self.writes = 0;
+        self.cleanup()?;
+        Ok(Some(marker.last))
+    }
+}
+
+impl Drop for Objects {
+    fn drop(&mut self) {
+        // The batch failed before we even attempted to publish the marker.
+        for key in &self.staged {
+            if self.bucket.remove(key).is_err() {
+                break;
+            }
+        }
+    }
+}

@@ -6,6 +6,7 @@ import { open } from '@tauri-apps/plugin-dialog'
 import { APP_NAME, APP_SLUG } from './brand.ts'
 import { includeLabels, replaceLabel, replaceNote, sameNoteData } from './workspace.ts'
 import { noteFields } from './notePayload.ts'
+import type { CloudAction, CloudProfile } from './cloud.ts'
 import type { Note, NoteWorkspace, SaveNotePayload } from '../types/note'
 
 const BROWSER_STORAGE_KEY = `${APP_SLUG}:browser-workspace-v1`
@@ -196,9 +197,9 @@ type SyncReport = { pushed: number, pulled: number, copies: number }
 
 // The preview workspace has no filesystem or system Keychain. Do not send its data.
 export const cloudApi = isTauri() ? {
-  status: (vaultPath: string) => invoke<string | null>('cloud_status', { vaultPath }),
-  connect: (vaultPath: string, url: string, token: string) =>
-    invoke<void>('cloud_connect', { vaultPath, url, token }),
+  profiles: (vaultPath: string) => invoke<CloudProfile[]>('cloud_profiles', { vaultPath }),
+  configure: (vaultPath: string, action: CloudAction) =>
+    invoke<void>('cloud_configure', { vaultPath, action }),
   disconnect: (vaultPath: string) => invoke<void>('cloud_disconnect', { vaultPath }),
   sync: (vaultPath: string, poll: boolean) => invoke<SyncReport>('cloud_sync', { vaultPath, poll }),
   history: (vaultPath: string, before?: number) =>
