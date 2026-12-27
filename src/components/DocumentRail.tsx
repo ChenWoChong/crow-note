@@ -59,7 +59,7 @@ export function DocumentRail({ scroll }: { scroll: RefObject<HTMLDivElement | nu
       <div
         key={i}
         className="cn-outline-wide-row"
-        style={{ paddingInlineStart: 8 + section.depth * 14 }}
+        style={{ paddingInlineStart: 20 + section.depth * 16 }}
       >
         {parent ? (
           <button

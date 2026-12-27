@@ -158,6 +158,103 @@ for (const theme of ['light', 'dark']) {
   })
 }
 
+for (const theme of ['light', 'dark']) {
+  test(theme + ' 宽屏目录与文档细节采用语雀节律', async t => {
+    const content = [
+      '## Prerequisites', '正文段落用于核对字阶、行高与章节跳转。',
+      '### 环境事实', '这一节用于核对二级标题和右侧目录层级。',
+      '#### 配置说明', '补充内容。',
+      '## 计算过程', '> 引用块用于核对左侧竖线与文字间距。',
+      '使用 `inline-code` 补充说明。',
+      '~~~js\nconst ready = true\nconst count = 42\n~~~',
+      '| 项目 | 实测 |\n| --- | --- |\n| 行高 | 1.75 |\n| 正文 | 15px |\n| 标题 | 36px |',
+      ...Array.from({ length: 18 }, (_, i) => `补充段落 ${i + 1}，用于确保文档可滚动并展示右侧目录。`),
+    ].join('\n\n')
+    const page = await open(t, {
+      content,
+      mode: 'split',
+      theme,
+      viewport: { width: 1920, height: 994 },
+      first: { labels: ['排版精选 10'] },
+    })
+    await page.waitForTimeout(400)
+
+    const outline = await page.locator('.cn-outline-wide').boundingBox()
+    assert.deepEqual([outline.x, outline.y, outline.width].map(Math.round), [1600, 140, 280])
+    const outlineTitle = await page.locator('.cn-outline-wide-title').evaluate(el => {
+      const range = document.createRange()
+      range.selectNodeContents(el)
+      const rect = range.getBoundingClientRect()
+      return [rect.x, rect.y].map(Math.round)
+    })
+    assert.deepEqual(outlineTitle, [1633, 141])
+
+    const outlineRows = await page.locator('.cn-outline-wide-row').evaluateAll(rows => rows.map(row => {
+      const link = row.querySelector('.cn-outline-wide-link')
+      const range = document.createRange()
+      range.selectNodeContents(link)
+      const text = range.getBoundingClientRect()
+      const box = row.getBoundingClientRect()
+      return {
+        title: link.textContent.trim(),
+        x: Math.round(text.x),
+        y: Math.round(box.y),
+        height: Math.round(box.height),
+        padding: getComputedStyle(row).paddingInlineStart,
+      }
+    }))
+    assert.deepEqual(outlineRows.map(row => row.y), [168, 196, 224, 252, 280])
+    assert.ok(outlineRows.every(row => row.height === 28))
+    assert.deepEqual(outlineRows.map(row => row.x), [1633, 1633, 1649, 1665, 1633])
+    assert.deepEqual(outlineRows.map(row => row.padding), ['20px', '20px', '36px', '52px', '20px'])
+
+    const documentTitle = await page.locator('.cn-document-title').evaluate(el => {
+      const box = el.getBoundingClientRect()
+      const style = getComputedStyle(el)
+      return [Math.round(box.height), style.fontSize, style.lineHeight]
+    })
+    assert.deepEqual(documentTitle, [52, '36px', '52px'])
+
+    const chip = await page.locator('.cn-chip').evaluate(el => {
+      const box = el.getBoundingClientRect()
+      const style = getComputedStyle(el)
+      return [Math.round(box.y), Math.round(box.height), style.fontSize, style.borderRadius]
+    })
+    assert.deepEqual(chip, [220, 23, '12px', '6px'])
+
+    const quote = await page.locator('blockquote').evaluate(el => {
+      const style = getComputedStyle(el)
+      return [style.borderLeftWidth, style.paddingLeft]
+    })
+    assert.deepEqual(quote, ['1px', '12px'])
+
+    const inlineCode = await page.locator('.ProseMirror :not(pre) > code').evaluate((el, theme) => {
+      const box = el.getBoundingClientRect()
+      const style = getComputedStyle(el)
+      return [Math.round(box.height), style.borderLeftWidth, style.borderRadius, style.paddingLeft,
+        theme === 'light' ? style.borderLeftColor : style.backgroundColor]
+    }, theme)
+    assert.deepEqual(inlineCode.slice(0, 4), [20, '1px', '4px', '5.1px'])
+    assert.ok(inlineCode[4] !== 'rgba(0, 0, 0, 0)')
+
+    const codeBlock = await page.locator('.milkdown-code-block').evaluate(el => {
+      const tools = el.querySelector('.tools').getBoundingClientRect()
+      const editor = el.querySelector('.cm-scroller')
+      const style = getComputedStyle(el)
+      const editorStyle = getComputedStyle(editor)
+      return [style.borderRadius, Math.round(tools.height), editorStyle.fontSize, editorStyle.lineHeight]
+    })
+    assert.deepEqual(codeBlock, ['8px', 30, '13px', '17.875px'])
+
+    const table = await page.evaluate(() => {
+      const th = document.querySelector('table th').getBoundingClientRect()
+      const rows = Array.from(document.querySelectorAll('table tr')).slice(1).map(row => row.getBoundingClientRect())
+      return [th.height, rows[0].height, rows[1].y - rows[0].y].map(Math.round)
+    })
+    assert.deepEqual(table, [38, 37, 37])
+  })
+}
+
 test('键盘改变嵌套代码块的语言，可撤销重做且不影响下一块', async t => {
   const page = await open(t)
   const search = await openMenu(page)
