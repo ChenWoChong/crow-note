@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useCloudSync } from './useCloudSync'
 import { useCardDrafts } from './useCardDrafts'
 import { APP_SLUG } from '../lib/brand'
+import { includeLabels, replaceNote } from '../lib/workspace'
 import { savePayload } from '../lib/notePayload'
 import { noteContainsTasks } from '../lib/markdownIndex'
 import { inDateRange, type DateFilter } from '../lib/noteDate'
@@ -296,26 +297,8 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
       try {
         const saved = await saveNote(vaultPath, savePayload(note, patch))
         if (vaultRef.current !== vaultPath) return saved
-        setNotes((prev) => {
-          const exists = prev.some((n) => n.path === saved.path || n.id === saved.id)
-          const next = exists
-            ? prev.map((n) => (n.path === saved.path || n.id === saved.id ? saved : n))
-            : [saved, ...prev]
-          return sortNotes(next)
-        })
-        if (saved.labels.length > 0) {
-          setLabels((prev) => {
-            const set = new Set(prev)
-            let changed = false
-            for (const label of saved.labels) {
-              if (!set.has(label)) {
-                set.add(label)
-                changed = true
-              }
-            }
-            return changed ? Array.from(set) : prev
-          })
-        }
+        setNotes(previous => sortNotes(replaceNote(previous, saved)))
+        setLabels(previous => includeLabels(previous, saved.labels))
         return saved
       } catch (err) {
         console.error(err)

@@ -46,7 +46,7 @@
 
 | 前端字段 (TS) | Rust 字段 | 类型 | 说明 |
 | :--- | :--- | :--- | :--- |
-| `id` | `id` | `string` / `String` | 沿用传入 ID。新建缺省用 UUID，浏览器回退为 `note-<毫秒>`。旧文件缺 ID 取不含扩展名的文件名 |
+| `id` | `id` | `string` / `String` | 沿用传入 ID。新建缺省用 UUID，浏览器回退为 `note-<毫秒>`，碰撞时递增数字。旧文件缺 ID 取不含扩展名的文件名 |
 | `revision?` | `revision` | `string` / `Option<String>` | 原生端原文指纹。更新时传入则校验，不写入 Markdown |
 | `path` | `path` | `string` / `String` | 磁盘绝对路径（浏览器模式为 `/local/Crow Note/<id>.md`） |
 | `fileName` | `file_name` | `string` / `String` | 文件名（含扩展名） |
@@ -156,7 +156,7 @@
 | `sidebar`、`index` | [useSidebar](src/hooks/useSidebar.ts) 分别保存宽度与收展。预览和拖动中间值不持久化，窗口变窄时保留首选宽度 |
 | `drafts-v1:<库键>` | 当前草稿和按最近使用顺序恢复的草稿栈。桌面以库路径为键，手机用 `ios-demo` / `ios-device` |
 | `draft-positions-v1:<库键>` | 每份草稿的选区和滚动位置，随切换或页面离开保存。草稿结束后清理，位置恢复失败不阻塞内容 |
-| `browser-workspace-v1` | 仅浏览器，序列化的 `NoteWorkspace`，初始路径 `/local/Crow Note` |
+| `browser-workspace-v1` | 仅浏览器，序列化的 `NoteWorkspace`，初始路径 `/local/Crow Note`。一次操作只提交一次修改，和内存工作区共用笔记替换与标签补齐规则。无磁盘指纹时，单篇和批量永久删除均比对确认时的记录 |
 | `ios-library`、`ios-appearance` | 保留旧版模拟器库选择和外观偏好，未设外观时跟随系统 |
 
 桌面 URL 与路由双向同步。`#home` 是首页，`#label/<encoded>` 是标签，`#archive` 和 `#trash` 分别为归档与回收站。`#search` 兼容旧搜索地址，`#notes`、`#reminders`、空地址和无法解码的标签回首页。切换路由清理筛选与选择，标签页将标题设为 `<标签> · Crow Note`，其他页为 `Crow Note`。[可见范围](FEATURES.md#13-在-mac-找回笔记)由 `visibleNotes` 计算。

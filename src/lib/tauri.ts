@@ -3,8 +3,9 @@ import { invoke, isTauri } from '@tauri-apps/api/core'
 import { appDataDir, documentDir } from '@tauri-apps/api/path'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { open } from '@tauri-apps/plugin-dialog'
-import { APP_NAME, APP_SLUG } from './brand'
-import { noteFields } from './notePayload'
+import { APP_NAME, APP_SLUG } from './brand.ts'
+import { includeLabels, replaceNote } from './workspace.ts'
+import { noteFields } from './notePayload.ts'
 import type { Note, NoteWorkspace, SaveNotePayload } from '../types/note'
 
 const BROWSER_STORAGE_KEY = `${APP_SLUG}:browser-workspace-v1`
@@ -21,30 +22,30 @@ export async function toggleFullscreen() {
   }
 }
 
-function createEmptyBrowserWorkspace(): NoteWorkspace {
-  return {
-    vaultPath: `${BROWSER_BASE}/${APP_NAME}`,
-    labels: [],
-    notes: [],
-  }
-}
-
 function readBrowserWorkspace(): NoteWorkspace {
   const raw = localStorage.getItem(BROWSER_STORAGE_KEY)
   if (raw) {
     try {
       return JSON.parse(raw) as NoteWorkspace
     } catch {
-      // ignore invalid cache
+      // An unreadable preview cache starts with an empty workspace.
     }
   }
-  const empty = createEmptyBrowserWorkspace()
-  localStorage.setItem(BROWSER_STORAGE_KEY, JSON.stringify(empty))
+  const empty = { vaultPath: `${BROWSER_BASE}/${APP_NAME}`, labels: [], notes: [] }
+  writeBrowserWorkspace(empty)
   return empty
 }
 
 function writeBrowserWorkspace(workspace: NoteWorkspace) {
   localStorage.setItem(BROWSER_STORAGE_KEY, JSON.stringify(workspace))
+}
+
+// Every change works on a freshly decoded copy. Publish only after storage succeeds.
+function editBrowserWorkspace<T>(change: (workspace: NoteWorkspace) => T): T {
+  const workspace = readBrowserWorkspace()
+  const result = change(workspace)
+  writeBrowserWorkspace(workspace)
+  return result
 }
 
 // Resolving a label must not create a default directory when opening a custom vault.
@@ -89,94 +90,84 @@ export async function loadWorkspace(vaultPath: string): Promise<NoteWorkspace> {
 }
 
 export async function saveNote(vaultPath: string, payload: SaveNotePayload): Promise<Note> {
-  if (!isTauri()) {
-    const ws = readBrowserWorkspace()
+  if (isTauri()) return invoke<Note>('save_note', { vaultPath, payload })
+  return editBrowserWorkspace(ws => {
     const now = Date.now()
-    const id = payload.id ?? `note-${now}`
+    let serial = now
+    if (!payload.id) {
+      while (ws.notes.some(note => note.id === `note-${serial}`)) serial++
+    }
+    const id = payload.id ?? `note-${serial}`
     const path = payload.path ?? `${ws.vaultPath}/${id}.md`
-    const fileName = path.split('/').pop() ?? `${id}.md`
-    const nextNote: Note = {
+    const saved: Note = {
       ...noteFields(payload),
-      id, path, fileName,
+      id, path, fileName: path.split('/').pop() ?? `${id}.md`,
       color: payload.color || 'default',
       order: payload.order ?? null,
       createdAt: payload.createdAt ?? now,
       updatedAt: now,
     }
-    const idx = ws.notes.findIndex((n) => n.path === path || n.id === id)
-    if (idx >= 0) {
-      ws.notes[idx] = nextNote
-    } else {
-      ws.notes.unshift(nextNote)
-    }
-    writeBrowserWorkspace(ws)
-    return nextNote
-  }
-  return invoke<Note>('save_note', { vaultPath, payload })
+    ws.notes = replaceNote(ws.notes, saved)
+    ws.labels = includeLabels(ws.labels, saved.labels)
+    return saved
+  })
 }
 
-export async function deleteNoteForever(vaultPath: string, { path, revision }: Note): Promise<void> {
-  if (!isTauri()) {
-    const ws = readBrowserWorkspace()
-    ws.notes = ws.notes.filter((n) => n.path !== path)
-    writeBrowserWorkspace(ws)
-    return
-  }
+function deleteBrowserNotes(notes: Note[]) {
+  editBrowserWorkspace(ws => {
+    const confirmed = new Map(notes.map(note => [note.path, note]))
+    ws.notes = ws.notes.filter(note => {
+      const target = confirmed.get(note.path)
+      if (!target) return true
+      // A browser timestamp alone cannot distinguish two saves in one millisecond.
+      if (!note.trashed || note.id !== target.id || note.revision !== target.revision ||
+        note.updatedAt !== target.updatedAt || note.createdAt !== target.createdAt || note.order !== target.order ||
+        JSON.stringify(noteFields(note)) !== JSON.stringify(noteFields(target))) {
+        throw new Error('回收站内容已变化，请刷新后再确认')
+      }
+      return false
+    })
+  })
+}
+
+export async function deleteNoteForever(vaultPath: string, note: Note): Promise<void> {
+  if (!isTauri()) return deleteBrowserNotes([note])
+  const { path, revision } = note
   await invoke<void>('delete_note_forever', { vaultPath, path, revision })
 }
 
 export async function emptyTrash(vaultPath: string, notes: Note[]): Promise<void> {
-  if (!isTauri()) {
-    const ws = readBrowserWorkspace()
-    ws.notes = ws.notes.filter(n => !n.trashed || !notes.some(t => t.path === n.path && t.updatedAt === n.updatedAt))
-    writeBrowserWorkspace(ws)
-    return
-  }
+  if (!isTauri()) return deleteBrowserNotes(notes)
   const targets = notes.map(({ path, revision }) => ({ path, revision }))
   await invoke<void>('empty_trash', { vaultPath, targets })
 }
 
 export async function saveLabels(vaultPath: string, labels: string[]): Promise<string[]> {
-  if (!isTauri()) {
-    const ws = readBrowserWorkspace()
-    ws.labels = Array.from(new Set(labels.map((l) => l.trim()).filter(Boolean)))
-    writeBrowserWorkspace(ws)
+  if (isTauri()) return invoke<string[]>('save_labels', { vaultPath, labels })
+  return editBrowserWorkspace(ws => {
+    ws.labels = [...new Set(labels.map(label => label.trim()).filter(Boolean))]
     return ws.labels
-  }
-  return invoke<string[]>('save_labels', { vaultPath, labels })
+  })
 }
 
-export async function renameLabel(
-  vaultPath: string,
-  oldName: string,
-  newName: string,
-): Promise<NoteWorkspace> {
-  if (!isTauri()) {
-    const ws = readBrowserWorkspace()
+export async function renameLabel(vaultPath: string, oldName: string, newName: string): Promise<NoteWorkspace> {
+  if (isTauri()) return invoke<NoteWorkspace>('rename_label', { vaultPath, oldName, newName })
+  return editBrowserWorkspace(ws => {
     const clean = newName.trim()
-    ws.labels = Array.from(new Set(ws.labels.map((l) => (l === oldName ? clean : l))))
-    ws.notes = ws.notes.map((n) => ({
-      ...n,
-      labels: Array.from(new Set(n.labels.map((l) => (l === oldName ? clean : l)))),
-    }))
-    writeBrowserWorkspace(ws)
+    const rename = (labels: string[]) => [...new Set(labels.map(label => label === oldName ? clean : label))]
+    ws.labels = rename(ws.labels)
+    ws.notes = ws.notes.map(note => ({ ...note, labels: rename(note.labels) }))
     return ws
-  }
-  return invoke<NoteWorkspace>('rename_label', { vaultPath, oldName, newName })
+  })
 }
 
 export async function deleteLabel(vaultPath: string, name: string): Promise<NoteWorkspace> {
-  if (!isTauri()) {
-    const ws = readBrowserWorkspace()
-    ws.labels = ws.labels.filter((l) => l !== name)
-    ws.notes = ws.notes.map((n) => ({
-      ...n,
-      labels: n.labels.filter((l) => l !== name),
-    }))
-    writeBrowserWorkspace(ws)
+  if (isTauri()) return invoke<NoteWorkspace>('delete_label', { vaultPath, name })
+  return editBrowserWorkspace(ws => {
+    ws.labels = ws.labels.filter(label => label !== name)
+    ws.notes = ws.notes.map(note => ({ ...note, labels: note.labels.filter(label => label !== name) }))
     return ws
-  }
-  return invoke<NoteWorkspace>('delete_label', { vaultPath, name })
+  })
 }
 
 export async function saveNoteImage(
