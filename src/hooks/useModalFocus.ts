@@ -24,6 +24,9 @@ export function useModalFocus(onEscape: () => void, target?: RefObject<HTMLDivEl
     }
     const onKeyDown = (event: KeyboardEvent) => {
       if (!isTop() || isComposing(event)) return
+      // A Markdown block menu is portaled into the phone dialog. Let the
+      // menu consume Escape and manage Tab before closing the document.
+      if (dialog.querySelector('.cn-markdown-positioner')) return
       if (event.key === 'Escape') {
         event.preventDefault()
         event.stopPropagation()

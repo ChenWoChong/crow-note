@@ -103,7 +103,7 @@ export function taskListPlugins(mobile: boolean, change?: ChangeTask) {
       }
     }
     const contentDOM = document.createElement('div')
-    dom.className = mobile ? 'cn-ios-md-task' : 'cn-md-task'
+    dom.className = 'cn-md-task'
     dom.append(toggle, contentDOM)
     return { dom, contentDOM, update, stopEvent: event => toggle.contains(event.target as Node) }
   })

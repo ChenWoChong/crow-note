@@ -1611,13 +1611,6 @@ body,
   caret-color: auto;
 }
 
-:where(.cn-ios) .cn-milkdown-host .milkdown .ProseMirror {
-  padding: 4px 0 8px !important;
-  font-size: 16px;
-  line-height: 28px;
-  color: var(--cn-text);
-}
-
 /* Milkdown installs CodeMirror's drawSelection even without basicSetup.
    Restore the native caret without disabling range selection or text drops. */
 .cn-milkdown-host .cm-editor :is(.cm-content, .cm-line) {
@@ -1628,37 +1621,9 @@ body,
   display: none;
 }
 
-:where(.cn-ios) .cn-milkdown-host .milkdown .ProseMirror > *:first-child {
-  margin-top: 0;
-}
-
 .cn-milkdown-host .milkdown .ProseMirror p {
   padding: 0;
   font: inherit;
-}
-
-:where(.cn-ios) .cn-milkdown-host .milkdown .ProseMirror p {
-  margin: 0 0 6px;
-}
-
-:where(.cn-ios) .cn-milkdown-host .milkdown .ProseMirror p:last-child {
-  margin-bottom: 0;
-}
-
-:where(.cn-ios) .cn-milkdown-host .milkdown .ProseMirror h1 {
-  font-size: 20px;
-  line-height: 1.35;
-  margin: 6px 0;
-}
-
-:where(.cn-ios) .cn-milkdown-host .milkdown .ProseMirror h2 {
-  font-size: 17px;
-  line-height: 1.4;
-  margin: 4px 0;
-}
-
-:where(.cn-ios) .cn-milkdown-host .milkdown .ProseMirror a {
-  color: var(--cn-link);
 }
 
 .cn-milkdown-host .milkdown .crepe-placeholder::before {
@@ -3069,7 +3034,7 @@ body,
 }
 
 .cn-milkdown-host.cn-markdown .milkdown .ProseMirror {
-  font: 400 .875rem/1.625 var(--cn-md-font);
+  font: 400 var(--cn-md-size, .875rem)/1.625 var(--cn-md-font);
   /* Use system glyph metrics for mixed CJK/Latin text. Keep the page's lang. */
   -webkit-locale: auto;
   letter-spacing: normal;
@@ -3085,11 +3050,11 @@ body,
     margin: 1.25rem 0 .5rem;
     padding: 0;
     color: var(--cn-md-ink);
-    font: 600 .875rem/1.3 var(--cn-md-font);
+    font: 600 var(--cn-md-size, .875rem)/1.3 var(--cn-md-font);
   }
-  h1 { font-size: 1.25rem; }
-  h2 { font-size: 1.125rem; }
-  h3 { font-size: 1rem; }
+  h1 { font-size: calc(var(--cn-md-size, .875rem) + .375rem); }
+  h2 { font-size: calc(var(--cn-md-size, .875rem) + .25rem); }
+  h3 { font-size: calc(var(--cn-md-size, .875rem) + .125rem); }
   h6 { color: var(--cn-md-muted); }
   strong { font-weight: 700; }
   :not(pre) > code {
@@ -3281,7 +3246,7 @@ body,
     &[aria-expanded='true'] > svg:last-child { transform: rotate(180deg); }
   }
   button.cn-code-language { cursor: pointer; }
-  .cn-code-language:has(.cn-language-icon):not(:hover, :focus-visible, [aria-expanded='true']) {
+  .cn-code-language:has(.cn-language-icon):not(:hover, :focus-visible, [aria-expanded='true'], :where(.cn-ios *)) {
     & > span, & > svg:last-child { opacity: 0; }
   }
   .tools .cn-code-language .cn-language-icon {
@@ -3543,6 +3508,7 @@ body,
 }
 
 .cn-ios {
+  --cn-md-size: 1rem;
   --cn-radius-panel: 13px;
   --cn-radius-modal: 16px;
   --cn-radius-pill: 8px;
@@ -4361,7 +4327,7 @@ body,
   position: relative;
   padding: 4px 16px 14px;
   box-shadow: none;
-  touch-action: pan-y pinch-zoom;
+  touch-action: manipulation;
   transition: transform 180ms ease-out;
   -webkit-touch-callout: none;
 }
@@ -4700,81 +4666,63 @@ body,
   overflow-y: auto;
 }
 
-.cn-ios-paper .cn-milkdown-host .milkdown {
-  --crepe-base-font-size: 17px;
-  --crepe-color-primary: var(--cn-ios-accent);
+/* Same document and rhythm as the desktop. Touch affordances stay visible. */
+.cn-ios .cn-markdown .milkdown {
+  --crepe-base-font-size: var(--cn-md-size);
+  --crepe-color-primary: var(--cn-primary);
 }
 
-.cn-ios-paper .cn-milkdown-host .milkdown .ProseMirror {
-  font-size: 17px;
-  line-height: 1.72;
+.cn-ios-paper .cn-markdown .milkdown .ProseMirror {
   min-height: 132px;
-  overflow-wrap: anywhere;
-  -webkit-user-select: text;
-  user-select: text;
 }
 
-.cn-ios-paper .cn-milkdown-host .milkdown .ProseMirror p {
-  margin-bottom: 12px;
+.cn-ios .cn-milkdown-host.cn-markdown .milkdown .ProseMirror {
+  .crepe-placeholder::before { font-size: var(--cn-md-size); color: var(--cn-text-muted); }
+  :is(ol, ul):has(> .cn-md-task) {
+    padding-inline-start: max(2.25rem, var(--cn-md-list-gutter, 0px));
+  }
+  li.cn-md-task {
+    min-height: 44px;
+    padding-block: 9px;
+    & + .cn-md-task { margin-top: 0; }
+    & > button {
+      inset: 0 auto auto -44px;
+      width: 44px;
+      height: 44px;
+      &::before { width: 19px; height: 19px; border-width: 1.5px; }
+      &[aria-checked='true']::after { width: 6px; height: 10px; border-width: 0 2px 2px 0; }
+    }
+  }
+  .cn-markdown-actions {
+    gap: 0;
+    & > [data-slot='button'] {
+      width: 44px;
+      height: 44px;
+      svg { width: 17px; height: 17px; }
+    }
+  }
+  :is(.table-wrapper, .cm-scroller) { overscroll-behavior-x: contain; }
+  .milkdown-code-block {
+    .tools { height: 44px; padding: 0 3px 0 12px; }
+    .tools .cn-code-language {
+      min-width: 44px;
+      max-width: calc(100% - 92px);
+      height: 44px;
+      gap: 5px;
+      font-size: 13px;
+    }
+    .cm-scroller, .milkdown-code-block-placeholder { font-size: .875rem; }
+    .cm-content { padding-top: .25rem; }
+    .milkdown-code-block-placeholder { padding-top: calc(.25rem + 44px); }
+  }
 }
 
-.cn-ios .cn-milkdown-host .ProseMirror :is(ol, ul)[data-spread] {
-  padding-inline-start: 2em;
+.cn-ios .cn-markdown-positioner .cn-popover {
+  font-size: 16px;
+  .cn-menu-item { min-height: 50px; }
 }
 
-.cn-ios .cn-milkdown-host .ProseMirror ol[data-spread] {
-  list-style: decimal;
-}
-
-.cn-ios .cn-milkdown-host .ProseMirror ul[data-spread] {
-  list-style: disc;
-}
-
-.cn-ios .cn-milkdown-host .ProseMirror li::marker {
-  color: var(--cn-text-secondary);
-  font-variant-numeric: tabular-nums;
-}
-
-.cn-ios .cn-ios-md-task {
-  display: flex;
-  margin-inline-start: -2em;
-}
-
-.cn-ios-md-task > div {
-  min-width: 0;
-  flex: 1;
-  padding-block: 8px;
-}
-
-.cn-ios .cn-ios-md-task > button {
-  width: 44px;
-  height: 44px;
-  flex: none;
-  color: var(--cn-text-secondary);
-}
-
-.cn-ios-md-task > button::before {
-  content: '';
-  width: 19px;
-  height: 19px;
-  border-radius: 5px;
-  border: 1.5px solid currentColor;
-  line-height: 16px;
-}
-
-.cn-ios-md-task > button[aria-checked='true']::before {
-  content: '✓';
-  background: var(--cn-ios-primary);
-  border-color: var(--cn-ios-primary);
-  color: var(--cn-ios-on-primary);
-}
-
-.cn-ios-paper .cn-milkdown-host .milkdown .ProseMirror .crepe-placeholder::before {
-  font-size: 17px;
-  color: var(--cn-text-muted);
-}
-
-.cn-ios-paper .milkdown :is(.milkdown-toolbar, .milkdown-slash-menu, .milkdown-block-handle) {
+.cn-ios .cn-markdown .milkdown :is(.milkdown-toolbar, .milkdown-slash-menu, .milkdown-block-handle) {
   display: none;
 }
 
@@ -5121,15 +5069,6 @@ body,
   caret-color: var(--cn-ios-accent);
   min-height: 78px;
   overflow-wrap: anywhere;
-}
-
-.cn-ios-quick-body .milkdown :is(.milkdown-toolbar, .milkdown-slash-menu, .milkdown-block-handle) {
-  display: none;
-}
-
-.cn-ios-quick-body .crepe-placeholder::before {
-  color: var(--cn-text-muted);
-  font-size: 16px;
 }
 
 .cn-ios-quick-tools {

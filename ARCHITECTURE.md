@@ -37,7 +37,7 @@
 
 手机速记与详情、桌面卡片与列表共用 [markdownTasks](src/lib/markdownTasks.ts) 的列表节点视图。普通行使用原生 `li`，混合任务的勾选只更新当前节点的 `checked` 属性。选区、历史、命令、Markdown 解析和序列化仍由同一个编辑器管理。
 
-时间流按需加载富文本预览组件，与清单筛选复用 [markdownIndex](src/lib/markdownIndex.ts) 中的 Milkdown CommonMark 解析器，以 React 节点展示预览。只读卡片不挂载完整编辑器，不注入 HTML，不在滑动浏览时加载 Markdown 中的远程图片。超长文本在折叠时限制解析长度，展开后读取完整内容。附件沿用现有路径解析，列表和回收站的看图入口不传移除回调。
+手机与桌面共用 [NoteMilkdown](src/components/NoteMilkdown.tsx) 的文档结构、列表、代码、表格和排版。时间流按视口加载只读文档，滚出预加载范围后保留高度并释放实例。卡片不注入 HTML，不在滑动浏览时加载 Markdown 中的远程图片。搜索装饰不改写正文。附件沿用现有路径解析，列表和回收站的看图入口不传移除回调。清单筛选仍通过 [markdownIndex](src/lib/markdownIndex.ts) 识别任务。
 
 多选模式沿用 `useNoteVault` 中的 `selectedIds`，全选从当前 `visibleNotes` 一次生成 ID 列表并排除回收站。批量操作调用 `bulkUpdate`，按每条原记录生成最小修改和撤销内容，保留每条未触碰的标签及提交失败的选择。手机页面只负责进入和退出选择状态，不持有第二套选择列表。
 

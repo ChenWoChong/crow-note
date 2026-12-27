@@ -6,7 +6,6 @@ import type { DraftPlace } from '../hooks/useCardDrafts'
 import { pasteTasks, taskKey, taskListPlugins, toggleTasks, type ChangeTask } from '../lib/markdownTasks'
 import { imageBlockSchema } from '@milkdown/kit/component/image-block'
 import { Crepe } from '@milkdown/crepe'
-import { setCodeMirrorTheme } from '@milkdown/crepe/feature/code-mirror'
 import '@milkdown/crepe/theme/common/style.css'
 import {
   EditorStatus,
@@ -218,7 +217,6 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
     ref,
   ) {
     const preview = useContext(PreviewImage)
-    const desktop = !mobile
     const toggleRef = useRef(onToggleTask)
     const canToggle = Boolean(onToggleTask)
     const containerRef = useRef<HTMLDivElement>(null)
@@ -241,11 +239,11 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
     }, [onChange, onFormatChange, onToggleTask])
 
     useEffect(() => {
-      if (!desktop || !readOnly || initialValue === initialValueRef.current) return
+      if (!readOnly || initialValue === initialValueRef.current) return
       initialValueRef.current = initialValue
       const crepe = crepeRef.current
       if (crepe?.editor.status === EditorStatus.Created) updatePreview(crepe, initialValue)
-    }, [desktop, readOnly, initialValue])
+    }, [readOnly, initialValue])
 
     const runAction = useCallback((action: NoteFormatAction) => {
       const crepe = crepeRef.current
@@ -340,7 +338,6 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
       if (!root) return
 
       let disposed = false
-      let themeObserver: MutationObserver | undefined
       const defaultValue = initialValueRef.current
       const crepe = new Crepe({
         root,
@@ -356,7 +353,7 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
           [Crepe.Feature.CodeMirror]: {
             searchPlaceholder: '搜索语言',
             noResultText: '没有匹配的语言',
-            ...(desktop && markdownCodeConfig),
+            ...markdownCodeConfig,
           },
           [Crepe.Feature.Toolbar]: {
             boldLabel: '粗体', italicLabel: '斜体', strikethroughLabel: '删除线',
@@ -377,7 +374,7 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
             proxyDomURL: (url) => resolveMarkdownImage(url, notePathRef.current),
             // T3 bounds Markdown media to 30rem on both axes. Crepe uses this
             // same intrinsic size for its resize handle and relative ratios.
-            ...(desktop && { maxWidth: 480, maxHeight: 480 }),
+            maxWidth: 480, maxHeight: 480,
           },
           [Crepe.Feature.Placeholder]: {
             text: placeholder,
@@ -388,8 +385,8 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
 
       crepe.editor
         .config((ctx) => {
-          if (desktop) ctx.set(orderedListAttr.key, orderedListAttrs)
-          if (desktop && readOnly) {
+          ctx.set(orderedListAttr.key, orderedListAttrs)
+          if (readOnly) {
             ctx.set(linkAttr.key, () => ({ target: '_blank', rel: 'noreferrer' }))
             // A preview has no caret. Omit the editing line after a list or code block.
             ctx.update(trailingConfig.key, options => ({ ...options, shouldAppend: () => false }))
@@ -457,7 +454,7 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
         .use(underlineSchema)
         .use(toggleUnderlineCommand)
 
-      crepe.editor.use(taskListPlugins(!desktop, canToggle ? toggle => toggleRef.current?.(toggle) : undefined))
+      crepe.editor.use(taskListPlugins(mobile, canToggle ? toggle => toggleRef.current?.(toggle) : undefined))
       if (!readOnly) crepe.editor.use(nativeCaret)
       crepe.setReadonly(readOnly)
 
@@ -515,21 +512,9 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
           view.dispatch(view.state.tr.setMeta('addToHistory', false))
         })
         initialized = true
-        if (desktop && readOnly) {
+        if (readOnly) {
           if (defaultValue !== initialValueRef.current) updatePreview(crepe, initialValueRef.current)
           return
-        }
-        // Desktop syntax colors follow CSS tokens without remounting.
-        if (!desktop) {
-          const darkTheme = crepe.editor.action(ctx =>
-            ctx.get<Parameters<typeof setCodeMirrorTheme>[0], string>('CodeMirrorThemeCtx'))
-          const syncTheme = () => {
-            const dark = document.documentElement.dataset.theme === 'dark'
-            crepe.editor.action(setCodeMirrorTheme(dark ? darkTheme : []))
-          }
-          syncTheme()
-          themeObserver = new MutationObserver(syncTheme)
-          themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
         }
         const place = initialPlace.current
         const focus = autoFocus && !readOnly && !document.activeElement?.matches('input, textarea')
@@ -577,11 +562,10 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
 
       return () => {
         disposed = true
-        themeObserver?.disconnect()
         crepeRef.current = null
         void crepe.destroy()
       }
-    }, [autoFocus, desktop, canToggle, placeholder, readOnly, runAction])
+    }, [autoFocus, mobile, canToggle, placeholder, readOnly, runAction])
 
     useImperativeHandle(ref, () => ({
       selection() {
@@ -648,7 +632,7 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
       if ((event.target as Element).closest('.cm-editor')) return
 
       const code = event.code
-      if (desktop && !event.defaultPrevented && !(event.target as Element).closest('button')
+      if (!event.defaultPrevented && !(event.target as Element).closest('button')
         && ['Enter', 'NumpadEnter', 'Backspace', 'KeyO', 'KeyP'].includes(code)
         && crepeRef.current?.editor.action(ctx => taskKey(ctx.get(editorViewCtx), event.nativeEvent))) {
         event.preventDefault()
@@ -698,7 +682,7 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
       <>
         <div
           ref={containerRef}
-          className={desktop ? 'cn-milkdown-host cn-markdown' : 'cn-milkdown-host'}
+          className="cn-milkdown-host cn-markdown"
           onDoubleClick={event => {
             if (event.target instanceof HTMLImageElement && !event.target.closest('a')) {
               event.stopPropagation()
@@ -707,7 +691,7 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
           }}
           onKeyDownCapture={handleKeyDownCapture}
           onPasteCapture={event => {
-            if (!desktop || readOnly || event.defaultPrevented || event.clipboardData.types.includes('text/html') ||
+            if (readOnly || event.defaultPrevented || event.clipboardData.types.includes('text/html') ||
               (event.target as Element).closest('.cm-editor')) return
             const text = event.clipboardData.getData('text/plain')
             if (text.includes('\n') && crepeRef.current?.editor.action(ctx =>
@@ -717,7 +701,7 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
             }
           }}
         />
-        {desktop && <MarkdownTools host={containerRef} editor={crepeRef} readOnly={readOnly} />}
+        <MarkdownTools host={containerRef} editor={crepeRef} readOnly={readOnly} />
       </>
     )
   },

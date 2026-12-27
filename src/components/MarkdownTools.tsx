@@ -99,7 +99,7 @@ function CodeLanguage({ button, editor, readOnly }: {
       <Combobox.Trigger ref={trigger} className="cn-code-language" aria-label={`代码语言，${language}`} title={language}>
         {label}<ChevronDown size={14} />
       </Combobox.Trigger>
-      <Combobox.Portal>
+      <Combobox.Portal container={button.closest<HTMLElement>('.cn-ios-editor, .cn-ios') ?? undefined}>
         <Combobox.Positioner className="cn-markdown-positioner" align="start" sideOffset={4}>
           <Combobox.Popup className="cn-popover cn-language-picker" aria-label="代码语言"
             finalFocus={() => {
@@ -208,7 +208,7 @@ function BlockActions({ block, editor }: { block: HTMLElement, editor: Editor })
             title={label} aria-label={label}>
             <Icon />
           </Menu.Trigger>
-          <Menu.Portal>
+          <Menu.Portal container={block.closest<HTMLElement>('.cn-ios-editor, .cn-ios') ?? undefined}>
             <Menu.Positioner className="cn-markdown-positioner" align="end" sideOffset={4}>
               <Menu.Popup className="cn-popover cn-table-menu" aria-label="复制表格"
                 onFocus={event => {
