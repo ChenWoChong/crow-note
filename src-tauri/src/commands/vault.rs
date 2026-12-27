@@ -12,7 +12,11 @@ use uuid::Uuid;
 use crate::models::{Note, NoteWorkspace, SaveNotePayload};
 use crate::sync::{digest, Store};
 
+mod markdown;
 pub(crate) mod replica;
+
+pub(crate) use markdown::{parse_note_markdown, split_frontmatter};
+use markdown::serialize_note_markdown;
 
 // Network requests never hold this lock. Recheck the original file under it.
 static WRITES: Mutex<()> = Mutex::new(());
@@ -65,250 +69,6 @@ pub(crate) fn is_markdown_file(path: &Path) -> bool {
         .and_then(|ext| ext.to_str())
         .map(|ext| MARKDOWN_EXTS.contains(&ext.to_ascii_lowercase().as_str()))
         .unwrap_or(false)
-}
-
-fn yaml_escape(value: &str) -> String {
-    let escaped = value
-        .replace('\\', "\\\\")
-        .replace('"', "\\\"")
-        .replace('\n', "\\n");
-    format!("\"{escaped}\"")
-}
-
-fn yaml_unescape(raw: &str) -> String {
-    let trimmed = raw.trim();
-    if trimmed.starts_with('"') && trimmed.ends_with('"') && trimmed.len() >= 2 {
-        let inner = &trimmed[1..trimmed.len() - 1];
-        let mut out = String::with_capacity(inner.len());
-        let mut chars = inner.chars();
-        while let Some(ch) = chars.next() {
-            if ch == '\\' {
-                match chars.next() {
-                    Some('n') => out.push('\n'),
-                    Some('"') => out.push('"'),
-                    Some('\\') => out.push('\\'),
-                    Some(other) => {
-                        out.push('\\');
-                        out.push(other);
-                    }
-                    None => out.push('\\'),
-                }
-            } else {
-                out.push(ch);
-            }
-        }
-        out
-    } else if trimmed.starts_with('\'') && trimmed.ends_with('\'') && trimmed.len() >= 2 {
-        trimmed[1..trimmed.len() - 1].replace("''", "'")
-    } else {
-        trimmed.to_string()
-    }
-}
-
-fn parse_inline_list(raw: &str) -> Vec<String> {
-    let trimmed = raw.trim();
-    if !(trimmed.starts_with('[') && trimmed.ends_with(']')) {
-        return Vec::new();
-    }
-    let inner = trimmed[1..trimmed.len() - 1].trim();
-    if inner.is_empty() {
-        return Vec::new();
-    }
-
-    let mut items = Vec::new();
-    let mut current = String::new();
-    let mut in_quotes = false;
-    let mut quote_char = '"';
-    let mut escaped = false;
-
-    for ch in inner.chars() {
-        if escaped {
-            current.push('\\');
-            current.push(ch);
-            escaped = false;
-            continue;
-        }
-        if ch == '\\' && in_quotes {
-            escaped = true;
-            continue;
-        }
-        if (ch == '"' || ch == '\'') && (!in_quotes || ch == quote_char) {
-            in_quotes = !in_quotes;
-            quote_char = ch;
-            current.push(ch);
-            continue;
-        }
-        if ch == ',' && !in_quotes {
-            let val = yaml_unescape(&current);
-            if !val.is_empty() {
-                items.push(val);
-            }
-            current.clear();
-            continue;
-        }
-        current.push(ch);
-    }
-
-    let tail = yaml_unescape(&current);
-    if !tail.is_empty() {
-        items.push(tail);
-    }
-
-    items
-}
-
-pub fn serialize_note_markdown(note: &Note) -> String {
-    let mut out = String::from("---\n");
-    out.push_str(&format!("id: {}\n", yaml_escape(&note.id)));
-    out.push_str(&format!("title: {}\n", yaml_escape(&note.title)));
-    out.push_str(&format!("color: {}\n", yaml_escape(&note.color)));
-    out.push_str(&format!("pinned: {}\n", note.pinned));
-    out.push_str(&format!("archived: {}\n", note.archived));
-    out.push_str(&format!("trashed: {}\n", note.trashed));
-    out.push_str(&format!("isChecklist: {}\n", note.is_checklist));
-
-    let labels_serialized: Vec<String> = note.labels.iter().map(|l| yaml_escape(l)).collect();
-    out.push_str(&format!("labels: [{}]\n", labels_serialized.join(", ")));
-
-    if let Some(reminder) = &note.reminder {
-        if !reminder.trim().is_empty() {
-            out.push_str(&format!("reminder: {}\n", yaml_escape(reminder)));
-        }
-    }
-
-    if !note.images.is_empty() {
-        let images_serialized: Vec<String> = note.images.iter().map(|i| yaml_escape(i)).collect();
-        out.push_str(&format!("images: [{}]\n", images_serialized.join(", ")));
-    }
-
-    if let Some(order) = note.order {
-        out.push_str(&format!("order: {order}\n"));
-    }
-
-    out.push_str(&format!("createdAt: {}\n", note.created_at));
-    out.push_str(&format!("updatedAt: {}\n", note.updated_at));
-    out.push_str("---\n");
-    if !note.content.is_empty() {
-        out.push_str(&note.content);
-        if !note.content.ends_with('\n') {
-            out.push('\n');
-        }
-    }
-    out
-}
-
-pub fn parse_note_markdown(path: &Path, raw: &str) -> Note {
-    let file_name = path
-        .file_name()
-        .and_then(|n| n.to_str())
-        .unwrap_or("note.md")
-        .to_string();
-    let stem = path
-        .file_stem()
-        .and_then(|s| s.to_str())
-        .unwrap_or("note")
-        .to_string();
-
-    let fallback_time = modified_millis(path);
-    let mut note = Note {
-        id: stem.clone(),
-        revision: Some(digest(raw)),
-        path: path.to_string_lossy().into_owned(),
-        file_name,
-        title: String::new(),
-        content: raw.to_string(),
-        color: "default".to_string(),
-        pinned: false,
-        archived: false,
-        trashed: false,
-        is_checklist: false,
-        labels: Vec::new(),
-        reminder: None,
-        images: Vec::new(),
-        order: None,
-        created_at: fallback_time,
-        updated_at: fallback_time,
-    };
-
-    let normalized = raw.replace("\r\n", "\n");
-    if let Some(after_start) = normalized.strip_prefix("---\n") {
-        if let Some(end_idx) = after_start.find("\n---\n") {
-            let frontmatter = &after_start[..end_idx];
-            let body = &after_start[end_idx + 5..];
-            parse_frontmatter_lines(frontmatter, &mut note);
-            note.content = body.trim_end_matches('\n').to_string();
-            return note;
-        } else if let Some(frontmatter) = after_start.strip_suffix("\n---") {
-            parse_frontmatter_lines(frontmatter, &mut note);
-            note.content = String::new();
-            return note;
-        }
-    }
-
-    // Plain markdown without frontmatter: infer title from first heading if present
-    let mut lines = normalized.lines();
-    if let Some(first_line) = lines.next() {
-        if let Some(heading) = first_line.strip_prefix("# ") {
-            note.title = heading.trim().to_string();
-            note.content = lines.collect::<Vec<_>>().join("\n").trim_start_matches('\n').to_string();
-        }
-    }
-    note
-}
-
-fn parse_frontmatter_lines(frontmatter: &str, note: &mut Note) {
-    for line in frontmatter.lines() {
-        let Some((key, val)) = line.split_once(':') else {
-            continue;
-        };
-        let key = key.trim();
-        let val = val.trim();
-        match key {
-            "id" => {
-                let parsed = yaml_unescape(val);
-                if !parsed.is_empty() {
-                    note.id = parsed;
-                }
-            }
-            "title" => note.title = yaml_unescape(val),
-            "color" => {
-                let c = yaml_unescape(val);
-                if !c.is_empty() {
-                    note.color = c;
-                }
-            }
-            "pinned" => note.pinned = val == "true",
-            "archived" => note.archived = val == "true",
-            "trashed" => note.trashed = val == "true",
-            "isChecklist" | "is_checklist" => note.is_checklist = val == "true",
-            "labels" => note.labels = parse_inline_list(val),
-            "reminder" => {
-                let r = yaml_unescape(val);
-                note.reminder = if r.is_empty() { None } else { Some(r) };
-            }
-            "images" => {
-                note.images = parse_inline_list(val);
-                #[cfg(target_os = "ios")]
-                ios_assets::resolve(Path::new(&note.path), &mut note.images);
-            }
-            "order" => {
-                if let Ok(ord) = val.parse::<i64>() {
-                    note.order = Some(ord);
-                }
-            }
-            "createdAt" | "created_at" => {
-                if let Ok(ts) = val.parse::<u64>() {
-                    note.created_at = ts;
-                }
-            }
-            "updatedAt" | "updated_at" => {
-                if let Ok(ts) = val.parse::<u64>() {
-                    note.updated_at = ts;
-                }
-            }
-            _ => {}
-        }
-    }
 }
 
 fn sanitize_slug(raw: &str) -> String {
@@ -501,6 +261,26 @@ fn cleanup_unused_assets(vault_dir: &Path, candidate_paths: &[String]) {
     }
 }
 
+fn is_vault_note(vault: &Path, path: &Path) -> io::Result<bool> {
+    Ok(!path.is_symlink() && is_markdown_file(path)
+        && path.canonicalize()?.starts_with(vault) && path.is_file())
+}
+
+fn new_note_path(vault: &Path, payload: &SaveNotePayload) -> PathBuf {
+    let stem = sanitize_slug(if payload.title.trim().is_empty() {
+        payload.content.lines().next().unwrap_or("note")
+    } else {
+        &payload.title
+    });
+    let mut candidate = vault.join(format!("{stem}.md"));
+    let mut index = 2;
+    while candidate.exists() || candidate.is_symlink() {
+        candidate = vault.join(format!("{stem}-{index}.md"));
+        index += 1;
+    }
+    candidate
+}
+
 #[tauri::command]
 pub fn save_note(vault_path: String, payload: SaveNotePayload) -> Result<Note, String> {
     let _guard = WRITES.lock().map_err(|e| e.to_string())?;
@@ -509,29 +289,25 @@ pub fn save_note(vault_path: String, payload: SaveNotePayload) -> Result<Note, S
         return Err(format!("笔记库目录不存在: {vault_path}"));
     }
 
-    let now = now_millis();
-    let target_path = if let Some(existing_path) = payload.path.as_ref().filter(|p| !p.is_empty()) {
-        PathBuf::from(existing_path)
-    } else {
-        let base_slug = sanitize_slug(if payload.title.trim().is_empty() {
-            payload.content.lines().next().unwrap_or("note")
-        } else {
-            &payload.title
-        });
-        let mut candidate = vault_dir.join(format!("{base_slug}.md"));
-        let mut index = 2usize;
-        while candidate.exists() {
-            candidate = vault_dir.join(format!("{base_slug}-{index}.md"));
-            index += 1;
+    let (target_path, previous_images) = match payload.path.as_deref().filter(|p| !p.is_empty()) {
+        Some(existing) => {
+            let path = PathBuf::from(existing);
+            let root = vault_dir.canonicalize().map_err(|e| e.to_string())?;
+            let missing = "原笔记已移走或无法读取，请刷新";
+            if !is_vault_note(&root, &path).map_err(|_| missing)? {
+                return Err("更新目标不在当前笔记库中".into());
+            }
+            let raw = fs::read_to_string(&path).map_err(|_| missing)?;
+            let previous = parse_note_markdown(&path, &raw);
+            if payload.revision.is_some() && payload.revision != previous.revision {
+                return Err("笔记已在其他位置修改，请刷新后核对原文".into());
+            }
+            (path, previous.images)
         }
-        candidate
+        None => (new_note_path(&vault_dir, &payload), Vec::new()),
     };
 
-    if let Some(parent) = target_path.parent() {
-        fs::create_dir_all(parent)
-            .map_err(|e| format!("无法创建目录 {}: {e}", parent.display()))?;
-    }
-
+    let now = now_millis();
     let file_name = target_path
         .file_name()
         .and_then(|n| n.to_str())
@@ -566,17 +342,6 @@ pub fn save_note(vault_path: String, payload: SaveNotePayload) -> Result<Note, S
         updated_at: now,
     };
 
-    let previous_images = if payload.path.as_ref().is_some_and(|p| !p.is_empty()) {
-        let raw = fs::read_to_string(&target_path).map_err(|_| "原笔记已移走或无法读取，请刷新")?;
-        let previous = parse_note_markdown(&target_path, &raw);
-        if payload.revision.is_some() && payload.revision != previous.revision {
-            return Err("笔记已在其他位置修改，请刷新后核对原文".into());
-        }
-        previous.images
-    } else {
-        Vec::new()
-    };
-
     let serialized = serialize_note_markdown(&note);
     note.revision = Some(digest(&serialized));
     atomic_write(&target_path, serialized.as_bytes())
@@ -586,9 +351,7 @@ pub fn save_note(vault_path: String, payload: SaveNotePayload) -> Result<Note, S
         .into_iter()
         .filter(|img| !note.images.contains(img))
         .collect();
-    if !removed_images.is_empty() {
-        cleanup_unused_assets(&vault_dir, &removed_images);
-    }
+    cleanup_unused_assets(&vault_dir, &removed_images);
 
     Ok(note)
 }
@@ -605,9 +368,7 @@ fn delete_confirmed(root: &Path, targets: Vec<DeleteTarget>, store: Option<&Stor
     let mut images = Vec::new();
     for target in targets {
         let path = target.path;
-        if path.is_symlink() || !is_markdown_file(&path)
-            || !path.canonicalize().map_err(|e| e.to_string())?.starts_with(&vault)
-        {
+        if !is_vault_note(&vault, &path).map_err(|e| e.to_string())? {
             return Err("删除目标不在当前笔记库中".into());
         }
         let raw = fs::read_to_string(&path).map_err(|e| e.to_string())?;
@@ -872,6 +633,76 @@ mod tests {
     }
 
     #[test]
+    fn preserves_legacy_fields_and_hashes_the_original_bytes() {
+        let path = Path::new("legacy.MDX");
+        let raw = concat!(
+            "---\r\nis_checklist: true\r\ncreated_at: 4\r\nupdated_at: 5\r\n",
+            "labels: [\"a,b\", 'it''s', \"c\\\\d\", \"e\\\"f\", \"g\\nh\"]\r\n",
+            "images: [\"a,b.png\"]\r\norder: 0\r\n---"
+        );
+        let note = parse_note_markdown(path, raw);
+        assert_eq!(note.revision, Some(digest(raw)));
+        assert_eq!(note.id, "legacy");
+        assert!(note.is_checklist && note.content.is_empty());
+        assert_eq!((note.created_at, note.updated_at, note.order), (4, 5, Some(0)));
+        assert_eq!(note.labels, ["a,b", "it's", "c\\d", "e\"f", "g\nh"]);
+        let saved = serialize_note_markdown(&note);
+        let copy = parse_note_markdown(path, &saved);
+        assert_eq!(copy.labels, note.labels);
+        assert_eq!(copy.images, ["a,b.png"]);
+        let body = format!("{raw}\r\n第一行\r\n---\r\n正文\r\n\r\n");
+        assert_eq!(parse_note_markdown(path, &body).content, "第一行\n---\n正文");
+        let plain = "---\r\n不是文件头\r\n---其他\r\n";
+        assert_eq!(parse_note_markdown(path, plain).content, plain);
+    }
+
+    #[test]
+    fn creates_distinct_files_and_updates_only_the_original_vault_note() {
+        let base = std::env::temp_dir().join(Uuid::new_v4().to_string());
+        let vault = ensure_default_vault(&base).unwrap();
+        let save = |payload| save_note(vault.to_string_lossy().into_owned(), payload);
+        let initial = parse_note_markdown(Path::new("new.md"), "# 标题 !\n\n正文");
+        let mut payload: SaveNotePayload = serde_json::from_value(serde_json::to_value(initial).unwrap()).unwrap();
+        payload.path = None;
+        payload.id = None;
+        payload.revision = None;
+        let first = save(payload.clone()).unwrap();
+        payload.path = Some(String::new());
+        let second = save(payload.clone()).unwrap();
+        assert_eq!(first.file_name, "标题.md");
+        assert_eq!(second.file_name, "标题-2.md");
+        assert_ne!(first.id, second.id);
+        let mut edit: SaveNotePayload = serde_json::from_value(serde_json::to_value(&first).unwrap()).unwrap();
+        edit.title = "改名".into();
+        let saved = save(edit.clone()).unwrap();
+        assert_eq!(saved.path, first.path);
+        assert_eq!(saved.id, first.id);
+        assert_eq!(saved.created_at, first.created_at);
+        assert_eq!(saved.revision, Some(digest(fs::read(&first.path).unwrap())));
+        assert!(save(edit).is_err());
+
+        let missing = vault.join("removed");
+        payload.path = Some(missing.join("note.md").to_string_lossy().into_owned());
+        assert!(save(payload.clone()).is_err());
+        assert!(!missing.exists());
+        let outside = base.join("other.md");
+        fs::write(&outside, "other").unwrap();
+        payload.path = Some(outside.to_string_lossy().into_owned());
+        assert!(save(payload).is_err());
+        assert_eq!(fs::read_to_string(outside).unwrap(), "other");
+        #[cfg(unix)]
+        {
+            let alias = vault.join("alias.md");
+            std::os::unix::fs::symlink(&first.path, &alias).unwrap();
+            let mut update: SaveNotePayload = serde_json::from_value(serde_json::to_value(saved).unwrap()).unwrap();
+            update.path = Some(alias.to_string_lossy().into_owned());
+            assert!(save(update).is_err());
+            assert!(alias.is_symlink());
+        }
+        fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
     fn cleans_up_orphan_assets_without_deleting_shared_or_external_files() {
         let root = std::env::temp_dir().join(format!("crow-note-asset-test-{}", now_millis()));
         let vault_dir = root.join("vault");
@@ -926,6 +757,16 @@ mod tests {
             make_payload("n3", None, true, vec![asset_trash.clone()]),
         )
         .unwrap();
+
+        // A partial scan is never enough evidence to remove a file.
+        let unreadable = vault_dir.join("broken.md");
+        fs::write(&unreadable, [255]).unwrap();
+        let orphan = save_note_image(vault_str.clone(), "orphan.png".into(), vec![1]).unwrap();
+        cleanup_unused_assets(&vault_dir, std::slice::from_ref(&orphan));
+        assert!(Path::new(&orphan).exists());
+        fs::remove_file(unreadable).unwrap();
+        cleanup_unused_assets(&vault_dir, std::slice::from_ref(&orphan));
+        assert!(!Path::new(&orphan).exists());
 
         // Removing asset_only & external_file from note1 deletes only asset_only
         save_note(

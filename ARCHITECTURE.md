@@ -26,7 +26,7 @@
 | 工作区 | [useNoteVault](src/hooks/useNoteVault.ts) 负责加载、增删改查、路由、主题、排序、选择、撤销，是唯一调用适配层的业务入口。路径、笔记、标签按同一快照发布。切换库时更换会话，即使切回同一路径也忽略旧会话的异步回执。[useCloudSync](src/hooks/useCloudSync.ts) 接收注入的接口，切换笔记库时清除定时器和监听器，忽略旧库返回的结果 |
 | 草稿与交互 | [useCardDrafts](src/hooks/useCardDrafts.ts) 管理本机草稿，不写正式文件。[useCardMarquee](src/hooks/useCardMarquee.ts) 捕获指针并处理边缘滚动，[cardMarquee](src/lib/cardMarquee.ts) 计算包含屏外部分的交集，命中 ID 交还工作区。设置中的搜索、分类和焦点只留在本次会话 |
 | 适配与工具 | [tauri.ts](src/lib/tauri.ts) 集中原生调用和浏览器回退，不持有 React 状态。[notes.ts](src/lib/notes.ts) 处理路由、颜色、任务、链接、摘要与空卡判定。其中 `resolveImageSrc` 和 `resolveMarkdownImage` 只为显示图片使用 `isTauri` / `convertFileSrc`。[shortcuts.ts](src/lib/shortcuts.ts) 管理键盘约定，[brand.ts](src/lib/brand.ts) 定义名称和键前缀 |
-| 原生端 | [lib.rs](src-tauri/src/lib.rs) 装配插件与命令。[models.rs](src-tauri/src/models.rs) 只定义数据结构。[vault.rs](src-tauri/src/commands/vault.rs) 与 [replica.rs](src-tauri/src/commands/vault/replica.rs) 处理文件与附件。[sync](src-tauri/src/sync/) 管理网络、合并、进度和凭据，网络等待期间不持有本地文件写锁 |
+| 原生端 | [lib.rs](src-tauri/src/lib.rs) 装配插件与命令。[models.rs](src-tauri/src/models.rs) 只定义数据结构。[vault.rs](src-tauri/src/commands/vault.rs) 与 [replica.rs](src-tauri/src/commands/vault/replica.rs) 处理文件与附件，共用 [markdown.rs](src-tauri/src/commands/vault/markdown.rs) 的编解码和文件头边界。[sync](src-tauri/src/sync/) 管理网络、合并、进度和凭据，网络等待期间不持有本地文件写锁 |
 | 同步服务 | [Cloudflare Worker](cloudflare/worker.js) 对应一个个人库。每个库的 SQLite Durable Object 保存版本、删除标记、附件和引用，在同一事务中校验版本并提交 |
 
 桌面和浏览器入口为 [index.html](index.html)。前端使用 React 19、TypeScript 7、Vite 8、Oxlint、Milkdown Crepe 和 Lucide。Maia 组件只依赖基础交互与样式，Base UI 与 Tailwind CSS 4 的边界见[设计规范](DESIGN.md#组件选用)。原生端使用 Tauri 2、Rust 2021、serde 和系统对话框插件 `tauri-plugin-dialog`。版本以 [package.json](package.json) 和 [Cargo.toml](src-tauri/Cargo.toml) 为准。
@@ -82,14 +82,14 @@
 
 **定位与扫描。** 应用标识 `com.wochong.crownote`。Mac 优先加载上次成功打开的库。首次或失败时才在系统文稿目录下打开或创建 `Crow Note`，文稿目录不可用时回退到应用数据目录。自选库保留原路径。根目录深度为 0，最多进入 6 层子目录。扩展名忽略大小写，接受 `.md`、`.markdown`、`.mdown`、`.mkd`、`.mdx`。跳过点开头的文件和目录、`node_modules`、`target` 与符号链接。普通加载保留可读项，同步和清理要求完整扫描。标签先取 `labels.json` 的顺序，再补上笔记中出现、但尚未列入该文件的标签。
 
-**解析与写回。** `parse_note_markdown` 从原始内容取 `revision`，缺少时间用文件修改时间。无文件头且首行是 `# 标题` 时提取标题，剩余内容作为正文。`parse_frontmatter_lines` 同时接受 `isChecklist`、`createdAt`、`updatedAt` 及其 snake_case 别名。
+**解析与写回。** `parse_note_markdown` 从原始内容取 `revision`，缺少时间用文件修改时间。编辑器、附件转换与同步合并共用 `split_frontmatter`，接受 LF、CRLF 和文件末尾的结束分隔线。附件路径转换保留正文及其他文件头行。无文件头且首行是 `# 标题` 时提取标题，剩余内容作为正文。`parse_frontmatter_lines` 同时接受 `isChecklist`、`createdAt`、`updatedAt` 及其 snake_case 别名。
 
 `serialize_note_markdown` 用两行 `---` 包住文件头，依次写 `id`、`title`、`color`、`pinned`、`archived`、`trashed`、`isChecklist`、`labels`，按需写 `reminder`、`images`、`order`，最后写 `createdAt`、`updatedAt`。数组为行内形式。字符串通过 `yaml_escape` / `yaml_unescape` 处理引号、反斜杠与换行。正文在第二条分隔线后，文件以换行结尾。**只支持已知字段，重新写入会丢弃未知 YAML 字段和注释。**
 
 | 动作 | 原生端约束 |
 | --- | --- |
 | 新建 | 用标题或正文首行生成最长 36 个字符的文件名主体，结果为空时用 `note`。重名依次加 `-2`、`-3`。更新用非空 `payload.path`，沿用 ID 和创建时间 |
-| 更新 | 进程内写锁串行处理。重读原件，缺失或传入的 `revision` 不匹配时拒写。同目录临时文件原子替换，返回新指纹。外部程序不受该锁约束 |
+| 更新 | 进程内写锁串行处理。更新与永久删除共用库内 Markdown 路径校验。重读原件，缺失或传入的 `revision` 不匹配时拒写，不重建已移走的目录。同目录临时文件原子替换，返回新指纹。外部程序不受该锁约束 |
 | 全库标签 | `rename_label` / `delete_label` 逐篇重建命中文件并更新时间，维护标签顺序和去重。目前也命中回收站文件。浏览器也会更新所有匹配的模拟记录。此风险不改变回收站界面只读约束 |
 | 永久删除 | 仅处理确认快照里的目标。逐项确认在库内、非符号链接、扩展名有效、仍在回收站且版本未变，再删除。连接同步时记录删除。全库标签和清空回收站均无跨文件事务回滚 |
 

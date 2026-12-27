@@ -83,6 +83,7 @@ fn rejects_unsafe_paths_ambiguous_ids_and_unreadable_data() -> Result<()> {
     fs::write(temp.0.join("2.md"), note("x", 1, "b"))?;
     assert!(replica::scan(&temp.0).is_err());
     fs::write(temp.0.join("2.md"), [255])?;
+    assert_eq!(load_workspace(temp.0.to_string_lossy().into())?.notes.len(), 1);
     assert!(replica::scan(&temp.0).is_err());
     Ok(())
 }
@@ -100,6 +101,41 @@ fn only_syncs_managed_assets_and_rejects_external_images() -> Result<()> {
     assert!(replica::scan(&temp.0).is_err());
     fs::write(&path, "[bad](.crow-note/assets/..%2Foutside.txt)")?;
     assert!(replica::scan(&temp.0).is_err());
+    Ok(())
+}
+
+#[test]
+fn sync_and_history_recognize_a_header_ending_at_eof() -> Result<()> {
+    let temp = Sandbox::new();
+    let root = &temp.0;
+    let assets = root.join(".crow-note/assets");
+    fs::create_dir_all(&assets)?;
+    let image = assets.join("a,b.png");
+    fs::write(&image, "picture")?;
+    let path = root.join("image.md");
+    let raw = format!(
+        "---\r\nid: img\r\nextra: keep\r\nimages: [\"{}\"]\r\ntrashed: true\r\n---",
+        image.display()
+    );
+    fs::write(&path, &raw)?;
+    let entries = replica::scan(root)?;
+    let local = &entries[&digest("img")];
+    assert_eq!(local.doc.text, raw.replace(image.to_str().unwrap(), ".crow-note/assets/a,b.png"));
+    assert_eq!(local.doc.assets["a,b.png"], digest("picture"));
+    assert_eq!(replica::verify(root, local)?, path);
+    assert_eq!(replica::validate_snapshot(root, &local.doc)?, digest("img"));
+    assert!(replica::validate(root, &digest("wrong"), &local.doc).is_err());
+    let mut invalid = local.doc.clone();
+    invalid.assets.clear();
+    assert!(replica::validate_snapshot(root, &invalid).is_err());
+    let file = root.join(replica::restore(root, &local.doc)?);
+    let copy = fs::read_to_string(&file)?;
+    assert!(copy.contains("extra: keep"));
+    let restored = parse_note_markdown(&file, &copy);
+    assert_ne!(restored.id, "img");
+    assert!(!restored.trashed && restored.content.is_empty());
+    assert_eq!(restored.images, [image.to_string_lossy()]);
+    assert_eq!(fs::read_to_string(path)?, raw);
     Ok(())
 }
 

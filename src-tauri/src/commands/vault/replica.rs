@@ -1,7 +1,7 @@
 //! The sync engine deals only in portable documents. All paths crossing
 //! the network are relative, and only managed attachments can leave the vault.
 use super::*;
-use crate::sync::{merge::split, Document, Result, LABELS};
+use crate::sync::{Document, Result, LABELS};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 
@@ -61,28 +61,18 @@ fn images(text: &str, paths: &[String]) -> Result<String> {
     if paths.is_empty() {
         return Ok(text.to_owned());
     }
-    let normalized = text.replace("\r\n", "\n");
-    let (header, body) = split(&normalized).ok_or("无法解析附件信息")?;
-    let value = format!(
-        "images: [{}]",
-        paths
-            .iter()
-            .map(|s| yaml_escape(s))
-            .collect::<Vec<_>>()
-            .join(", ")
-    );
-    let header = header
-        .lines()
-        .map(|s| {
-            if s.split_once(':').is_some_and(|(key, _)| key.trim() == "images") {
-                &value
-            } else {
-                s
-            }
-        })
-        .collect::<Vec<_>>()
-        .join("\n");
-    Ok(format!("---\n{header}\n---\n{body}"))
+    let (header, _) = split_frontmatter(text).ok_or("无法解析附件信息")?;
+    let value = format!("images: {}", markdown::yaml_list(paths));
+    let mut updated = String::with_capacity(header.len());
+    for line in header.split_inclusive('\n') {
+        if line.split_once(':').is_some_and(|(key, _)| key.trim() == "images") {
+            updated.push_str(&value);
+            updated.push_str(&line[line.trim_end_matches(['\r', '\n']).len()..]);
+        } else {
+            updated.push_str(line);
+        }
+    }
+    Ok(text.replacen(header, &updated, 1))
 }
 
 // The attachment picker emits relative Markdown URLs. Prose, absolute URLs
@@ -139,12 +129,14 @@ pub fn scan(root: &Path) -> Result<BTreeMap<String, Local>> {
             .ok_or("文件名不是 UTF-8")?
             .to_owned();
         let raw = fs::read_to_string(note_path(root, &path)?)?;
-        let revision = digest(&raw);
+        let revision;
         let (key, text, assets) = if path == LABELS {
+            revision = digest(&raw);
             serde_json::from_str::<Vec<String>>(&raw)?;
             ("labels".to_owned(), raw, BTreeMap::new())
         } else {
             let note = parse_note_markdown(&file, &raw);
+            revision = note.revision.ok_or("笔记缺少原文指纹")?;
             let mut portable = Vec::new();
             for image in &note.images {
                 let relative = Path::new(image).strip_prefix(root).unwrap_or(Path::new(image));
@@ -172,22 +164,31 @@ pub fn scan(root: &Path) -> Result<BTreeMap<String, Local>> {
 }
 
 pub fn validate(root: &Path, id: &str, doc: &Document) -> Result<()> {
-    let path = note_path(root, &doc.path)?;
     if doc.is_labels() {
+        note_path(root, &doc.path)?;
         if id != "labels" || !doc.assets.is_empty() {
             return Err("标签记录无效".into());
         }
         serde_json::from_str::<Vec<String>>(&doc.text)?;
-    } else {
-        let note = parse_note_markdown(&path, &doc.text);
-        if digest(note.id) != id
-            || references(&note.content, &note.images)? != doc.assets.keys().cloned().collect()
-            || doc.assets.values().any(|hash| !crate::sync::is_hash(hash))
-        {
-            return Err("云端笔记身份或附件清单无效".into());
-        }
+    } else if validate_snapshot(root, doc)? != id {
+        return Err("云端笔记身份或附件清单无效".into());
     }
     Ok(())
+}
+
+// History has no expected id. Live synchronization additionally compares the key.
+pub fn validate_snapshot(root: &Path, doc: &Document) -> Result<String> {
+    if doc.is_labels() {
+        return Err("不能将标签恢复为笔记".into());
+    }
+    let path = note_path(root, &doc.path)?;
+    let note = parse_note_markdown(&path, &doc.text);
+    if references(&note.content, &note.images)? != doc.assets.keys().cloned().collect()
+        || doc.assets.values().any(|hash| !crate::sync::is_hash(hash))
+    {
+        return Err("云端笔记身份或附件清单无效".into());
+    }
+    Ok(digest(note.id))
 }
 
 pub fn install_asset(root: &Path, name: &str, hash: &str, bytes: &[u8]) -> Result<()> {
@@ -232,8 +233,8 @@ fn sibling(root: &Path, doc: &Document, label: &str, id: Uuid) -> Result<String>
     let stem = path.file_stem().unwrap().to_string_lossy();
     let name = format!("{stem}（{label} {}）.md", &id.to_string()[..8]);
     let target = path.with_file_name(&name);
-    let raw = local_text(root, doc)?.replace("\r\n", "\n");
-    let text = if let Some((head, body)) = split(&raw) {
+    let raw = local_text(root, doc)?;
+    let text = if let Some((head, body)) = split_frontmatter(&raw) {
         let rest = head
             .lines()
             .filter(|s| !s.trim_start().starts_with("id:") && !s.trim_start().starts_with("trashed:"))
@@ -295,14 +296,6 @@ pub fn stage(root: &Path, local: &Local, persist: impl FnOnce() -> Result<()>) -
     let _guard = WRITES.lock().unwrap();
     verify(root, local)?;
     persist()
-}
-
-pub fn validate_snapshot(root: &Path, doc: &Document) -> Result<()> {
-    let path = note_path(root, &doc.path)?;
-    if doc.is_labels() {
-        return Err("不能将标签恢复为笔记".into());
-    }
-    validate(root, &digest(parse_note_markdown(&path, &doc.text).id), doc)
 }
 
 pub fn avoid_collision(root: &Path, doc: &mut Document, id: &str) -> Result<()> {

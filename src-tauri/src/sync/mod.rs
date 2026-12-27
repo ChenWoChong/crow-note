@@ -1,7 +1,7 @@
 //! Reconcile immutable server versions with local Markdown. Only explicit
 //! permanent deletions can produce a DELETE. Missing files are never deletes.
 mod commands;
-pub(crate) mod merge;
+mod merge;
 mod remote;
 mod store;
 

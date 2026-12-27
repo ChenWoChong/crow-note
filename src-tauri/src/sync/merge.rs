@@ -1,3 +1,4 @@
+use crate::commands::vault::split_frontmatter;
 use super::Document;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -22,10 +23,6 @@ fn labels(base: &str, local: &str, remote: &str) -> Option<String> {
         }
     }
     serde_json::to_string_pretty(&result).ok()
-}
-
-pub fn split(text: &str) -> Option<(&str, &str)> {
-    text.strip_prefix("---\n")?.split_once("\n---\n")
 }
 
 fn body(base: &str, local: &str, remote: &str) -> Option<String> {
@@ -53,14 +50,14 @@ fn fields(header: &str) -> Option<BTreeMap<&str, &str>> {
 }
 
 fn markdown(base: &str, local: &str, remote: &str) -> Option<String> {
-    let Some((b, bt)) = split(base) else {
-        if split(local).is_some() || split(remote).is_some() {
+    let Some((b, bt)) = split_frontmatter(base) else {
+        if split_frontmatter(local).is_some() || split_frontmatter(remote).is_some() {
             return None;
         }
         return body(base, local, remote);
     };
-    let (l, lt) = split(local)?;
-    let (r, rt) = split(remote)?;
+    let (l, lt) = split_frontmatter(local)?;
+    let (r, rt) = split_frontmatter(remote)?;
     let (before, left, right) = (fields(b)?, fields(l)?, fields(r)?);
     let mut seen = BTreeSet::new();
     let mut text = String::from("---\n");
