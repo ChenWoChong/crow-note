@@ -1,4 +1,7 @@
 import { PreviewImage } from './previewImageContext'
+import { ListMarkdownTools } from './ListMarkdownTools'
+import { orderedListAttrs } from '../lib/listMarkdown'
+import { listCodeConfig } from '../lib/markdownCode'
 import type { DraftPlace } from '../hooks/useCardDrafts'
 import type { MilkdownPlugin } from '@milkdown/kit/ctx'
 import { imageBlockSchema } from '@milkdown/kit/component/image-block'
@@ -16,6 +19,7 @@ import {
   createCodeBlockCommand,
   insertHrCommand,
   liftListItemCommand,
+  orderedListAttr,
   sinkListItemCommand,
   toggleEmphasisCommand,
   toggleInlineCodeCommand,
@@ -96,6 +100,7 @@ export interface NoteEditorHandle {
 
 interface NoteMilkdownProps {
   listItemView?: MilkdownPlugin
+  listPage?: boolean
   notePath?: string
   resume?: DraftPlace
   initialValue: string
@@ -184,6 +189,7 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
       autoFocus = false,
       readOnly = false,
       listItemView,
+      listPage = false,
       onChange,
       onFormatChange,
     },
@@ -313,6 +319,7 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
           [Crepe.Feature.CodeMirror]: {
             searchPlaceholder: '搜索语言',
             noResultText: '没有匹配的语言',
+            ...(listPage && listCodeConfig),
           },
           [Crepe.Feature.Toolbar]: {
             boldLabel: '粗体', italicLabel: '斜体', strikethroughLabel: '删除线',
@@ -331,6 +338,9 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
           },
           [Crepe.Feature.ImageBlock]: {
             proxyDomURL: (url) => resolveMarkdownImage(url, notePathRef.current),
+            // T3 bounds Markdown media to 30rem on both axes. Crepe uses this
+            // same intrinsic size for its resize handle and relative ratios.
+            ...(listPage && { maxWidth: 480, maxHeight: 480 }),
           },
           [Crepe.Feature.Placeholder]: {
             text: placeholder,
@@ -341,6 +351,7 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
 
       crepe.editor
         .config((ctx) => {
+          if (listPage) ctx.set(orderedListAttr.key, orderedListAttrs)
           // Crepe stores its resize ratio in the Markdown alt field. Keep author text
           // separate so that editing a paragraph cannot replace it with "1.00".
           ctx.update(imageBlockSchema.key, (base) => (context) => {
@@ -443,17 +454,19 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
           void crepe.destroy()
           return
         }
-        // Crepe ships the dark syntax theme even on light paper. Reconfigure
-        // live blocks in place so changing appearance preserves undo and focus.
-        const darkTheme = crepe.editor.action(ctx =>
-          ctx.get<Parameters<typeof setCodeMirrorTheme>[0], string>('CodeMirrorThemeCtx'))
-        const syncTheme = () => {
-          const dark = document.documentElement.dataset.theme === 'dark'
-          crepe.editor.action(setCodeMirrorTheme(dark ? darkTheme : []))
+        // The list palette follows CSS tokens. Other editors use Crepe's dark
+        // theme and CodeMirror's default light colors without remounting.
+        if (!listPage) {
+          const darkTheme = crepe.editor.action(ctx =>
+            ctx.get<Parameters<typeof setCodeMirrorTheme>[0], string>('CodeMirrorThemeCtx'))
+          const syncTheme = () => {
+            const dark = document.documentElement.dataset.theme === 'dark'
+            crepe.editor.action(setCodeMirrorTheme(dark ? darkTheme : []))
+          }
+          syncTheme()
+          themeObserver = new MutationObserver(syncTheme)
+          themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
         }
-        syncTheme()
-        themeObserver = new MutationObserver(syncTheme)
-        themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
         const place = initialPlace.current
         const focus = autoFocus && !readOnly && !document.activeElement?.matches('input, textarea')
         if (!focus && !place) return
@@ -501,7 +514,7 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
         crepeRef.current = null
         void crepe.destroy()
       }
-    }, [autoFocus, listItemView, placeholder, readOnly, runAction])
+    }, [autoFocus, listItemView, listPage, placeholder, readOnly, runAction])
 
     useImperativeHandle(ref, () => ({
       selection() {
@@ -604,17 +617,20 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
     }
 
     return (
-      <div
-        ref={containerRef}
-        className="cn-milkdown-host"
-        onDoubleClick={event => {
-          if (event.target instanceof HTMLImageElement && !event.target.closest('a')) {
-            event.stopPropagation()
-            preview(event.target.src)
-          }
-        }}
-        onKeyDownCapture={handleKeyDownCapture}
-      />
+      <>
+        <div
+          ref={containerRef}
+          className={listPage ? 'cn-milkdown-host cn-list-markdown' : 'cn-milkdown-host'}
+          onDoubleClick={event => {
+            if (event.target instanceof HTMLImageElement && !event.target.closest('a')) {
+              event.stopPropagation()
+              preview(event.target.src)
+            }
+          }}
+          onKeyDownCapture={handleKeyDownCapture}
+        />
+        {listPage && <ListMarkdownTools host={containerRef} editor={crepeRef} />}
+      </>
     )
   },
 )
