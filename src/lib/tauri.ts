@@ -4,7 +4,7 @@ import { appDataDir, documentDir } from '@tauri-apps/api/path'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { open } from '@tauri-apps/plugin-dialog'
 import { APP_NAME, APP_SLUG } from './brand.ts'
-import { includeLabels, replaceNote } from './workspace.ts'
+import { includeLabels, replaceLabel, replaceNote, sameNoteData } from './workspace.ts'
 import { noteFields } from './notePayload.ts'
 import type { Note, NoteWorkspace, SaveNotePayload } from '../types/note'
 
@@ -120,9 +120,8 @@ function deleteBrowserNotes(notes: Note[]) {
       const target = confirmed.get(note.path)
       if (!target) return true
       // A browser timestamp alone cannot distinguish two saves in one millisecond.
-      if (!note.trashed || note.id !== target.id || note.revision !== target.revision ||
-        note.updatedAt !== target.updatedAt || note.createdAt !== target.createdAt || note.order !== target.order ||
-        JSON.stringify(noteFields(note)) !== JSON.stringify(noteFields(target))) {
+      if (!note.trashed || note.revision !== target.revision ||
+        note.updatedAt !== target.updatedAt || !sameNoteData(note, target)) {
         throw new Error('回收站内容已变化，请刷新后再确认')
       }
       return false
@@ -150,24 +149,25 @@ export async function saveLabels(vaultPath: string, labels: string[]): Promise<s
   })
 }
 
-export async function renameLabel(vaultPath: string, oldName: string, newName: string): Promise<NoteWorkspace> {
-  if (isTauri()) return invoke<NoteWorkspace>('rename_label', { vaultPath, oldName, newName })
+function changeBrowserLabel(old: string, replacement?: string) {
   return editBrowserWorkspace(ws => {
-    const clean = newName.trim()
-    const rename = (labels: string[]) => [...new Set(labels.map(label => label === oldName ? clean : label))]
-    ws.labels = rename(ws.labels)
-    ws.notes = ws.notes.map(note => ({ ...note, labels: rename(note.labels) }))
+    ws.labels = replaceLabel(ws.labels, old, replacement)
+    if (replacement) ws.labels = includeLabels(ws.labels, [replacement])
+    for (const note of ws.notes) note.labels = replaceLabel(note.labels, old, replacement)
     return ws
   })
 }
 
+export async function renameLabel(vaultPath: string, oldName: string, newName: string): Promise<NoteWorkspace> {
+  if (isTauri()) return invoke<NoteWorkspace>('rename_label', { vaultPath, oldName, newName })
+  const name = newName.trim()
+  if (!name) throw new Error('标签名称不能为空')
+  return changeBrowserLabel(oldName, name)
+}
+
 export async function deleteLabel(vaultPath: string, name: string): Promise<NoteWorkspace> {
   if (isTauri()) return invoke<NoteWorkspace>('delete_label', { vaultPath, name })
-  return editBrowserWorkspace(ws => {
-    ws.labels = ws.labels.filter(label => label !== name)
-    ws.notes = ws.notes.map(note => ({ ...note, labels: note.labels.filter(label => label !== name) }))
-    return ws
-  })
+  return changeBrowserLabel(name)
 }
 
 export async function saveNoteImage(

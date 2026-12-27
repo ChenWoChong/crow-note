@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { beforeEach, test } from 'node:test'
 import {
-  deleteNoteForever, emptyTrash, getDefaultVault, loadWorkspace, saveLabels, saveNote,
+  deleteLabel, deleteNoteForever, emptyTrash, getDefaultVault, loadWorkspace, renameLabel, saveLabels, saveNote,
 } from '../src/lib/tauri.ts'
 
 const vault = '/local/Crow Note'
@@ -68,4 +68,21 @@ test('浏览器同一毫秒创建的两篇笔记都能重新读到', async t => 
   const b = await saveNote(vault, { ...input, content: '另一篇' })
   assert.notEqual(a.path, b.path)
   assert.deepEqual((await loadWorkspace(vault)).notes, [b, a])
+})
+
+test('全库改名按首次出现位置合并，删除保留原件，空名不得写入', async () => {
+  await saveLabels(vault, ['旧', '中', '新'])
+  const active = await saveNote(vault, { ...input, id: 'a', labels: ['新', '中', '旧'] })
+  const trash = await saveNote(vault, { ...input, id: 'b', labels: ['旧', '中', '新'], trashed: true })
+  const other = await saveNote(vault, { ...input, id: 'c' })
+  const before = await loadWorkspace(vault)
+  await assert.rejects(renameLabel(vault, '旧', '   '), /不能为空/)
+  assert.deepEqual(await loadWorkspace(vault), before)
+  const merged = await renameLabel(vault, '旧', ' 新 ')
+  assert.deepEqual(merged.labels, ['新', '中', '观鸟'])
+  assert.deepEqual(merged.notes, [other, { ...trash, labels: ['新', '中'] }, { ...active, labels: ['新', '中'] }])
+  const deleted = await deleteLabel(vault, '新')
+  assert.deepEqual(deleted.labels, ['中', '观鸟'])
+  assert.deepEqual(deleted.notes, [other, { ...trash, labels: ['中'] }, { ...active, labels: ['中'] }])
+  assert.deepEqual(await loadWorkspace(vault), deleted)
 })

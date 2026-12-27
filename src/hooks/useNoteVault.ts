@@ -418,41 +418,21 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
     [currentWorkspace, labels, publish, vaultPath],
   )
 
-  const renameLabel = useCallback(
-    async (oldName: string, newName: string) => {
-      if (!vaultPath) return
-      const clean = newName.trim()
-      if (!clean || clean === oldName) return
-      const ws = await renameLabelApi(vaultPath, oldName, clean)
-      if (!currentWorkspace()) return
-      drafts.changeLabel(notes, ws.notes, oldName, clean)
-      publish(ws)
-      if (route.kind === 'label' && route.label === oldName) {
-        setRoute({ kind: 'label', label: clean })
-      }
-      if (labelFilter === oldName) {
-        setLabelFilter(clean)
-      }
-    },
-    [currentWorkspace, drafts, labelFilter, notes, publish, route, setRoute, vaultPath],
-  )
-
-  const deleteLabel = useCallback(
-    async (name: string) => {
-      if (!vaultPath) return
-      const ws = await deleteLabelApi(vaultPath, name)
-      if (!currentWorkspace()) return
-      drafts.changeLabel(notes, ws.notes, name)
-      publish(ws)
-      if (route.kind === 'label' && route.label === name) {
-        setRoute({ kind: 'home' })
-      }
-      if (labelFilter === name) {
-        setLabelFilter(null)
-      }
-    },
-    [currentWorkspace, drafts, labelFilter, notes, publish, route, setRoute, vaultPath],
-  )
+  async function changeLabel(name: string, replacement: string | null) {
+    const before = currentWorkspace()
+    const clean = replacement?.trim()
+    if (!before || clean === '' || clean === name) return
+    const workspace = clean
+      ? await renameLabelApi(before.vaultPath, name, clean)
+      : await deleteLabelApi(before.vaultPath, name)
+    if (!currentWorkspace()) return
+    drafts.changeLabel(before.notes, workspace.notes, name, clean)
+    publish(workspace)
+    if (route.kind === 'label' && route.label === name) {
+      setRoute(clean ? { kind: 'label', label: clean } : { kind: 'home' })
+    }
+    if (labelFilter === name) setLabelFilter(clean ?? null)
+  }
 
   const attachImageFromFile = useCallback(
     async (file: File): Promise<string | null> => {
@@ -641,8 +621,7 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
     emptyTrash,
     toggleNoteTask,
     addLabel,
-    renameLabel,
-    deleteLabel,
+    changeLabel,
     attachImageFromFile,
   }
 }

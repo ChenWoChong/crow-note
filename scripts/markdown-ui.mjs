@@ -792,16 +792,17 @@ async function nativeWorkspace(page) {
     window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener() {} }
     window.__TAURI_INTERNALS__ = {
       transformCallback: () => 1,
-      async invoke(command, { vaultPath, payload }) {
+      async invoke(command, { vaultPath, payload, oldName, newName }) {
         switch (command) {
           case 'plugin:path|resolve_directory': return '/local'
           case 'get_default_vault': return original.vaultPath
           case 'plugin:dialog|open': return '/other'
           case 'load_workspace':
             if (vaultPath === '/missing') throw new Error('已移走')
-            if (vaultPath === original.vaultPath) return original
+            if (vaultPath === original.vaultPath) return structuredClone(original)
             return { vaultPath, labels: [], notes: [{ ...original.notes[0], path: '/other/0.md', title: '新库' }] }
           case 'save_note': return window.save(payload)
+          case 'rename_label': return window.rename(original, oldName, newName)
           case 'cloud_status':
           case 'plugin:event|listen':
           case 'plugin:event|unlisten': return null
@@ -933,4 +934,44 @@ test('连续写入失败仅留一份恢复稿，迟到的成功不会删掉另�
   await page.evaluate(() => window.retry())
   await page.getByRole('alert').waitFor({ state: 'hidden' })
   assert.match(await page.evaluate(() => window.drafts()[0]?.content), /单独编辑/)
+})
+
+test('标签改名保留原地编辑占位，原件另改时不推进草稿版本', async t => {
+  const page = await open(t, { mode: 'grid', first: { labels: ['手册'], revision: 'v1' } })
+  await nativeWorkspace(page)
+  await page.evaluate(() => {
+    window.rename = (ws, old, name) => {
+      const note = ws.notes[0]
+      if (old === '工作') note.content = '外部已改写'
+      ws.labels = note.labels = [name]
+      note.revision = 'v' + (++note.updatedAt)
+      return structuredClone(ws)
+    }
+  })
+  const drafts = () => page.evaluate(() => JSON.parse(localStorage.getItem('crow-note:drafts-v1:/local/Crow Note') || '[]'))
+  const rename = async (old, name) => {
+    await page.getByRole('button', { name: '修改标签', exact: true }).click()
+    const modal = page.getByRole('dialog', { name: '修改标签' })
+    await modal.getByText(old, { exact: true }).click()
+    await modal.getByLabel('重命名标签 ' + old).fill(name)
+    await page.keyboard.press('Enter')
+    await modal.getByText(name, { exact: true }).waitFor()
+    await modal.getByRole('button', { name: '完成' }).click()
+  }
+  const card = page.locator('article[data-note-id="0"]')
+  await card.hover()
+  await card.getByRole('button', { name: '编辑笔记' }).click()
+  await rename('手册', '记录')
+  assert.deepEqual(await drafts(), [])
+  const editing = page.locator('.is-inline')
+  await editing.getByText('正文段落').click()
+  await page.keyboard.insertText('草稿')
+  await rename('记录', '工作')
+  const current = (await drafts()).find(draft => draft.path)
+  assert.deepEqual([current.revision, current.updatedAt, current.labels], ['v3', 3, ['工作']])
+  await rename('工作', '出差')
+  const stale = (await drafts()).find(draft => draft.path)
+  assert.deepEqual([stale.revision, stale.updatedAt, stale.labels], ['v3', 3, ['出差']])
+  await editing.getByRole('button', { name: '保存', exact: true }).click()
+  await page.getByText('原笔记已更改或不存在，已保留草稿').waitFor()
 })

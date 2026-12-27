@@ -1,4 +1,4 @@
-use std::cmp::Ordering;
+use std::cmp::Reverse;
 use std::collections::BTreeSet;
 use std::fs;
 use std::io::{self, Write};
@@ -144,43 +144,36 @@ fn collect_markdown_files(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) -> i
     status
 }
 
-fn load_all_notes(vault_dir: &Path) -> Vec<Note> {
-    let mut files = Vec::new();
-    let _ = collect_markdown_files(vault_dir, 0, &mut files);
-
-    let mut notes = Vec::new();
-    for path in files {
-        if let Ok(raw) = fs::read_to_string(&path) {
-            notes.push(parse_note_markdown(&path, &raw));
-        }
+fn read_workspace(vault_path: String) -> Result<NoteWorkspace, String> {
+    let vault = Path::new(&vault_path);
+    if !vault.is_dir() {
+        return Err(format!("笔记库目录不存在: {vault_path}"));
     }
-
-    notes.sort_by(|a, b| match (a.pinned, b.pinned) {
-        (true, false) => Ordering::Less,
-        (false, true) => Ordering::Greater,
-        _ => {
-            let ord_a = a.order.unwrap_or(-(a.updated_at as i64));
-            let ord_b = b.order.unwrap_or(-(b.updated_at as i64));
-            ord_a.cmp(&ord_b).then_with(|| b.updated_at.cmp(&a.updated_at))
-        }
-    });
-
-    notes
+    let mut files = Vec::new();
+    let _ = collect_markdown_files(vault, 0, &mut files);
+    let notes = files.into_iter().filter_map(|path| {
+        let raw = fs::read_to_string(&path).ok()?;
+        Some(parse_note_markdown(&path, &raw))
+    }).collect();
+    Ok(NoteWorkspace { notes, labels: read_labels_file(vault), vault_path })
 }
 
-fn merged_labels(vault_dir: &Path, notes: &[Note]) -> Vec<String> {
-    let mut ordered = read_labels_file(vault_dir);
-    let mut seen: BTreeSet<String> = ordered.iter().cloned().collect();
+fn note_order(note: &Note) -> (bool, i128, Reverse<u64>) {
+    let order = note.order.map(i128::from).unwrap_or(-i128::from(note.updated_at));
+    (!note.pinned, order, Reverse(note.updated_at))
+}
 
-    for note in notes {
-        for label in &note.labels {
-            let trimmed = label.trim();
-            if !trimmed.is_empty() && seen.insert(trimmed.to_string()) {
-                ordered.push(trimmed.to_string());
-            }
+// Merge inferred labels only after writing the explicit labels.json order.
+fn ordered_workspace(mut workspace: NoteWorkspace) -> NoteWorkspace {
+    workspace.notes.sort_by_key(note_order);
+    let mut seen: BTreeSet<_> = workspace.labels.iter().cloned().collect();
+    for label in workspace.notes.iter().flat_map(|note| &note.labels) {
+        let label = label.trim();
+        if !label.is_empty() && seen.insert(label.to_owned()) {
+            workspace.labels.push(label.to_owned());
         }
     }
-    ordered
+    workspace
 }
 
 fn ensure_default_vault(base_dir: &Path) -> Result<PathBuf, String> {
@@ -204,19 +197,7 @@ pub fn get_default_vault(app: AppHandle) -> Result<String, String> {
 
 #[tauri::command]
 pub fn load_workspace(vault_path: String) -> Result<NoteWorkspace, String> {
-    let vault_dir = PathBuf::from(&vault_path);
-    if !vault_dir.is_dir() {
-        return Err(format!("笔记库目录不存在: {vault_path}"));
-    }
-
-    let notes = load_all_notes(&vault_dir);
-    let labels = merged_labels(&vault_dir, &notes);
-
-    Ok(NoteWorkspace {
-        vault_path,
-        labels,
-        notes,
-    })
+    read_workspace(vault_path).map(ordered_workspace)
 }
 
 fn cleanup_unused_assets(vault_dir: &Path, candidate_paths: &[String]) {
@@ -281,6 +262,13 @@ fn new_note_path(vault: &Path, payload: &SaveNotePayload) -> PathBuf {
     candidate
 }
 
+fn write_note(note: &mut Note) -> io::Result<()> {
+    let text = serialize_note_markdown(note);
+    atomic_write(Path::new(&note.path), text.as_bytes())?;
+    note.revision = Some(digest(text));
+    Ok(())
+}
+
 #[tauri::command]
 pub fn save_note(vault_path: String, payload: SaveNotePayload) -> Result<Note, String> {
     let _guard = WRITES.lock().map_err(|e| e.to_string())?;
@@ -342,10 +330,7 @@ pub fn save_note(vault_path: String, payload: SaveNotePayload) -> Result<Note, S
         updated_at: now,
     };
 
-    let serialized = serialize_note_markdown(&note);
-    note.revision = Some(digest(&serialized));
-    atomic_write(&target_path, serialized.as_bytes())
-        .map_err(|e| format!("写入笔记失败 {}: {e}", target_path.display()))?;
+    write_note(&mut note).map_err(|e| format!("写入笔记失败 {}: {e}", target_path.display()))?;
 
     let removed_images: Vec<String> = previous_images
         .into_iter()
@@ -419,82 +404,59 @@ pub fn save_labels(vault_path: String, labels: Vec<String>) -> Result<Vec<String
     Ok(cleaned)
 }
 
+fn replace_label(labels: &mut Vec<String>, old: &str, replacement: Option<&str>) {
+    let Some(name) = replacement else {
+        labels.retain(|label| label != old);
+        return;
+    };
+    let mut seen = BTreeSet::new();
+    labels.retain_mut(|label| {
+        if label == old {
+            name.clone_into(label);
+        }
+        seen.insert(label.clone())
+    });
+}
+
+fn change_label(vault_path: String, old: &str, replacement: Option<&str>) -> Result<NoteWorkspace, String> {
+    let _guard = WRITES.lock().map_err(|e| e.to_string())?;
+    let mut workspace = read_workspace(vault_path)?;
+    let action = if replacement.is_some() { "更新" } else { "移除" };
+    // Preserve the write order without changing how ties are resolved on reload.
+    let mut affected: Vec<_> = workspace.notes.iter_mut()
+        .filter(|note| note.labels.iter().any(|label| label == old))
+        .collect();
+    affected.sort_by_key(|note| note_order(note));
+    for note in affected {
+        replace_label(&mut note.labels, old, replacement);
+        note.updated_at = now_millis();
+        write_note(note).map_err(|e| format!("{action}笔记标签失败: {e}"))?;
+    }
+    // Labels inferred only from notes do not yet have a slot in labels.json.
+    if let Some(name) = replacement {
+        workspace.labels.push(name.to_owned());
+    }
+    replace_label(&mut workspace.labels, old, replacement);
+    write_labels_file(Path::new(&workspace.vault_path), &workspace.labels)?;
+    Ok(ordered_workspace(workspace))
+}
+
 #[tauri::command]
 pub fn rename_label(
     vault_path: String,
     old_name: String,
     new_name: String,
 ) -> Result<NoteWorkspace, String> {
-    let vault_dir = PathBuf::from(&vault_path);
-    let _guard = WRITES.lock().map_err(|e| e.to_string())?;
-    let trimmed_new = new_name.trim().to_string();
-    if trimmed_new.is_empty() {
-        return Err("标签名称不能为空".to_string());
+    let name = new_name.trim();
+    if name.is_empty() {
+        return Err("标签名称不能为空".into());
     }
-
-    let mut notes = load_all_notes(&vault_dir);
-    for note in &mut notes {
-        if note.labels.iter().any(|l| l == &old_name) {
-            let mut next_labels = Vec::new();
-            let mut seen = BTreeSet::new();
-            for l in &note.labels {
-                let mapped = if l == &old_name {
-                    trimmed_new.clone()
-                } else {
-                    l.clone()
-                };
-                if seen.insert(mapped.clone()) {
-                    next_labels.push(mapped);
-                }
-            }
-            note.labels = next_labels;
-            note.updated_at = now_millis();
-            let serialized = serialize_note_markdown(note);
-            atomic_write(Path::new(&note.path), serialized.as_bytes()).map_err(|e| format!("更新笔记标签失败: {e}"))?;
-        }
-    }
-
-    let mut labels = read_labels_file(&vault_dir);
-    let mut next_order = Vec::new();
-    let mut seen = BTreeSet::new();
-    for l in labels.drain(..) {
-        let mapped = if l == old_name {
-            trimmed_new.clone()
-        } else {
-            l
-        };
-        if seen.insert(mapped.clone()) {
-            next_order.push(mapped);
-        }
-    }
-    if seen.insert(trimmed_new.clone()) {
-        next_order.push(trimmed_new);
-    }
-    write_labels_file(&vault_dir, &next_order)?;
-
-    load_workspace(vault_path)
+    change_label(vault_path, &old_name, Some(name))
 }
 
 #[tauri::command]
 pub fn delete_label(vault_path: String, name: String) -> Result<NoteWorkspace, String> {
-    let _guard = WRITES.lock().map_err(|e| e.to_string())?;
-    let vault_dir = PathBuf::from(&vault_path);
-    let mut notes = load_all_notes(&vault_dir);
-    for note in &mut notes {
-        let prev_len = note.labels.len();
-        note.labels.retain(|l| l != &name);
-        if note.labels.len() != prev_len {
-            note.updated_at = now_millis();
-            let serialized = serialize_note_markdown(note);
-            atomic_write(Path::new(&note.path), serialized.as_bytes()).map_err(|e| format!("移除笔记标签失败: {e}"))?;
-        }
-    }
-
-    let mut labels = read_labels_file(&vault_dir);
-    labels.retain(|l| l != &name);
-    write_labels_file(&vault_dir, &labels)?;
-
-    load_workspace(vault_path)
+    change_label(vault_path, &name, None)
 }
 
 #[tauri::command]
@@ -560,6 +522,37 @@ mod tests {
         assert_eq!(ws.labels, vec!["工作"]);
         assert_eq!(fs::read_to_string(custom.join("example.md")).unwrap(), note);
         fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn edits_only_matching_labels_and_returns_the_reloaded_workspace() {
+        let root = std::env::temp_dir().join(Uuid::new_v4().to_string());
+        fs::create_dir(&root).unwrap();
+        let vault = root.to_string_lossy().into_owned();
+        let untouched = "未知文件头\r\n\r\n## 保留换行\r\n";
+        let active = "---\nlabels: [新, 中, 旧]\nupdatedAt: 1\n---\n在用";
+        let trash = "---\nlabels: [旧, 中, 新]\ntrashed: true\nupdatedAt: 2\n---\n回收站";
+        fs::write(root.join("other.md"), untouched).unwrap();
+        fs::write(root.join("a.md"), active).unwrap();
+        fs::write(root.join("b.md"), trash).unwrap();
+        save_labels(vault.clone(), vec!["旧".into(), "中".into(), "新".into()]).unwrap();
+        assert!(rename_label(vault.clone(), "旧".into(), "  ".into()).is_err());
+        assert_eq!(fs::read_to_string(root.join("a.md")).unwrap(), active);
+        let check = |workspace: NoteWorkspace, labels: &[&str]| {
+            assert_eq!(workspace.labels, labels);
+            let actual = load_workspace(vault.clone()).unwrap();
+            assert_eq!(serde_json::to_value(&workspace).unwrap(), serde_json::to_value(actual).unwrap());
+            assert_eq!(workspace.notes.len(), 3);
+            for note in workspace.notes.iter().filter(|n| n.id != "other") {
+                assert_eq!(note.labels, labels);
+                assert_eq!(note.trashed, note.id == "b");
+                assert!(note.updated_at > 2);
+            }
+            assert_eq!(fs::read_to_string(root.join("other.md")).unwrap(), untouched);
+        };
+        check(rename_label(vault.clone(), "旧".into(), " 新 ".into()).unwrap(), &["新", "中"]);
+        check(delete_label(vault.clone(), "新".into()).unwrap(), &["中"]);
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

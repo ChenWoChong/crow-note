@@ -81,7 +81,7 @@ pub(crate) fn prepare(app_data: &Path) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::commands::vault::{ensure_default_vault, load_all_notes};
+    use crate::commands::vault::{ensure_default_vault, load_workspace};
 
     #[test]
     fn demo_is_isolated_and_never_repopulates_an_existing_directory() {
@@ -90,7 +90,8 @@ mod tests {
         let app_data = base.join("application-support");
         let demo = app_data.join("Demo");
         prepare(&app_data).unwrap();
-        let notes = load_all_notes(&demo);
+        let load = || load_workspace(demo.to_string_lossy().into_owned()).unwrap().notes;
+        let notes = load();
         assert!(notes.len() > 8 && notes[0].pinned);
         assert!(notes[0].content.contains("**声音地图**"));
         assert!(notes.iter().any(|n| n.is_checklist));
@@ -104,7 +105,7 @@ mod tests {
             fs::remove_file(note.path).unwrap();
         }
         prepare(&app_data).unwrap();
-        assert!(load_all_notes(&demo).is_empty());
+        assert!(load().is_empty());
         assert!(fs::read_dir(device).unwrap().next().is_none());
         fs::remove_dir_all(base).unwrap();
     }

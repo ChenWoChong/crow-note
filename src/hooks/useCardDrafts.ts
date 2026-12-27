@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useSyncExternalStore } from 'react'
 import { APP_SLUG } from '../lib/brand'
 import { hasCardContent } from '../lib/notes'
+import { replaceLabel, sameNoteData } from '../lib/workspace'
 import type { AppRoute, Note, SaveNotePayload } from '../types/note'
 
 type Draft = SaveNotePayload & { updatedAt?: number, draftPosition?: number }
@@ -196,17 +197,22 @@ export function useCardDrafts(vaultPath: string | null, route: AppRoute) {
   }, [finish, reserved, store])
 
   function changeLabel(before: Note[], after: Note[], old: string, replacement?: string) {
+    if (!store.snapshot().cards.length) return
     update(stack => stack.map(card => {
-      // A label edit must not make a draft based on an older cloud version current.
-      const previous = before.find(n => n.path === card.path)
-      const saved = after.find(n => n.path === card.path)
-      const current = previous && previous.updatedAt === card.updatedAt && previous.revision === card.revision
-      return {
-        ...card,
-        ...(current && saved && { revision: saved.revision, updatedAt: saved.updatedAt }),
-        labels: [...new Set(card.labels.flatMap(label =>
-          label === old ? (replacement ? [replacement] : []) : [label]))],
+      const labels = replaceLabel(card.labels, old, replacement)
+      const previous = card.path && before.find(n => n.path === card.path && n.id === card.id)
+      let next = labels === card.labels ? card : { ...card, labels }
+      // Never adopt an external edit that happened during the label operation.
+      if (previous && previous.labels.includes(old) && previous.updatedAt === card.updatedAt &&
+        previous.revision === card.revision) {
+        const saved = after.find(n => n.path === card.path)
+        const expected = { ...previous, labels: replaceLabel(previous.labels, old, replacement) }
+        if (saved && sameNoteData(saved, expected)) {
+          next = { ...next, revision: saved.revision, updatedAt: saved.updatedAt }
+        }
       }
+      if (reserved.has(card)) reserved.add(next)
+      return next
     }))
   }
 

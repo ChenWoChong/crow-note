@@ -9,16 +9,14 @@ interface EditLabelsModalProps {
   labels: string[]
   onClose: () => void
   onCreateLabel: (name: string) => Promise<void>
-  onRenameLabel: (oldName: string, newName: string) => Promise<void>
-  onDeleteLabel: (name: string) => Promise<void>
+  onChangeLabel: (name: string, replacement: string | null) => Promise<void>
 }
 
 export function EditLabelsModal({
   labels,
   onClose,
   onCreateLabel,
-  onRenameLabel,
-  onDeleteLabel,
+  onChangeLabel,
 }: EditLabelsModalProps) {
   const [newLabel, setNewLabel] = useState('')
   const [editingLabel, setEditingLabel] = useState<string | null>(null)
@@ -70,7 +68,7 @@ export function EditLabelsModal({
     setConfirmMerge(false)
     void save(async () => {
       if (oldName) {
-        if (clean !== oldName) await onRenameLabel(oldName, clean)
+        if (clean !== oldName) await onChangeLabel(oldName, clean)
         setEditingLabel(null)
       } else {
         await onCreateLabel(clean)
@@ -243,7 +241,7 @@ export function EditLabelsModal({
           onCancel={() => setPendingDelete(null)}
           onConfirm={() => {
             void save(async () => {
-              await onDeleteLabel(pendingDelete)
+              await onChangeLabel(pendingDelete, null)
               if (editingLabel === pendingDelete) setEditingLabel(null)
             })
             setPendingDelete(null)

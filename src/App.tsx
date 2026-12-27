@@ -88,8 +88,7 @@ export function App() {
     deleteForever,
     emptyTrash,
     addLabel,
-    renameLabel,
-    deleteLabel,
+    changeLabel,
     attachImageFromFile,
   } = useNoteVault()
 
@@ -934,8 +933,7 @@ export function App() {
           labels={labels}
           onClose={() => setEditLabelsOpen(false)}
           onCreateLabel={addLabel}
-          onRenameLabel={renameLabel}
-          onDeleteLabel={deleteLabel}
+          onChangeLabel={changeLabel}
         />
       ) : null}
 
