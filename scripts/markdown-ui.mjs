@@ -1109,6 +1109,26 @@ test('全选跳过修改稿，保护分区重排，回收站禁止快捷修改�
   assert.equal(restored.pinned || restored.trashed, false)
 })
 
+test('卡片首页留白拖选可批量选择，Esc 清除选框和选择状态', async t => {
+  const page = await open(t, { mode: 'grid', content: '## Prerequisites\n\n短卡内容', extra: 2 })
+  assert.equal(await page.locator('.cn-header').evaluate(el => el.getBoundingClientRect().height), 52)
+  const first = await page.locator('article[data-note-id="0"]').boundingBox()
+  const second = await page.locator('article[data-note-id="1"]').boundingBox()
+  assert.ok(first && second)
+  await page.mouse.move(first.x + 4, first.y + first.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(second.x + second.width - 6, second.y + second.height / 2, { steps: 8 })
+  assert.equal(await page.locator('.cn-main').getAttribute('data-selecting'), '')
+  assert.equal(await page.locator('.cn-card-marquee').isVisible(), true)
+  await page.mouse.up()
+  await page.locator('.cn-header--selection').waitFor()
+  assert.ok(await page.locator('article.is-selected').count() >= 2)
+  await page.keyboard.press('Escape')
+  await page.locator('.cn-header--selection').waitFor({ state: 'hidden' })
+  assert.equal(await page.locator('article.is-selected').count(), 0)
+  assert.equal(await page.locator('.cn-main[data-selecting]').count(), 0)
+})
+
 test('默认排序只在聚焦笔记所在分区移动，其他排序禁止重排', async t => {
   const page = await open(t, { mode: 'grid', extra: 1, first: { pinned: true } })
   const orders = () => page.evaluate(() => JSON.parse(localStorage.getItem('crow-test-note:browser-workspace-v1'))

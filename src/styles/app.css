@@ -292,7 +292,7 @@ body,
   --radius-md: var(--cn-radius-pill);
   --cn-sidebar-width: var(--cn-sidebar-open);
   --cn-sidebar-visible: var(--cn-sidebar-width);
-  --cn-header-height: 56px;
+  --cn-header-height: 52px;
   --cn-sidebar-motion: 160ms cubic-bezier(0.4, 0, 0.2, 1);
   --cn-composer-width: 760px;
   display: flex;
@@ -372,6 +372,7 @@ body,
   user-select: none;
   z-index: 25;
   background: var(--cn-bg);
+  border-bottom: 1px solid var(--cn-divider);
 }
 
 .cn-header-left {
