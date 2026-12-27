@@ -7,7 +7,9 @@ use super::{
 };
 use serde::{Deserialize, Serialize};
 use std::{
+    cell::OnceCell,
     collections::{BTreeMap, BTreeSet},
+    ops::Bound::{Excluded, Unbounded},
     time::{SystemTime, UNIX_EPOCH},
 };
 use uuid::Uuid;
@@ -150,6 +152,7 @@ pub struct Objects {
     bucket: Box<dyn ObjectStore>,
     workspace: String,
     index: Index,
+    heads: OnceCell<BTreeMap<i64, String>>,
     index_hash: Option<String>,
     staged: Vec<String>,
     writes: i64,
@@ -206,6 +209,7 @@ impl Objects {
             bucket,
             workspace,
             index: Index::default(),
+            heads: OnceCell::new(),
             index_hash: None,
             staged: vec![],
             writes: 0,
@@ -232,6 +236,17 @@ impl Objects {
 
     fn key(&self, kind: &str, value: impl std::fmt::Display) -> String {
         object_key(&self.workspace, kind, value)
+    }
+
+    // Pages and their document downloads share one ordered view of the snapshot.
+    fn heads(&self) -> &BTreeMap<i64, String> {
+        self.heads.get_or_init(|| {
+            self.index
+                .items
+                .iter()
+                .filter_map(|(id, items)| Some((items.last()?.seq, id.clone())))
+                .collect()
+        })
     }
 
     fn marker(&self, generation: i64) -> Result<Marker> {
@@ -331,21 +346,16 @@ impl Objects {
 
 impl Backend for Objects {
     fn changes(&self, after: i64) -> Result<Page> {
-        let mut changes: Vec<_> = self
-            .index
-            .items
-            .iter()
-            .filter_map(|(id, history)| {
-                let current = history.last()?;
-                (current.seq > after).then(|| Change {
-                    id: id.clone(),
-                    seq: current.seq,
-                    hash: current.hash.clone(),
-                })
+        let changes = self
+            .heads()
+            .range((Excluded(after), Unbounded))
+            .take(100)
+            .map(|(&seq, id)| Change {
+                id: id.clone(),
+                seq,
+                hash: self.index.items[id].last().and_then(|r| r.hash.clone()),
             })
             .collect();
-        changes.sort_by_key(|v| v.seq);
-        changes.truncate(100);
         Ok(Page {
             workspace: self.workspace.clone(),
             changes,
@@ -380,12 +390,13 @@ impl Backend for Objects {
     }
 
     fn document(&self, seq: i64, hash: &str) -> Result<Document> {
-        let file = self
-            .index
-            .items
-            .values()
-            .flatten()
-            .find(|v| v.seq == seq && v.hash.as_deref() == Some(hash))
+        let revision = match self.heads.get().and_then(|heads| heads.get(&seq)) {
+            Some(id) => self.index.items[id].last(),
+            // An explicit history restore can request a non-current revision.
+            None => self.index.items.values().flatten().find(|r| r.seq == seq),
+        };
+        let file = revision
+            .filter(|r| r.hash.as_deref() == Some(hash))
             .and_then(|r| r.file.as_deref())
             .ok_or("此版本已失效")?;
         Ok(serde_json::from_slice(&self.download(
@@ -444,6 +455,7 @@ impl Backend for Objects {
             (None, String::new(), vec![])
         };
         let at = SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis() as u64;
+        self.heads.take();
         let items = self.index.items.entry(id.to_string()).or_default();
         if body.is_none() || id == "labels" {
             items.clear();

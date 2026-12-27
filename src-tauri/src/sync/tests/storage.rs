@@ -79,6 +79,70 @@ fn independent_store_uses_the_same_versions_and_atomic_publication() -> Result<(
 }
 
 #[test]
+fn large_vault_pages_and_documents_follow_the_same_snapshot() -> Result<()> {
+    let data = Memory::default();
+    let mut writer = Objects::open(Box::new(data.clone()), None, 0)?;
+    let workspace = writer.changes(0)?.workspace;
+    let count = 4096;
+    let body = |i: usize| format!(r#"{{"path":"{i}.md","text":"v{i}","assets":{{}}}}"#);
+    let mut expected = vec![];
+    for i in 0..count {
+        expected.push(writer.commit(&digest(i.to_string()), 0, Some(&body(i)))?);
+    }
+    writer.finish()?;
+    let mut reader = Objects::open(Box::new(data), Some(&workspace), 0)?;
+    let start = std::time::Instant::now();
+    let mut cursor = 0;
+    let mut seen = 0;
+    loop {
+        let page = reader.changes(cursor)?.changes;
+        if page.is_empty() {
+            break;
+        }
+        assert_eq!(page.len(), (count - seen).min(100));
+        for item in page {
+            assert_eq!(item.id, expected[seen].id);
+            assert_eq!(item.seq, expected[seen].seq);
+            assert_eq!(
+                reader.document(item.seq, &item.hash.unwrap())?.text,
+                format!("v{seen}")
+            );
+            cursor = item.seq;
+            seen += 1;
+        }
+    }
+    assert_eq!(seen, count);
+    eprintln!(
+        "paged and checked {count} documents in {:?}",
+        start.elapsed()
+    );
+    let first = &expected[0];
+    let last = &expected[count - 1];
+    let edited = reader.commit(&first.id, first.seq, Some(&body(count)))?;
+    let removed = reader.commit(&last.id, last.seq, None)?;
+    reader.finish()?;
+    let page = reader.changes(cursor)?.changes;
+    assert_eq!(page.len(), 2);
+    assert_eq!(page[0].seq, edited.seq);
+    assert_eq!(page[1].seq, removed.seq);
+    assert!(page[1].hash.is_none());
+    assert_ne!(reader.changes(0)?.changes[0].id, first.id);
+    assert_eq!(
+        reader
+            .document(first.seq, first.hash.as_ref().unwrap())?
+            .text,
+        "v0"
+    );
+    assert!(reader
+        .document(edited.seq, first.hash.as_ref().unwrap())
+        .is_err());
+    assert!(reader
+        .document(last.seq, last.hash.as_ref().unwrap())
+        .is_err());
+    Ok(())
+}
+
+#[test]
 fn own_notifications_advance_in_order_without_reading_the_vault() -> Result<()> {
     let root = Sandbox::new();
     let mut service = Objects::open(Box::new(Memory::default()), None, 0)?;
