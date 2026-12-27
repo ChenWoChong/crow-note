@@ -4397,12 +4397,12 @@ body,
   border-radius: 6px;
 }
 
-/* The document and its own controls remain separate accessibility targets. */
+/* A visible, separate opener leaves the Markdown and task controls reachable. */
 .cn-ios .cn-ios-open {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
+  flex: 1;
+  min-width: 0;
+  justify-content: flex-start;
+  font-variant-numeric: tabular-nums;
 }
 
 .cn-ios-preview:has(.cn-ios-card-title:last-child) { justify-content: flex-start; }

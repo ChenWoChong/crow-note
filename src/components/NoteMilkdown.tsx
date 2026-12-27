@@ -3,7 +3,7 @@ import { MarkdownTools } from './MarkdownTools'
 import { orderedListAttrs } from '../lib/markdown'
 import { markdownCodeConfig } from '../lib/markdownCode'
 import type { DraftPlace } from '../hooks/useCardDrafts'
-import { pasteTasks, taskKey, taskListPlugins, toggleTasks, type ChangeTask } from '../lib/markdownTasks'
+import { adjacentTask, pasteTasks, stepTask, taskInput, taskKey, taskListPlugins, toggleTasks, type ChangeTask } from '../lib/markdownTasks'
 import { imageBlockSchema } from '@milkdown/kit/component/image-block'
 import { Crepe } from '@milkdown/crepe'
 import '@milkdown/crepe/theme/common/style.css'
@@ -50,7 +50,7 @@ import {
   useRef,
   type KeyboardEvent as ReactKeyboardEvent,
 } from 'react'
-import { hasPrimaryModifier, isComposing } from '../lib/shortcuts'
+import { hasPrimaryModifier, isComposing, isTaskShortcut } from '../lib/shortcuts'
 
 export type NoteFormatAction =
   | `h${1 | 2 | 3 | 4 | 5 | 6}`
@@ -64,6 +64,8 @@ export type NoteFormatAction =
   | 'table'
   | 'divider'
   | 'task'
+  | 'taskUp'
+  | 'taskDown'
   | 'bullet'
   | 'ordered'
   | 'quote'
@@ -77,6 +79,8 @@ export interface EditorFormat {
   marks: string[]
   canUndo: boolean
   canRedo: boolean
+  canMoveTaskUp: boolean
+  canMoveTaskDown: boolean
 }
 
 function readFormat(state: EditorState): EditorFormat {
@@ -94,6 +98,8 @@ function readFormat(state: EditorState): EditorFormat {
     marks,
     canUndo: undoDepth(state) > 0,
     canRedo: redoDepth(state) > 0,
+    canMoveTaskUp: adjacentTask($from, -1) != null,
+    canMoveTaskDown: adjacentTask($from, 1) != null,
   }
 }
 
@@ -309,6 +315,10 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
           case 'task':
             crepe.editor.action(ctx => toggleTasks(ctx.get(editorViewCtx)))
             break
+          case 'taskUp':
+          case 'taskDown':
+            crepe.editor.action(ctx => stepTask(ctx.get(editorViewCtx), action === 'taskUp' ? -1 : 1, true))
+            break
           case 'bullet':
             crepe.editor.action(callCommand(wrapInBulletListCommand.key))
             break
@@ -505,7 +515,7 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
           ...(history && { scrollThreshold: inset, scrollMargin: inset }),
           // Let the browser select read-only text. ProseMirror otherwise
           // interprets the second card click as a word-selection gesture.
-          ...(readOnly && { handleDOMEvents: { mousedown: () => true } }),
+          handleDOMEvents: readOnly ? { mousedown: () => true } : mobile ? { beforeinput: taskInput } : {},
         },
         view: view => {
           if (!readOnly) syncFormat(view.state)
@@ -532,6 +542,7 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
         // Focusing a list must never rewrite a file or create a draft.
         crepe.editor.action(ctx => {
           const view = ctx.get(editorViewCtx)
+          if (mobile && readOnly) view.dom.removeAttribute('role')
           view.dispatch(view.state.tr.setMeta('addToHistory', false))
         })
         initialized = true
@@ -655,6 +666,12 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
       if ((event.target as Element).closest('.cm-editor')) return
 
       const code = event.code
+      if (mobile && isTaskShortcut(event.nativeEvent)) {
+        event.preventDefault()
+        event.stopPropagation()
+        runAction('task')
+        return
+      }
       if (!event.defaultPrevented && !(event.target as Element).closest('button')
         && ['Enter', 'NumpadEnter', 'Backspace', 'KeyO', 'KeyP'].includes(code)
         && crepeRef.current?.editor.action(ctx => taskKey(ctx.get(editorViewCtx), event.nativeEvent))) {

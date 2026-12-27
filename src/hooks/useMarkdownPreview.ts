@@ -7,7 +7,7 @@ export function searchPattern(needle: string) {
   return new RegExp(`(${escaped})`, 'gi')
 }
 
-export function useMarkdownPreview(note: Note, expanded: boolean, searchQuery: string) {
+export function useMarkdownPreview(note: Note, expanded: boolean, searchQuery: string, covered = false) {
   const [nearby, setNearby] = useState(false)
   const bodyRef = useRef<HTMLDivElement>(null)
 
@@ -16,11 +16,10 @@ export function useMarkdownPreview(note: Note, expanded: boolean, searchQuery: s
   const hasBody = Boolean(note.content)
   useLayoutEffect(() => {
     const body = bodyRef.current
-    if (!body) return
+    // The keyboard can pan the inert feed behind a document. Resume with
+    // a fresh intersection for every card, including a newly saved one.
+    if (!body || covered) return
     const observer = new IntersectionObserver(entries => {
-      // The keyboard can pan an inert feed to the top behind a full-screen
-      // document. Preserve the actual reading viewport until it returns.
-      if (body.closest('.cn-ios-stack[inert]')) return
       const visible = entries.at(-1)?.isIntersecting ?? false
       if (!visible && body.firstElementChild) {
         if (body.matches(':focus-within') || window.getSelection()?.containsNode(body, true)) return
@@ -30,7 +29,7 @@ export function useMarkdownPreview(note: Note, expanded: boolean, searchQuery: s
     }, { root: body.closest('.cn-main, .cn-ios-scroll'), rootMargin: '600px 0px' })
     observer.observe(body)
     return () => observer.disconnect()
-  }, [hasBody])
+  }, [hasBody, covered])
 
   // Highlight rendered text, including CodeMirror, without mutating either
   // editor's DOM or putting a mark in the Markdown.

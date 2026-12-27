@@ -25,6 +25,7 @@ interface RowProps {
   note: Note
   vault: Vault
   revealed: boolean
+  covered: boolean
   reveal: (open: boolean) => void
   more: () => void
   confirmDelete: () => void
@@ -105,7 +106,7 @@ function useReveal(revealed: boolean, reveal: RowProps['reveal'], more: () => vo
   }
 }
 
-export function NoteRow({ vault, note, revealed, reveal, more, confirmDelete }: RowProps) {
+export function NoteRow({ vault, note, covered, revealed, reveal, more, confirmDelete }: RowProps) {
   const swipe = useReveal(revealed, reveal, more)
   const { searchQuery } = vault
   const selected = vault.selectedIds.includes(note.id)
@@ -114,7 +115,7 @@ export function NoteRow({ vault, note, revealed, reveal, more, confirmDelete }: 
   const [clipped, setClipped] = useState<'body' | 'other' | null>(null)
   const card = useRef<HTMLDivElement>(null)
   const open = () => vault.setActiveNoteId(note.id)
-  const { bodyRef, renderBody, hasBody } = useMarkdownPreview(note, expanded, searchQuery)
+  const { bodyRef, renderBody, hasBody } = useMarkdownPreview(note, expanded, searchQuery, covered)
   const toggleTask = useCardTasks(note, vault.patchNote)
   const markdown = expanded ? note.content : note.content.slice(0, maxPreview)
   const plain = stripMarkdownSyntax(note.content.slice(0, 240))
@@ -179,9 +180,12 @@ export function NoteRow({ vault, note, revealed, reveal, more, confirmDelete }: 
       <div ref={card} className="cn-ios-card" data-expanded={expanded} data-clipped={clipped} inert={vault.selecting}
         {...swipe} style={{ backgroundColor: surface, ...swipe.style }}>
         <div className="cn-ios-card-meta">
-          {note.pinned && <span>置顶 ·</span>}
-          <time>{Number.isFinite(new Date(note.createdAt).getTime()) ? noteTime(note.createdAt) : '时间未知'}</time>
-          {note.archived && !note.trashed && <span>已归档</span>}
+          <button className="cn-ios-open" onClick={open}
+            aria-label={(note.title || plain).slice(0, 60) || (note.images.length ? '图片笔记' : '无标题笔记')}>
+            {note.pinned && <span>置顶 ·</span>}
+            <time>{Number.isFinite(new Date(note.createdAt).getTime()) ? noteTime(note.createdAt) : '时间未知'}</time>
+            {note.archived && !note.trashed && <span>已归档</span>}
+          </button>
           {!vault.selecting && <IconButton label="更多操作" icon={Ellipsis} onClick={more} />}
         </div>
         {note.images.length > 0 && <Photos images={note.images} preview />}
@@ -191,8 +195,6 @@ export function NoteRow({ vault, note, revealed, reveal, more, confirmDelete }: 
           if (selection && !selection.isCollapsed && event.currentTarget.contains(selection.anchorNode)) return
           open()
         }}>
-          <button className="cn-ios-open" onClick={open}
-            aria-label={(note.title || plain).slice(0, 60) || (note.images.length ? '图片笔记' : '无标题笔记')} />
           {note.title && <h2 className="cn-ios-card-title">{highlight(note.title, searchQuery)}</h2>}
           {hasBody && (
             <div className="cn-ios-brief" ref={bodyRef}>

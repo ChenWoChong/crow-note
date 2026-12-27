@@ -177,6 +177,16 @@ function enterTask(view: EditorView, backspace: boolean) {
   })
 }
 
+// iOS can send a cancellable beforeinput without a physical keydown.
+export function taskInput(view: EditorView, event: InputEvent) {
+  if (event.isComposing || view.composing || !event.cancelable || !view.editable ||
+    (event.target as Element).closest('.cm-editor, input, textarea')) return false
+  if (event.inputType !== 'insertParagraph' && event.inputType !== 'deleteContentBackward') return false
+  if (!enterTask(view, event.inputType === 'deleteContentBackward')) return false
+  event.preventDefault()
+  return true
+}
+
 function moveTask(view: EditorView, from: number, to: number) {
   const { state, dispatch } = view
   const a = state.doc.resolve(from)
@@ -191,21 +201,32 @@ function moveTask(view: EditorView, from: number, to: number) {
 }
 
 export function taskKey(view: EditorView, event: KeyboardEvent) {
-  const { state, dispatch } = view
-  const { $from } = state.selection
+  const { $from } = view.state.selection
   if (!taskParent($from) || event.altKey) return false
   if (!event.metaKey && !event.ctrlKey) {
     return (event.key === 'Enter' || event.key === 'Backspace') && !event.shiftKey && enterTask(view, event.key === 'Backspace')
   }
   const direction = event.code === 'KeyO' ? 1 : event.code === 'KeyP' ? -1 : 0
   if (!direction) return false
+  stepTask(view, direction, event.shiftKey)
+  return true
+}
+
+export function adjacentTask($from: ResolvedPos, direction: 1 | -1) {
+  if (!taskParent($from)) return
   const list = $from.node(-2)
   const index = $from.index(-2) + direction
-  if (index < 0 || index >= list.childCount || list.child(index).attrs.checked == null) return true
-  const to = $from.posAtIndex(index, $from.depth - 2)
-  if (event.shiftKey) moveTask(view, $from.before(-1), to)
+  if (index < 0 || index >= list.childCount || list.child(index).attrs.checked == null) return
+  return $from.posAtIndex(index, $from.depth - 2)
+}
+
+export function stepTask(view: EditorView, direction: 1 | -1, move: boolean) {
+  const { state, dispatch } = view
+  const { $from } = state.selection
+  const to = adjacentTask($from, direction)
+  if (to == null) return
+  if (move) moveTask(view, $from.before(-1), to)
   else dispatch(state.tr.setSelection(TextSelection.create(state.doc, to + 2)).scrollIntoView())
-  return true
 }
 
 export function pasteTasks(view: EditorView, text: string, parse: (value: string) => ProseNode) {

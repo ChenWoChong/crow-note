@@ -141,7 +141,7 @@ export function Feed({ vault, covered, children }: { vault: Vault; covered: bool
           <section key={title} className="cn-ios-feed">
             {title && <h2 className="cn-ios-section">{title}</h2>}
             {group.map((note) => (
-              <NoteRow key={note.id} vault={vault} note={note} revealed={!vault.selecting && revealed === note.id}
+              <NoteRow key={note.id} covered={covered} vault={vault} note={note} revealed={!vault.selecting && revealed === note.id}
                 reveal={(open) => setRevealed(open ? note.id : null)}
                 more={() => { setRevealed(null); setActions(note.id) }}
                 confirmDelete={() => setConfirmation(note)} />

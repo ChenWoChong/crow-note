@@ -1,5 +1,5 @@
 import {
-  ChevronLeft, Ellipsis, Hash, ImagePlus, KeyboardOff, ListChecks, Palette,
+  ArrowDown, ArrowUp, ChevronLeft, Ellipsis, Hash, ImagePlus, KeyboardOff, ListChecks, ListTree, Palette,
   Pin, Redo2, RotateCcw, Trash2, Type, Undo2,
 } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
@@ -12,7 +12,8 @@ import {
   checklistToMarkdown, getNoteSurface,
   markdownToChecklist,
 } from '../lib/notes'
-import { hasPrimaryModifier, isComposing, isTaskShortcut } from '../lib/shortcuts'
+import { markdownParser } from '../lib/markdownIndex'
+import { hasPrimaryModifier, isComposing } from '../lib/shortcuts'
 import type { Note } from '../types/note'
 import type { Creation } from './captureActions'
 import { BottomBar, IconButton } from './Controls'
@@ -36,10 +37,25 @@ interface EditorProps extends Creation {
   close: (savedId?: string) => void
 }
 
+// Only a flat task document can round-trip through the two text areas.
+// A legacy frontmatter flag alone says nothing about today's Markdown body.
+function flatTasks(text: string) {
+  return !!text.trim() && text.trimEnd().split(/\r?\n/).every(line => /^[-*] \[[ xX]\](?: |$)/.test(line))
+}
+
+function singlePlainLine(content: string) {
+  if (!content.trim()) return true
+  if (/[\r\n]/.test(content.trimEnd())) return false
+  const [node] = markdownParser.parse(content).children
+  return node?.type === 'paragraph' && node.children.every(child => child.type === 'text')
+}
+
 export function Editor({ vault, note, initial, files, resume, mode, close }: EditorProps) {
   const { draft, editor, read, readOnly, change, status, save, savedNote, images, hasContent } = useDraft(vault, initial, note)
   const [format, setFormat] = useState(false)
   const [converted, setConverted] = useState(false)
+  const [grouped, setGrouped] = useState(() => !note && initial.isChecklist && flatTasks(initial.content))
+  const canGroup = !grouped && flatTasks(draft.content)
   const [selection, setSelection] = useState<EditorFormat>()
   const [panel, setPanel] = useState<Panel>(readOnly || mode === 'edit' ? null : mode ?? null)
   const [busy, setBusy] = useState(false)
@@ -94,18 +110,30 @@ export function Editor({ vault, note, initial, files, resume, mode, close }: Edi
   }, [draft.title])
 
   const focusBody = () => {
-    if (draft.isChecklist) scroll.current?.querySelector<HTMLTextAreaElement>('.cn-ios-task-group textarea')?.focus()
+    if (grouped) scroll.current?.querySelector<HTMLTextAreaElement>('.cn-ios-task-group textarea')?.focus()
     else editor.current?.focus()
   }
 
-  const convert = () => {
-    const { isChecklist, content } = read()
+  const showGroups = (enabled: boolean) => {
+    setGrouped(enabled)
     setConverted(true)
-    change({
-      content: isChecklist ? checklistToMarkdown(content) : markdownToChecklist(content),
-      isChecklist: !isChecklist,
-    })
     setFormat(false)
+  }
+  const convert = () => {
+    const { content } = read()
+    if (grouped) {
+      change({ content: checklistToMarkdown(content), isChecklist: false })
+      showGroups(false)
+    } else if (canGroup) {
+      showGroups(true)
+    } else if (singlePlainLine(content)) {
+      // Keep the one-step phone shortcut for a new or single plain line.
+      change({ content: markdownToChecklist(content) || '- [ ] ', isChecklist: true })
+      showGroups(true)
+    } else {
+      editor.current?.exec('task')
+      editor.current?.focus()
+    }
   }
 
   const summary = readOnly ? '回收站 · 只读' : images.uploading ? '正在添加图片…'
@@ -123,10 +151,6 @@ export function Editor({ vault, note, initial, files, resume, mode, close }: Edi
           if (event.key === 'Enter' || event.code === 'KeyS') {
             event.preventDefault()
             if (note || hasContent) void finish('save')
-          }
-          if (!readOnly && isTaskShortcut(event.nativeEvent)) {
-            event.preventDefault()
-            convert()
           }
         }}>
         <header className="cn-ios-header">
@@ -166,14 +190,14 @@ export function Editor({ vault, note, initial, files, resume, mode, close }: Edi
                     event.preventDefault()
                     focusBody()
                   }} />}
-            {draft.isChecklist ? (
+            {grouped ? (
               <TouchChecklist initial={draft.content} autoFocus={!note || converted || mode === 'edit'} readOnly={readOnly}
-                onChange={(content) => change({ content })} />
+                onChange={(content) => change({ content, isChecklist: true })} />
             ) : (
               <NoteMilkdown ref={editor} mobile notePath={note?.path} initialValue={draft.content} resume={resume}
                 autoFocus={converted || mode === 'edit' || (!note && !files)} readOnly={readOnly}
                 onFormatChange={setSelection}
-                placeholder={readOnly ? '' : '写下此刻的想法…'} onChange={(content) => change({ content })} />
+                placeholder={readOnly ? '' : '写下此刻的想法…'} onChange={(content) => change({ content, isChecklist: false })} />
             )}
             {draft.images.length > 0 && (
               <Photos images={draft.images} remove={readOnly ? undefined : index =>
@@ -200,19 +224,27 @@ export function Editor({ vault, note, initial, files, resume, mode, close }: Edi
           </BottomBar>
         ) : (
           <div className="cn-ios-tools" onMouseDown={(event) => event.preventDefault()}>
-            {format && !draft.isChecklist && (
+            {format && !grouped && (
               <div className="cn-ios-format">
                 <IconButton label="撤销输入" icon={Undo2} disabled={!selection?.canUndo} onClick={() => editor.current?.undo()} />
                 <IconButton label="重做" icon={Redo2} disabled={!selection?.canRedo} onClick={() => editor.current?.redo()} />
+                {selection?.marks.includes('task') && <>
+                  <IconButton label="上移任务" icon={ArrowUp} disabled={!selection.canMoveTaskUp}
+                    onClick={() => editor.current?.exec('taskUp')} />
+                  <IconButton label="下移任务" icon={ArrowDown} disabled={!selection.canMoveTaskDown}
+                    onClick={() => editor.current?.exec('taskDown')} />
+                </>}
                 <FormatBar onAction={(action) => { editor.current?.exec(action); focusBody() }} />
               </div>
             )}
             <BottomBar label="编辑工具">
               <IconButton label="标签" icon={Hash} onClick={() => setPanel('labels')} />
               <IconButton label="添加图片" icon={ImagePlus} disabled={images.uploading} onClick={() => file.current?.click()} />
-              <IconButton label={draft.isChecklist ? '转为正文' : '转为清单'} icon={ListChecks}
-                aria-pressed={draft.isChecklist} onClick={convert} />
-              {!draft.isChecklist && <IconButton label="格式" icon={Type} aria-pressed={format}
+              <IconButton label={grouped ? '转为正文' : canGroup ? '按完成状态分组' : '转为清单'} icon={ListChecks}
+                aria-pressed={grouped || !!selection?.marks.includes('task')} disabled={!grouped && selection?.inCode}
+                onClick={convert} />
+              {grouped ? <IconButton label="按原顺序编辑" icon={ListTree} onClick={() => showGroups(false)} />
+                : <IconButton label="格式" icon={Type} aria-pressed={format}
                 onClick={() => setFormat(!format)} />}
               <IconButton label="背景色" icon={Palette} aria-pressed={draft.color !== 'default'} onClick={() => setPanel('color')} />
               <IconButton className="cn-ios-dismiss" label="收起键盘" icon={KeyboardOff}
