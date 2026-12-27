@@ -98,7 +98,7 @@ export function Editor({ vault, note, initial, close }: EditorProps) {
           {draft.images.length > 0 && <Photos images={draft.images} />}
           <NoteMilkdown ref={editor} mobile notePath={note?.path} initialValue={initial.content}
             autoFocus={!note} resume={place} placeholder="写下此刻的想法…"
-            onChange={content => change({ content, isChecklist: false })} />
+            onChange={content => change({ content })} />
         </div>
       </div>
     </div>

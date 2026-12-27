@@ -1,11 +1,10 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import type { NoteEditorHandle } from '../components/NoteMilkdown'
+import { useDocumentSave } from '../hooks/useDocumentSave'
 import { hasCardContent } from '../lib/notes'
 import { noteFields } from '../lib/notePayload'
 import type { Note, NoteFields } from '../types/note'
 import type { Vault } from './device'
-
-type SaveState = 'clean' | 'pending' | 'saving' | 'failed'
 
 function localImages(draft: NoteFields, root: string, saving: boolean) {
   const folder = '.crow-note/assets/'
@@ -21,82 +20,22 @@ function localImages(draft: NoteFields, root: string, saving: boolean) {
 
 export function useDraft(vault: Vault, initial: NoteFields, note?: Note) {
   const root = vault.vaultPath ?? ''
-  const [draft, setDraft] = useState(() => localImages(noteFields(initial, { trashed: false }), root, false))
-  const [status, setStatus] = useState<SaveState>('clean')
+  const [start] = useState(() => localImages(noteFields(initial, { trashed: false }), root, false))
   const editor = useRef<NoteEditorHandle>(null)
-  const latest = useRef(draft)
-  const persisted = useRef({ value: draft, note })
-  const backup = useRef<ReturnType<Vault['drafts']['recover']>>(null)
-  const timer = useRef<number | undefined>(undefined)
-  const writing = useRef<Promise<boolean> | null>(null)
-  const { upsertNote: upsert, drafts, clearError } = vault
-  const creating = !note
-  const readOnly = Boolean(note?.trashed)
-
-  const flush = useCallback(() => {
-    window.clearTimeout(timer.current)
-    if (readOnly) return Promise.resolve(true)
-    const snapshot = latest.current
-    const write = async () => {
-      const { value, note: previous } = persisted.current
-      if (previous && value === snapshot) return true
-      if (!previous && !hasCardContent(snapshot)) {
-        setStatus('clean')
-        return true
-      }
-      setStatus('saving')
-      // Resolve identity inside the queue so two quick writes cannot create two files.
-      const saved = previous ? await upsert(previous, snapshot) : await upsert(snapshot)
-      if (!saved) {
-        if (!creating) backup.current = drafts.recover(localImages(snapshot, root, true), backup.current)
-        setStatus('failed')
-        return false
-      }
+  const { drafts, upsertNote, clearError } = vault
+  const { draft, change, status, flush, savedNote } = useDocumentSave({
+    note, initial: start,
+    onDraft: note ? undefined : input => drafts.patch(0, localImages(input, root, true)),
+    onSave: upsertNote,
+    onRecover(input, previous) {
+      if (!input) clearError()
+      return drafts.recover(input && localImages(input, root, true), previous)
+    },
+    onCreated() {
       clearError()
-      if (backup.current) backup.current = drafts.recover(null, backup.current)
-      if (creating) drafts.finish(0)
-      persisted.current = { note: saved, value: snapshot }
-      setStatus(latest.current === snapshot ? 'clean' : 'pending')
-      return true
-    }
-    const task = writing.current ? writing.current.then(write) : write()
-    writing.current = task
-    void task.finally(() => { if (writing.current === task) writing.current = null })
-    return task
-  }, [creating, drafts, root, readOnly, upsert, clearError])
+      drafts.finish(0)
+    },
+  })
 
-  const change = useCallback((patch: Partial<NoteFields>) => {
-    if (readOnly) return
-    latest.current = { ...latest.current, ...patch }
-    setDraft(latest.current)
-    if (creating) {
-      drafts.patch(0, localImages(latest.current, root, true))
-      setStatus('clean')
-      return
-    }
-    setStatus('pending')
-    window.clearTimeout(timer.current)
-    timer.current = window.setTimeout(() => void flush(), 450)
-  }, [creating, drafts, root, flush, readOnly])
-
-  useEffect(() => {
-    if (creating || readOnly) return
-    const onVisibility = () => { if (document.hidden) void flush() }
-    const onHide = () => void flush()
-    document.addEventListener('visibilitychange', onVisibility)
-    window.addEventListener('pagehide', onHide)
-    return () => {
-      document.removeEventListener('visibilitychange', onVisibility)
-      window.removeEventListener('pagehide', onHide)
-    }
-  }, [creating, flush, readOnly])
-
-  useLayoutEffect(() => () => {
-    if (timer.current !== undefined) window.clearTimeout(timer.current)
-  }, [])
-
-  return {
-    draft, change, editor, status, hasContent: hasCardContent(draft), save: flush,
-    savedNote: () => persisted.current.note,
-  }
+  return { draft, change, editor, status, hasContent: hasCardContent({ ...start, ...draft }), save: flush, savedNote }
 }

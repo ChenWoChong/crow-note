@@ -473,3 +473,20 @@ test('首次定位手机库失败后重试会重新加载，仍然只读未归�
   assert.equal(await page.locator('.cn-ios-card').count(), 1)
   assert.equal(await page.getByRole('alert').count(), 0)
 })
+
+test('切到后台立即写回旧笔记，新稿只留在本机草稿栈', async t => {
+  const page = await phone(t)
+  const editor = await detail(page)
+  await editor.getByLabel('笔记标题').fill('后台保存')
+  const hide = () => page.evaluate(() => window.dispatchEvent(new Event('pagehide')))
+  await hide()
+  assert.equal((await workspace(page)).notes[0].title, '后台保存')
+  await button(editor, '返回笔记').tap()
+  await button(page, '写笔记').tap()
+  await editor.locator('.ProseMirror').tap()
+  await page.keyboard.insertText('仅暂存')
+  await hide()
+  assert.equal((await workspace(page)).notes.length, 1)
+  assert.equal(await page.evaluate(() =>
+    JSON.parse(localStorage.getItem('crow-note:drafts-v1:ios-device'))[0].content.trim()), '仅暂存')
+})

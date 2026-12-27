@@ -858,3 +858,79 @@ test('两篇笔记的并行保存逆序完成时，工作区保留两次写入',
   await page.getByRole('button', { name: '取消置顶', exact: true }).nth(1).waitFor()
   assert.equal(await page.locator('.cn-card-pin[aria-pressed="true"]').count(), 2)
 })
+
+for (const create of [false, true]) {
+  test((create ? '新建' : '已有') + '文档慢写期间切走，后一次保存接续路径与版本且不重复提交', async t => {
+    const page = await open(t, { first: { revision: 'v1', isChecklist: true } })
+    await nativeWorkspace(page)
+    await page.evaluate(() => {
+      window.writes = []
+      window.save = async payload => {
+        window.writes.push(payload)
+        const index = window.writes.length
+        if (index === 1) await new Promise(resolve => { window.release = resolve })
+        return { ...payload, path: payload.path ?? '/local/Crow Note/new.md', fileName: 'saved.md',
+          createdAt: 1, updatedAt: index + 1, revision: 'v' + (index + 1) }
+      }
+    })
+    const title = page.locator('.cn-note-title-input')
+    if (create) {
+      await page.keyboard.press('Meta+n')
+      await page.locator('.cn-note-title-input:placeholder-shown').waitFor()
+    }
+    await page.evaluate(() => window.dispatchEvent(new Event('pagehide')))
+    assert.equal(await page.evaluate(() => window.writes.length), 0)
+    await title.fill('第一版')
+    await page.keyboard.press('Meta+s')
+    await page.waitForFunction(() => !!window.release)
+    await title.fill('第二版')
+    await page.evaluate(() => window.dispatchEvent(new Event('pagehide')))
+    await page.getByText('对照笔记', { exact: true }).click()
+    await page.getByText('切换后的另一篇').waitFor()
+    assert.equal(await page.evaluate(() => window.writes.length), 1)
+    await page.evaluate(() => window.release())
+    await page.waitForFunction(() => window.writes.length === 2)
+    const [first, second] = await page.evaluate(() => window.writes)
+    assert.equal(first.revision, create ? undefined : 'v1')
+    assert.equal(second.revision, 'v2')
+    assert.equal(second.path, create ? '/local/Crow Note/new.md' : first.path)
+    assert.equal(second.id, first.id)
+    assert.equal(second.isChecklist, !create)
+    assert.deepEqual([first.title, second.title], ['第一版', '第二版'])
+    assert.equal(await title.inputValue(), '对照笔记')
+  })
+}
+
+test('连续写入失败仅留一份恢复稿，迟到的成功不会删掉另改的副本', async t => {
+  const page = await open(t, { first: { revision: 'v1' } })
+  await nativeWorkspace(page)
+  await page.evaluate(() => {
+    window.drafts = () => JSON.parse(localStorage.getItem('crow-note:drafts-v1:/local/Crow Note') || '[]')
+    window.save = async () => { throw new Error('无法写入') }
+  })
+  let id
+  for (const value of ['未写入', '最后一次']) {
+    await page.locator('.cn-note-title-input').fill(value)
+    await page.keyboard.press('Meta+s')
+    await page.waitForFunction(value => window.drafts()[0]?.title === value, value)
+    const drafts = await page.evaluate(() => window.drafts())
+    assert.equal(drafts.length, 1)
+    id ??= drafts[0].id
+    assert.notEqual(id, '0')
+    assert.equal(drafts[0].id, id)
+    for (const key of ['path', 'revision', 'createdAt', 'order']) assert.equal(key in drafts[0], false)
+  }
+  await page.evaluate(() => {
+    window.save = payload => new Promise(resolve => {
+      window.retry = () => resolve({ ...payload, fileName: '0.md', updatedAt: 2, revision: 'v2' })
+    })
+  })
+  await page.getByRole('button', { name: '卡片视图' }).click()
+  const body = page.locator('.cn-composer-frame .ProseMirror')
+  await body.click()
+  await page.keyboard.insertText('单独编辑')
+  await page.waitForFunction(() => window.drafts()[0]?.content.includes('单独编辑'))
+  await page.evaluate(() => window.retry())
+  await page.getByRole('alert').waitFor({ state: 'hidden' })
+  assert.match(await page.evaluate(() => window.drafts()[0]?.content), /单独编辑/)
+})

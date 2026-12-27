@@ -898,13 +898,13 @@ export function App() {
         {editorNote ? (
           <NoteModal
             key={[vaultPath, editorNote.id, readerVersion, externalEdits.get(editorNote.id)].join(':')}
-            onCreate={upsertNote}
-            onRecover={(input, previous, keepToast) => {
+            onSave={upsertNote}
+            onRecover={(input, previous) => {
               const backup = drafts.recover(input, previous)
               if (backup) showToast('原文未写入，输入已保留在卡片草稿中')
               else {
                 clearError()
-                if (!keepToast) dismissToast()
+                dismissToast()
               }
               return backup
             }}
@@ -914,7 +914,6 @@ export function App() {
             }}
             note={editorNote}
             onClose={() => setNewDocument(null)}
-            onPatch={upsertNote}
             onRestore={restoreFromTrash}
             onRequestDeleteForever={setPendingDeleteForever}
             onCopyText={handleCopyNoteText}
