@@ -92,6 +92,7 @@ export default function App() {
   const [expandedPaths, setExpandedPaths] = useState(new Set<string>())
   const [fullscreen, setFullscreen] = useState(false)
   const [compact, setCompact] = useState(false)
+  const [paneMotionReady, setPaneMotionReady] = useState(false)
   const [inlineEdit, setInlineEdit] = useState<{ path: string, focusTop?: boolean } | null>(null)
   const [discard, setDiscard] = useState<number | null>(null)
   // Both composers share one draft stack. Lock it until the owner's write finishes.
@@ -136,6 +137,11 @@ export default function App() {
     if (mainRef.current) mainRef.current.scrollTop = 0
   }, [scope, query])
 
+  useLayoutEffect(() => {
+    const frame = window.requestAnimationFrame(() => setPaneMotionReady(true))
+    return () => window.cancelAnimationFrame(frame)
+  }, [viewMode])
+
   const enterSearchMode = useCallback(() => {
     setFullscreen(false)
     clearSelection()
@@ -150,6 +156,7 @@ export default function App() {
     if (view === 'split' && path) setReadingPath(path)
     setInlineEdit(null)
     setViewMode(view)
+    setPaneMotionReady(false)
     setNewDocument(null)
     setFocusedNoteId(null)
     setFullscreen(false)
@@ -660,6 +667,7 @@ export default function App() {
       '--cn-index-width': indexPane.width + 'px',
       '--cn-index-slot': indexPane.occupied + 'px',
     } as CSSProperties} data-sidebar-collapsed={sidebar.collapsed} data-resizing={sidebar.resizing || indexPane.resizing} data-split={split}
+      data-pane-motion={paneMotionReady}
       onPointerDownCapture={event => {
         if (!(event.target as Element).closest('[data-note-id]')) setFocusedNoteId(null)
       }}

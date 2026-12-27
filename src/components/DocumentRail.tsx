@@ -3,12 +3,20 @@ import { useEffect, useId, useLayoutEffect, useRef, type RefObject } from 'react
 import { useDocumentOutline } from '../hooks/useDocumentOutline'
 import { isComposing } from '../lib/shortcuts'
 
+function revealInScroller(container: HTMLElement | null, row: HTMLElement | null) {
+  if (!container || !row) return
+  const view = container.getBoundingClientRect()
+  const target = row.getBoundingClientRect()
+  if (target.top < view.top) container.scrollTop -= view.top - target.top
+  else if (target.bottom > view.bottom) container.scrollTop += target.bottom - view.bottom
+}
+
 export function DocumentRail({ scroll }: { scroll: RefObject<HTMLDivElement | null> }) {
   const { sections, active, open, setOpen, folded, visible, current, fold, jump } = useDocumentOutline(scroll)
   const nav = useRef<HTMLElement>(null)
   const trigger = useRef<HTMLButtonElement>(null)
   const panel = useRef<HTMLDivElement>(null)
-  const widePanel = useRef<HTMLDivElement>(null)
+  const widePanel = useRef<HTMLElement>(null)
   const panelId = useId()
   const closeTimer = useRef<number | undefined>(undefined)
 
@@ -38,14 +46,14 @@ export function DocumentRail({ scroll }: { scroll: RefObject<HTMLDivElement | nu
     const list = panel.current
     if (!list || list.contains(document.activeElement)) return
     const row = list.querySelector<HTMLElement>('[aria-current="location"]')
-    if (row) row.scrollIntoView({ block: 'nearest' })
+    revealInScroller(list, row)
   }, [open, current])
 
   useLayoutEffect(() => {
     const list = widePanel.current
     if (!list || list.contains(document.activeElement)) return
     const row = list.querySelector<HTMLElement>('[aria-current="location"]')
-    if (row) row.scrollIntoView({ block: 'nearest' })
+    revealInScroller(list, row)
   }, [current])
 
   if (!sections.length) return null
@@ -151,9 +159,9 @@ export function DocumentRail({ scroll }: { scroll: RefObject<HTMLDivElement | nu
           </div>
         )}
       </nav>
-      <nav className="cn-outline-wide" aria-label="章节目录">
+      <nav className="cn-outline-wide" ref={widePanel} aria-label="章节目录">
         <div className="cn-outline-wide-title">目录</div>
-        <div className="cn-outline-wide-list" ref={widePanel}>
+        <div className="cn-outline-wide-list">
           {renderWideRows()}
         </div>
       </nav>

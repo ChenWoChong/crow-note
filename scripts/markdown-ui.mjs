@@ -23,7 +23,7 @@ after(async () => { await browser?.close() })
 
 async function open(t, {
   content = sample, mode = 'split', theme = 'light', trash = false, extra = 0, first = {},
-  viewport = { width: 1400, height: 940 },
+  viewport = { width: 1400, height: 940 }, init,
 } = {}) {
   const page = await browser.newPage({ viewport, locale: 'zh-CN' })
   t.after(() => page.close())
@@ -53,6 +53,7 @@ async function open(t, {
     localStorage.setItem('crow-test-note:view', mode)
     localStorage.setItem('crow-test-note:theme', theme)
   }, { content, mode, theme, trash, extra, first })
+  if (init) await page.addInitScript(init)
   await page.goto(origin + (trash ? '/#trash' : '/#home'))
   await page.getByRole('heading', { name: 'Prerequisites' }).first().waitFor()
   return page
@@ -1701,4 +1702,230 @@ test('卡片菜单、筛选排序与危险确认保持轻量样式和焦点归�
   await trashPage.keyboard.press('Escape')
   await confirm.waitFor({ state: 'hidden' })
   assert.equal(await remove.evaluate(el => document.activeElement === el), true)
+})
+
+test('首帧和视图切换不闪动栏宽，手动收展与悬停预览保留短缓动', async t => {
+  const page = await open(t, {
+    mode: 'split',
+    viewport: { width: 1800, height: 940 },
+    init: () => {
+      window.__initialWidths = []
+      const start = performance.now()
+      const sample = () => {
+        const width = document.querySelector('.cn-workspace')?.getBoundingClientRect().width
+        if (width != null) window.__initialWidths.push(width)
+        if (performance.now() - start < 700) requestAnimationFrame(sample)
+      }
+      requestAnimationFrame(sample)
+    },
+  })
+  await page.waitForTimeout(500)
+  const initialWidths = await page.evaluate(() => window.__initialWidths)
+  assert.ok(initialWidths.length > 5)
+  assert.ok(initialWidths.every(width => Math.abs(width - 256) < 0.6))
+
+  const app = page.locator('.cn-app')
+  const workspace = page.locator('.cn-workspace')
+  const width = locator => locator.evaluate(el => el.getBoundingClientRect().width)
+  await page.getByRole('button', { name: '快捷记录', exact: true }).click()
+  await page.locator('.cn-card').first().waitFor()
+  assert.equal(await app.getAttribute('data-split'), 'false')
+
+  const cardMotion = await page.locator('.cn-card').first().evaluate(el => ({
+    properties: getComputedStyle(el).transitionProperty,
+    duration: getComputedStyle(el).transitionDuration,
+  }))
+  assert.match(cardMotion.properties, /box-shadow/)
+  assert.match(cardMotion.duration, /0\.16s/)
+  await page.getByRole('button', { name: '排序', exact: true }).click()
+  const sortMenu = page.getByRole('group', { name: '排序方式' })
+  await sortMenu.waitFor()
+  assert.deepEqual(await sortMenu.evaluate(el => ({
+    name: getComputedStyle(el).animationName,
+    duration: getComputedStyle(el).animationDuration,
+  })), { name: 'cn-popover-in', duration: '0.12s' })
+  await page.keyboard.press('Escape')
+
+  const switchFrames = await page.evaluate(() => new Promise(resolve => {
+    const app = document.querySelector('.cn-app')
+    const frames = []
+    const button = Array.from(document.querySelectorAll('.cn-nav-item'))
+      .find(el => el.textContent?.includes('文档'))
+    button.click()
+    const sample = () => {
+      const target = document.querySelector('.cn-workspace')
+      frames.push({
+        width: target?.getBoundingClientRect().width,
+        motion: app.getAttribute('data-pane-motion'),
+        duration: target ? getComputedStyle(target).transitionDuration : '',
+      })
+      if (frames.length < 10) requestAnimationFrame(sample)
+      else resolve(frames)
+    }
+    requestAnimationFrame(sample)
+  }))
+  assert.ok(switchFrames.every(frame => Math.abs(frame.width - 256) < 0.6))
+  assert.equal(switchFrames[0].motion, 'false')
+  assert.equal(switchFrames[0].duration, '0s')
+  await page.waitForTimeout(80)
+  assert.equal(await app.getAttribute('data-pane-motion'), 'true')
+  assert.equal(await workspace.evaluate(el => getComputedStyle(el).transitionDuration), '0.16s')
+
+  const collapseFrames = await page.evaluate(() => new Promise(resolve => {
+    const frames = []
+    document.querySelector('.cn-sidebar-edge[aria-controls="cn-index"]').click()
+    const sample = () => {
+      frames.push(document.querySelector('.cn-workspace')?.getBoundingClientRect().width)
+      if (frames.length < 18) requestAnimationFrame(sample)
+      else resolve(frames)
+    }
+    requestAnimationFrame(sample)
+  }))
+  assert.ok(collapseFrames.some(frame => frame > 28 && frame < 254))
+  assert.equal(Math.round(collapseFrames.at(-1)), 26)
+
+  await page.waitForTimeout(220)
+  await page.evaluate(() => {
+    window.__previewFrames = []
+    const sample = () => {
+      const main = document.querySelector('.cn-main')
+      const header = document.querySelector('.cn-header--index')
+      const edge = document.querySelector('.cn-sidebar-edge[aria-controls="cn-index"]')
+      window.__previewFrames.push([
+        main?.getBoundingClientRect().width,
+        header?.getBoundingClientRect().width,
+        edge?.getBoundingClientRect().x,
+      ])
+      if (window.__previewFrames.length < 28) requestAnimationFrame(sample)
+    }
+    requestAnimationFrame(sample)
+  })
+  const workspaceBox = await workspace.boundingBox()
+  assert.ok(workspaceBox)
+  await page.mouse.move(workspaceBox.x + 10, 300)
+  await page.waitForFunction(() => document.querySelector('.cn-workspace')?.getAttribute('data-index-preview') === 'true')
+  await page.waitForTimeout(320)
+  const previewFrames = await page.evaluate(() => window.__previewFrames)
+  assert.ok(previewFrames.some(([main]) => main > 26 && main < 255))
+  assert.ok(previewFrames.some(([, header]) => header > 1 && header < 255))
+  const previewLayout = await page.evaluate(() => {
+    const result = selector => {
+      const box = document.querySelector(selector).getBoundingClientRect()
+      return { x: box.x, width: box.width, opacity: getComputedStyle(document.querySelector(selector)).opacity }
+    }
+    return {
+      main: result('.cn-main'),
+      header: result('.cn-header--index'),
+      edge: result('.cn-sidebar-edge[aria-controls="cn-index"]'),
+    }
+  })
+  assert.equal(Math.round(previewLayout.main.width), 256)
+  assert.equal(Math.round(previewLayout.header.width), 256)
+  assert.equal(previewLayout.main.opacity, '1')
+  assert.equal(Math.round(previewLayout.edge.x), Math.round(workspaceBox.x + 256 - 8))
+
+  await page.mouse.move(1000, 300)
+  await page.waitForFunction(() => document.querySelector('.cn-workspace')?.getAttribute('data-index-preview') === 'false')
+  await page.waitForTimeout(220)
+  assert.equal(Math.round(await width(page.locator('.cn-main'))), 26)
+
+  await page.locator('.cn-sidebar-edge[aria-controls="cn-index"]').evaluate(el => el.click())
+  await page.waitForTimeout(220)
+  const edgeBox = await page.locator('.cn-sidebar-edge[aria-controls="cn-index"]').boundingBox()
+  assert.ok(edgeBox)
+  await page.mouse.move(edgeBox.x + 8, 300)
+  await page.mouse.down()
+  await page.mouse.move(edgeBox.x + 48, 300, { steps: 4 })
+  await page.waitForFunction(() => document.querySelector('.cn-app')?.getAttribute('data-resizing') === 'true')
+  const resizing = await page.evaluate(() => {
+    const elements = [
+      '.cn-workspace',
+      '.cn-sidebar-slot',
+      '.cn-header--index',
+    ]
+    return {
+      widths: elements.map(selector => document.querySelector(selector).getBoundingClientRect().width),
+      durations: elements.map(selector => getComputedStyle(document.querySelector(selector)).transitionDuration),
+      motion: getComputedStyle(document.querySelector('.cn-workspace')).transitionProperty,
+    }
+  })
+  assert.ok(Math.abs(resizing.widths[0] - 296) < 2)
+  assert.ok(resizing.durations.every(duration => duration === '0s'))
+  assert.equal(resizing.motion, 'flex-basis')
+  await page.mouse.up()
+  await page.waitForFunction(() => document.querySelector('.cn-app')?.getAttribute('data-resizing') === 'false')
+  assert.ok(Math.abs(await width(workspace) - 296) < 1)
+})
+
+test('目录跳转平滑，宽屏目录自动定位不扰动正文滚动', async t => {
+  const sections = [
+    '## Prerequisites\n\n',
+    '开头正文。\n\n'.repeat(6),
+    ...Array.from({ length: 36 }, (_, i) => `## Section ${i + 1}\n\n第 ${i + 1} 节正文。\n\n`),
+  ].join('')
+  const page = await open(t, {
+    mode: 'split',
+    content: sections,
+    viewport: { width: 1800, height: 940 },
+  })
+  const body = page.locator('.cn-modal-scroll')
+  const wide = page.locator('.cn-outline-wide')
+  await wide.waitFor({ state: 'visible' })
+  assert.ok(await wide.locator('.cn-outline-wide-row').count() > 30)
+  const section20 = wide.getByRole('button', { name: 'Section 20', exact: true })
+  await section20.waitFor()
+
+  await page.evaluate(() => {
+    window.__scrollFrames = []
+    const scroller = document.querySelector('.cn-modal-scroll')
+    const start = performance.now()
+    const sample = () => {
+      window.__scrollFrames.push(scroller.scrollTop)
+      if (performance.now() - start < 700) requestAnimationFrame(sample)
+    }
+    requestAnimationFrame(sample)
+  })
+  await section20.click()
+  await page.waitForTimeout(700)
+  const scrollFrames = await page.evaluate(() => window.__scrollFrames)
+  const destination = scrollFrames.at(-1)
+  assert.ok(destination > 300)
+  assert.ok(scrollFrames.some(position => position > 0 && position < destination - 4))
+
+  await page.evaluate(() => {
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
+  })
+  await body.evaluate(el => { el.scrollTop = el.scrollHeight })
+  await page.waitForFunction(() => {
+    const nav = document.querySelector('.cn-outline-wide')
+    const current = nav?.querySelector('[aria-current="location"]')
+    if (!nav || !current) return false
+    const navBox = nav.getBoundingClientRect()
+    const rowBox = current.closest('.cn-outline-wide-row').getBoundingClientRect()
+    return current.textContent?.trim() === 'Section 36' &&
+      rowBox.top >= navBox.top - 1 && rowBox.bottom <= navBox.bottom + 1
+  })
+  assert.ok(await wide.evaluate(el => el.scrollTop) > 0)
+  assert.ok(await body.evaluate(el =>
+    Math.abs(el.scrollTop + el.clientHeight - el.scrollHeight) < 2))
+
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  const instantFrames = await page.evaluate(() => new Promise(resolve => {
+    const scroller = document.querySelector('.cn-modal-scroll')
+    const link = Array.from(document.querySelectorAll('.cn-outline-wide button'))
+      .find(el => el.textContent?.trim() === 'Section 20')
+    scroller.scrollTop = 0
+    window.requestAnimationFrame(() => {
+      link.click()
+      const frames = []
+      const sample = () => {
+        frames.push(scroller.scrollTop)
+        if (frames.length < 4) window.requestAnimationFrame(sample)
+        else resolve(frames)
+      }
+      sample()
+    })
+  }))
+  assert.ok(instantFrames[0] > 300)
+  assert.ok(instantFrames.every(position => position === instantFrames[0]))
 })
