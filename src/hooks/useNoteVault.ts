@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useCloudSync } from './useCloudSync'
 import { useCardDrafts } from './useCardDrafts'
 import { APP_SLUG } from '../lib/brand'
-import { includeLabels, replaceNote } from '../lib/workspace'
+import { includeLabels, replaceNote, undoChange, type NoteChange } from '../lib/workspace'
 import { savePayload } from '../lib/notePayload'
 import { EMPTY_QUERY, queryNotes, sortNotes, type NoteQuery, type NoteSort } from '../lib/noteQuery'
 import {
@@ -36,6 +36,16 @@ import type {
   ThemeMode,
 } from '../types/note'
 
+export interface NoteSelection {
+  notes: Note[]
+  pinned: boolean
+  archived: boolean
+  color: string | null
+  labels: string[]
+}
+
+type Target = Note | NoteSelection
+const EMPTY_SELECTION: ReadonlySet<string> = new Set()
 const EMPTY = { notes: [] as Note[], labels: [] as string[] }
 const LAST_VAULT_KEY = `${APP_SLUG}:last-vault`
 const THEME_KEY = `${APP_SLUG}:theme`
@@ -87,7 +97,8 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
   const { visibleNotes } = results
   const [theme, setTheme] = useState<ThemeMode>(loadInitialTheme)
   const [viewMode, setViewMode] = useState<WorkspaceView>(loadInitialView)
-  const [selectedIds, setSelectedIds] = useState<string[]>([])
+  const [selectedIds, setSelectedIds] = useState(EMPTY_SELECTION)
+  const { isEditing } = drafts
   const [loading, setLoading] = useState<'open' | 'refresh' | null>('open')
   const [error, setError] = useState<string | null>(null)
   const [toast, setToast] = useState<AppToast | null>(null)
@@ -102,7 +113,7 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
     const switched = next.vaultPath !== previous.data?.vaultPath
     if (switched) {
       setExternalEdits(new Map())
-      setSelectedIds([])
+      setSelectedIds(EMPTY_SELECTION)
       setToast(null)
     }
     latest.current = {
@@ -112,14 +123,12 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
     setSnapshot(latest.current)
   }, [])
 
-  const [toastAction, setToastAction] = useState('撤销')
   const showToast = useCallback((message: string, undo?: () => void, action = '撤销') => {
     if (latest.current.session !== session) return
-    setToastAction(action)
     if (toastTimerRef.current !== null) {
       window.clearTimeout(toastTimerRef.current)
     }
-    setToast({ id: Date.now(), message, undo })
+    setToast({ id: Date.now(), message, undo, action })
     toastTimerRef.current = window.setTimeout(() => {
       setToast(null)
     }, 5500)
@@ -166,7 +175,7 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
     if (nextRoute.kind !== 'search') lastNonSearchRouteRef.current = nextRoute
     setQuery(EMPTY_QUERY)
     setRouteState(nextRoute)
-    setSelectedIds([])
+    setSelectedIds(EMPTY_SELECTION)
   }, [])
 
   const setRoute = useCallback((nextRoute: AppRoute) => {
@@ -283,63 +292,26 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
     [currentWorkspace, publish, vaultPath],
   )
 
-  const moveNoteOrder = useCallback(
-    async (noteId: string, direction: -1 | 1, sectionNotes: Note[]) => {
-      const idx = sectionNotes.findIndex((n) => n.id === noteId)
-      const targetIdx = idx + direction
-      if (idx === -1 || targetIdx < 0 || targetIdx >= sectionNotes.length) return
-
-      const reordered = [...sectionNotes]
-      const [moved] = reordered.splice(idx, 1)
-      reordered.splice(targetIdx, 0, moved)
-
-      const updates: Array<{ note: Note; nextOrder: number }> = []
-      reordered.forEach((item, pos) => {
-        const nextOrder = (pos + 1) * 100
-        if (item.order !== nextOrder) {
-          updates.push({ note: item, nextOrder })
-        }
-      })
-
-      await Promise.all(
-        updates.map(({ note, nextOrder }) => upsertNote(note, { order: nextOrder })),
-      )
-    },
-    [upsertNote],
-  )
-
-  const toggleArchive = useCallback(
-    async (note: Note) => {
-      const nextArchived = !note.archived
-      const prevState = { archived: note.archived, pinned: note.pinned, trashed: note.trashed }
-      const saved = await upsertNote(note, {
-        archived: nextArchived,
-        pinned: nextArchived ? false : note.pinned,
-        trashed: false,
-      })
-      if (!saved) return null
-      showToast(nextArchived ? '已归档' : '已取消归档', () => {
-        const current = currentWorkspace()?.notes.find(item => item.id === note.id)
-        if (current) void upsertNote(current, prevState)
-      })
-      return saved
-    },
-    [currentWorkspace, upsertNote, showToast],
-  )
-
-  const moveToTrash = useCallback(
-    async (note: Note) => {
-      const prevPinned = note.pinned
-      const saved = await upsertNote(note, { trashed: true, pinned: false })
-      if (!saved) return null
-      showToast('已移至回收站', () => {
-        const current = currentWorkspace()?.notes.find(item => item.id === note.id)
-        if (current) void upsertNote(current, { trashed: false, pinned: prevPinned })
-      })
-      return saved
-    },
-    [currentWorkspace, upsertNote, showToast],
-  )
+  async function moveNoteOrder(id: string, direction: -1 | 1) {
+    if (route.kind === 'trash' || sort !== 'default') return
+    const section = [results.pinnedNotes, results.otherNotes, results.archivedSearchNotes]
+      .find(group => group.some(note => note.id === id))
+    if (!section) return
+    if (section.some(note => isEditing(note.path))) {
+      showToast('请先保存或放弃该分区正在编辑的笔记')
+      return
+    }
+    const from = section.findIndex(note => note.id === id)
+    const to = from + direction
+    if (!section[to]) return
+    const ordered = [...section]
+    ordered[from] = section[to]
+    ordered[to] = section[from]
+    await Promise.all(ordered.map((note, index) => {
+      const order = (index + 1) * 100
+      return note.order === order ? null : upsertNote(note, { order })
+    }))
+  }
 
   const restoreFromTrash = useCallback(
     async (note: Note) => {
@@ -438,71 +410,100 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
     return '../'.repeat(depth) + saved.slice(vaultPath.length + 1).split('/').map(encodeURIComponent).join('/')
   }
 
-  const toggleSelectNote = useCallback((id: string) => {
-    setSelectedIds((prev) =>
-      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id],
-    )
-  }, [])
+  const selectable = useCallback((note: Note) => !note.trashed && !isEditing(note.path), [isEditing])
+  const selected = selectedIds.size ? visibleNotes.filter(note => selectedIds.has(note.id) && selectable(note)) : []
+  if (selected.length < selectedIds.size) setSelectedIds(new Set(selected.map(note => note.id)))
+  const selection: NoteSelection = {
+    notes: selected,
+    pinned: selected.every(note => note.pinned),
+    archived: selected.every(note => note.archived),
+    color: selected.length && selected.every(note => note.color === selected[0].color) ? selected[0].color : null,
+    labels: selected[0]?.labels.filter(label => selected.every(note => note.labels.includes(label))) ?? [],
+  }
 
-  const clearSelection = useCallback(() => setSelectedIds([]), [])
-
-  const bulkUpdate = useCallback(
-    async (updater: (note: Note) => Partial<SaveNotePayload>, message?: string, undoable = false) => {
-      const targets = notes.filter((n) => selectedIds.includes(n.id) && !n.trashed)
-      if (targets.some(note => drafts.editing.has(note.path))) {
-        showToast('请先保存或放弃正在编辑的草稿')
-        return
-      }
-      if (targets.length === 0) {
-        setSelectedIds([])
-        return
-      }
-      const snapshots = targets.map((n) => {
-        const patch = updater(n)
-        const revertPatch: Partial<SaveNotePayload> = {}
-        if ('pinned' in patch) revertPatch.pinned = n.pinned
-        if ('archived' in patch) revertPatch.archived = n.archived
-        if ('trashed' in patch) revertPatch.trashed = n.trashed
-        if ('color' in patch) revertPatch.color = n.color
-        if ('labels' in patch) revertPatch.labels = [...n.labels]
-        return { id: n.id, fallback: n, patch, revertPatch }
-      })
-      const results = await Promise.all(snapshots.map(({ fallback, patch }) => upsertNote(fallback, patch)))
-      if (!currentWorkspace()) return
-      const applied = snapshots.filter((_, index) => results[index])
-      const failed = snapshots.length - applied.length
-      const completed = new Set(applied.map(({ id }) => id))
-      setSelectedIds(previous => previous.filter(id => !completed.has(id)))
-      const feedback = failed
-        ? `已更新 ${applied.length} 条，${failed} 条失败并保留选中`
-        : message
-      if (feedback) {
-        const undo = () => {
-          const byId = new Map(currentWorkspace()?.notes.map(note => [note.id, note]))
-          void Promise.all(applied.map(({ id, revertPatch }) => {
-            const current = byId.get(id)
-            return current && upsertNote(current, revertPatch)
-          }))
-        }
-        showToast(feedback, undoable && applied.length ? undo : undefined)
-      }
-    },
-    [currentWorkspace, drafts.editing, notes, upsertNote, selectedIds, showToast],
-  )
-
-  const selectVisibleNotes = useCallback(() => {
-    setSelectedIds(visibleNotes.filter(note => !note.trashed).map(note => note.id))
-  }, [visibleNotes])
+  const clearSelection = useCallback(() => setSelectedIds(EMPTY_SELECTION), [])
+  const toggleSelectNote = useCallback((note: Note) => {
+    if (!selectable(note)) return
+    setSelectedIds(previous => {
+      const next = new Set(previous)
+      if (!next.delete(note.id)) next.add(note.id)
+      return next
+    })
+  }, [selectable])
 
   function selectCards(ids: ReadonlySet<string>) {
-    setSelectedIds(visibleNotes
-      .filter(note => ids.has(note.id) && !note.trashed && !drafts.editing.has(note.path))
-      .map(note => note.id))
+    setSelectedIds(new Set(visibleNotes.filter(note => ids.has(note.id) && selectable(note)).map(note => note.id)))
   }
+
+  function toggleSelectAll() {
+    const all = visibleNotes.filter(selectable)
+    if (all.every(note => selectedIds.has(note.id))) clearSelection()
+    else setSelectedIds(new Set(all.map(note => note.id)))
+  }
+
+  const changeNotes = useCallback(async (
+    target: Target, patch: NoteChange | ((note: Note) => NoteChange), message?: string,
+  ) => {
+    const batch = 'notes' in target
+    const targets = batch ? target.notes : [target]
+    if (!targets.length || targets.some(note => note.trashed)) return
+    if (targets.some(note => isEditing(note.path))) {
+      showToast('请先保存或放弃正在编辑的草稿')
+      return
+    }
+    const results = await Promise.all(targets.map(async before => {
+      const saved = await upsertNote(before, typeof patch === 'function' ? patch(before) : patch)
+      return saved && { before, saved }
+    }))
+    if (!currentWorkspace()) return
+    const applied = results.filter(result => result !== null)
+    if (batch) {
+      setSelectedIds(previous => {
+        const remaining = new Set(previous)
+        for (const { saved } of applied) remaining.delete(saved.id)
+        return remaining
+      })
+    } else if (!applied.length) return
+
+    if (!message) return
+    const failed = targets.length - applied.length
+    const undo = () => {
+      const byPath = new Map(currentWorkspace()?.notes.map(note => [note.path, note]))
+      for (const { before, saved } of applied) {
+        const current = byPath.get(saved.path)
+        if (!current || isEditing(current.path)) continue
+        const patch = undoChange(before, saved, current)
+        if (patch) void upsertNote(current, patch)
+      }
+    }
+    showToast(failed ? `已更新 ${applied.length} 条，${failed} 条失败并保留选中` : message,
+      applied.length ? undo : undefined)
+  }, [currentWorkspace, isEditing, showToast, upsertNote])
+
+  const togglePin = useCallback((target: Target) => {
+    const message = target.pinned ? '已取消置顶' : '已置顶'
+    return changeNotes(target, { pinned: !target.pinned, archived: false }, 'notes' in target ? message : undefined)
+  }, [changeNotes])
+
+  const toggleArchive = useCallback((target: Target) => {
+    const archived = !target.archived
+    const pinned = !('notes' in target) && !archived && target.pinned
+    return changeNotes(target, { archived, pinned }, archived ? '已归档' : '已取消归档')
+  }, [changeNotes])
+
+  const moveToTrash = useCallback((target: Target) =>
+    changeNotes(target, { trashed: true, pinned: false }, '已移至回收站'), [changeNotes])
+
+  const bulkColor = (color: string) => changeNotes(selection, { color }, '已更新背景颜色')
+  const bulkLabel = (label: string) => changeNotes(selection, note => ({
+    labels: selection.labels.includes(label)
+      ? note.labels.filter(value => value !== label)
+      : includeLabels(note.labels, [label]),
+  }), '已更新标签')
 
   return {
     toggleWindowFullscreen,
-    cloud, externalEdits, drafts, sort, setSort, toastAction, attachFile,
+    cloud, externalEdits, drafts, sort, setSort, attachFile,
     query, updateQuery, ...results,
     vaultPath,
     canPickVaultFolder,
@@ -516,12 +517,12 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
     setTheme,
     viewMode,
     setViewMode,
-    selectedIds,
+    selectedIds, selection,
     selectCards,
-    selectVisibleNotes,
+    toggleSelectAll,
     toggleSelectNote,
     clearSelection,
-    bulkUpdate,
+    bulkColor, bulkLabel,
     loading: loading === 'open',
     syncing: loading !== null,
     error,
@@ -533,6 +534,7 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
     openVault,
     upsertNote,
     moveNoteOrder,
+    togglePin,
     toggleArchive,
     moveToTrash,
     restoreFromTrash,

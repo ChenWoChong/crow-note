@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { beforeEach, test } from 'node:test'
+import { undoChange } from '../src/lib/workspace.ts'
 import {
   deleteLabel, deleteNoteForever, emptyTrash, getDefaultVault, loadWorkspace, renameLabel, saveLabels, saveNote,
 } from '../src/lib/tauri.ts'
@@ -85,4 +86,16 @@ test('全库改名按首次出现位置合并，删除保留原件，空名不�
   assert.deepEqual(deleted.labels, ['中', '观鸟'])
   assert.deepEqual(deleted.notes, [other, { ...trash, labels: ['中'] }, { ...active, labels: ['中'] }])
   assert.deepEqual(await loadWorkspace(vault), deleted)
+})
+
+test('撤销仅恢复仍属于该操作的字段，保护后续编辑、替换的原件和回收站', async () => {
+  const before = await saveNote(vault, { ...input, pinned: true })
+  const trashed = { ...before, pinned: false, trashed: true }
+  assert.deepEqual(undoChange(before, trashed, trashed), { pinned: true, trashed: false })
+  const saved = { ...before, color: 'sage', labels: ['观鸟', '摄影'] }
+  const later = { ...saved, color: 'peach', content: '后来写的', labels: [...saved.labels] }
+  assert.deepEqual(undoChange(before, saved, later), { labels: ['观鸟'] })
+  for (const patch of [{ path: '另一个文件' }, { id: 'b' }, { trashed: true }, { labels: ['新标签'] }]) {
+    assert.equal(undoChange(before, saved, { ...later, ...patch }), null)
+  }
 })

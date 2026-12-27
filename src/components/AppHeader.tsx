@@ -16,7 +16,7 @@ import {
 } from 'lucide-react'
 import { useEffect, useRef } from 'react'
 import { usePopover } from '../hooks/usePopover'
-import type { WorkspaceView } from '../hooks/useNoteVault'
+import type { NoteSelection, WorkspaceView } from '../hooks/useNoteVault'
 import { routeTitle } from '../lib/notes'
 import type { NoteQuery, NoteSort } from '../lib/noteQuery'
 import type { AppRoute } from '../types/note'
@@ -53,11 +53,7 @@ interface AppHeaderProps {
   onViewChange: (view: WorkspaceView) => void
   onLeaveHeader: (target: EventTarget | null) => void
   onToggleWindowFullscreen: () => void
-  selectedCount: number
-  allPinned: boolean
-  allArchived: boolean
-  commonLabels: string[]
-  commonColor: string | null
+  selection: NoteSelection
   onClearSelection: () => void
   onBulkPin: () => void
   onBulkColor: (color: string) => void
@@ -81,11 +77,7 @@ export function AppHeader({
   onViewChange,
   onLeaveHeader,
   onToggleWindowFullscreen,
-  selectedCount,
-  allPinned,
-  allArchived,
-  commonLabels,
-  commonColor,
+  selection,
   onClearSelection,
   onBulkPin,
   onBulkColor,
@@ -95,6 +87,7 @@ export function AppHeader({
   onBulkTrash,
   allLabels,
 }: AppHeaderProps) {
+  const selectedCount = selection.notes.length
   const searchInputRef = useRef<HTMLInputElement>(null)
   const menuAnchor = useRef<HTMLDivElement>(null)
   const [menu, setMenu] = usePopover<HeaderMenu>(menuAnchor)
@@ -145,9 +138,9 @@ export function AppHeader({
             variant="ghost"
             size="icon-lg"
             onClick={onBulkPin}
-            className={allPinned ? 'is-pinned' : ''}
-            aria-pressed={allPinned}
-            title={allPinned ? '取消置顶' : '置顶'}
+            className={selection.pinned ? 'is-pinned' : ''}
+            aria-pressed={selection.pinned}
+            title={selection.pinned ? '取消置顶' : '置顶'}
           >
             <Pin size={19} />
           </Button>
@@ -163,7 +156,7 @@ export function AppHeader({
             </Button>
             {menu === 'color' ? (
               <ColorPalettePopover
-                currentColor={commonColor}
+                currentColor={selection.color}
                 onSelect={(color) => {
                   onBulkColor(color)
                   setMenu(null)
@@ -184,7 +177,7 @@ export function AppHeader({
             {menu === 'label' ? (
               <LabelPickerPopover
                 allLabels={allLabels}
-                selectedLabels={commonLabels}
+                selectedLabels={selection.labels}
                 onToggleLabel={(label) => {
                   onBulkToggleLabel(label)
                   setMenu(null)
@@ -200,9 +193,9 @@ export function AppHeader({
             variant="ghost"
             size="icon-lg"
             onClick={onBulkArchive}
-            title={allArchived ? '取消归档' : '归档'}
+            title={selection.archived ? '取消归档' : '归档'}
           >
-            {allArchived ? <ArchiveRestore size={19} /> : <Archive size={19} />}
+            {selection.archived ? <ArchiveRestore size={19} /> : <Archive size={19} />}
           </Button>
           <Button
             variant="ghost"

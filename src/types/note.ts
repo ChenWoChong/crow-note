@@ -64,5 +64,6 @@ export interface ChecklistItem {
 export interface AppToast {
   id: number
   message: string
+  action: string
   undo?: () => void
 }

@@ -21,3 +21,23 @@ export function sameNoteData(a: Note, b: Note) {
   return a.id === b.id && a.path === b.path && a.createdAt === b.createdAt && a.order === b.order &&
     JSON.stringify(noteFields(a)) === JSON.stringify(noteFields(b))
 }
+
+export type NoteChange = Partial<Pick<Note, 'pinned' | 'archived' | 'trashed' | 'color' | 'labels'>>
+
+export function undoChange(before: Note, saved: Note, current: Note): NoteChange | null {
+  if (current.id !== saved.id || current.path !== saved.path || current.createdAt !== saved.createdAt ||
+    current.trashed !== saved.trashed) return null
+
+  const patch: NoteChange = {}
+  if (before.trashed !== saved.trashed) patch.trashed = before.trashed
+  // Pin and archive are mutually exclusive. A later change to either takes precedence.
+  if (current.pinned === saved.pinned && current.archived === saved.archived) {
+    if (before.pinned !== saved.pinned) patch.pinned = before.pinned
+    if (before.archived !== saved.archived) patch.archived = before.archived
+  }
+  if (before.color !== saved.color && current.color === saved.color) patch.color = before.color
+  const sameLabels = (labels: string[]) => labels.length === saved.labels.length &&
+    labels.every((label, i) => label === saved.labels[i])
+  if (!sameLabels(before.labels) && sameLabels(current.labels)) patch.labels = before.labels
+  return Object.keys(patch).length ? patch : null
+}

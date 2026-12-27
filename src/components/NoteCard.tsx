@@ -28,12 +28,13 @@ interface NoteCardProps {
   onFocusNote: (id: string) => void
   searchQuery?: string
   allLabels: string[]
-  onSelectToggle: (id: string) => void
+  onSelectToggle: (note: Note) => void
   onOpen: (path: string) => void
   onNavigateLabel: (label: string) => void
   onPatch: (note: Note, patch: Partial<SaveNotePayload>) => Promise<Note | null>
-  onToggleArchive: (note: Note) => Promise<Note | null>
-  onMoveToTrash: (note: Note) => Promise<Note | null>
+  onTogglePin: (note: Note) => Promise<void>
+  onToggleArchive: (note: Note) => Promise<void>
+  onMoveToTrash: (note: Note) => Promise<void>
   onRestore: (note: Note) => Promise<void>
   onRequestDeleteForever: (note: Note) => void
   onCopyText: (note: Note) => void
@@ -104,6 +105,7 @@ export const NoteCard = memo(function NoteCard({
   onOpen,
   onNavigateLabel,
   onPatch,
+  onTogglePin,
   onToggleArchive,
   onMoveToTrash,
   onRestore,
@@ -160,7 +162,7 @@ export const NoteCard = memo(function NoteCard({
           aria-pressed={selected}
           onClick={(event) => {
             event.stopPropagation()
-            onSelectToggle(note.id)
+            onSelectToggle(note)
           }}
         >
           {selected && <Check size={13} strokeWidth={3} />}
@@ -177,7 +179,7 @@ export const NoteCard = memo(function NoteCard({
           aria-label={note.pinned ? '取消置顶' : '置顶笔记'}
           onClick={(event) => {
             event.stopPropagation()
-            void onPatch(note, { pinned: !note.pinned, archived: false })
+            void onTogglePin(note)
           }}
         >
           <Pin size={16} />

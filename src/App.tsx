@@ -2,7 +2,7 @@ import { useInteractionFeedback } from './hooks/useInteractionFeedback'
 import { Button } from './components/ui/button'
 import { PaneEdge } from './components/PaneEdge'
 import { Archive, Search, Tag, Trash2, X } from 'lucide-react'
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import { SettingsDialog, type SettingsPage } from './components/SettingsDialog'
 import { ConfirmDialog } from './components/ConfirmDialog'
 import { EditLabelsModal } from './components/EditLabelsModal'
@@ -58,12 +58,13 @@ export function App() {
     query, updateQuery,
     hasSearchCriteria,
     availableSearchColors,
-    selectedIds,
+    selectedIds, selection,
     selectCards,
+    toggleSelectAll,
     toggleSelectNote,
     clearSelection,
-    bulkUpdate,
-    cloud, externalEdits, drafts, notes, sort, setSort, toastAction, attachFile,
+    bulkColor, bulkLabel,
+    cloud, externalEdits, drafts, notes, sort, setSort, attachFile,
     loading,
     syncing,
     error,
@@ -75,6 +76,7 @@ export function App() {
     openVault,
     upsertNote,
     moveNoteOrder,
+    togglePin,
     toggleArchive,
     moveToTrash,
     restoreFromTrash,
@@ -157,31 +159,14 @@ export function App() {
     setFocusedNoteId(null)
   }
 
-  const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds])
-  const selection = useMemo(() => notes.filter(note => selectedSet.has(note.id)), [notes, selectedSet])
   const { boxRef: marqueeRef, onPointerDown: startMarquee, onClickCapture: preventDragClick } = useCardMarquee(
     split || fullscreen || busy || loading || route.kind === 'trash' ? null : visibleNotes,
-    selectedSet,
+    selectedIds,
     ids => {
       setFocusedNoteId(null)
       selectCards(ids)
     },
   )
-  const allPinned = selection.every(note => note.pinned)
-  const allArchived = selection.every(note => note.archived)
-  const commonColor = selection.length && selection.every(note => note.color === selection[0].color)
-    ? selection[0].color : null
-  const commonLabels = selection[0]?.labels.filter(label => selection.every(note => note.labels.includes(label))) ?? []
-  const bulkPin = () => void bulkUpdate(() => ({ pinned: !allPinned, archived: false }),
-    allPinned ? '已取消置顶' : '已置顶', true)
-  const bulkArchive = () => void bulkUpdate(() => ({ archived: !allArchived, pinned: false }),
-    allArchived ? '已取消归档' : '已归档', true)
-  const bulkLabel = (label: string) => bulkUpdate(n => ({
-    labels: commonLabels.includes(label)
-      ? n.labels.filter(l => l !== label)
-      : [...new Set([...n.labels, label])],
-  }), '已更新标签', true)
-
   const readingNote = split
     ? newDocument ?? visibleNotes.find(note => note.path === readingPath) ?? visibleNotes[0]
     : undefined
@@ -431,9 +416,7 @@ export function App() {
       ) {
         if (route.kind !== 'trash' && visibleNotes.length > 0) {
           event.preventDefault()
-          const allIds = visibleNotes.filter(n => !drafts.editing.has(n.path)).map(n => n.id)
-          if (allIds.every(id => selectedSet.has(id))) clearSelection()
-          else selectCards(new Set(allIds))
+          toggleSelectAll()
         }
         return
       }
@@ -475,7 +458,7 @@ export function App() {
       }
 
       if (key === 'Escape') {
-        if (selectedIds.length > 0) {
+        if (selectedIds.size > 0) {
           clearSelection()
         } else if (focusedNoteId) {
           if (event.target instanceof HTMLElement && event.target.closest('.cn-card')) event.target.blur()
@@ -500,15 +483,7 @@ export function App() {
 
         // Shift + j / k: reorder focused note within its section
         if (event.shiftKey) {
-          if (route.kind === 'trash' || !focusedNoteId || sort !== 'default') return
-          const targetSection = [pinnedNotes, otherNotes, archivedSearchNotes]
-            .find(section => section.some(note => note.id === focusedNoteId))
-          if (!targetSection) return
-          if (targetSection.some(n => drafts.editing.has(n.path))) {
-            showToast('请先保存或放弃该分区正在编辑的笔记')
-            return
-          }
-          void moveNoteOrder(focusedNoteId, delta, targetSection)
+          if (focusedNoteId) void moveNoteOrder(focusedNoteId, delta)
           return
         }
 
@@ -526,64 +501,36 @@ export function App() {
         return
       }
 
-      if (key === 'Enter' && focusedNoteId) {
+      const focused = visibleNotes.find(note => note.id === focusedNoteId)
+      if (key === 'Enter' && focused) {
         event.preventDefault()
-        const target = visibleNotes.find((note) => note.id === focusedNoteId)
-        if (split && target) openDocument(target)
-        else if (target) toggleCard(target.path)
+        if (split) openDocument(focused)
+        else toggleCard(focused.path)
         return
       }
-
-      const focused = visibleNotes.find(n => n.id === focusedNoteId)
-      if (key === 'F2' && !split && focused && !focused.trashed && !event.shiftKey) {
+      if (route.kind === 'trash') return
+      if (key === 'F2' && !split && focused && !event.shiftKey) {
         event.preventDefault()
         editCard(focused)
         return
       }
-      if (focused && drafts.editing.has(focused.path) && !selectedIds.length) return
-      if (code === 'KeyX' && !event.shiftKey && focusedNoteId) {
-        if (route.kind !== 'trash' && focused && !drafts.editing.has(focused.path)) {
-          event.preventDefault()
-          toggleSelectNote(focusedNoteId)
-        }
+      if (code === 'KeyX' && !event.shiftKey && focused && !drafts.isEditing(focused.path)) {
+        event.preventDefault()
+        toggleSelectNote(focused)
         return
       }
 
-      if (code === 'KeyF' && !event.shiftKey && (selectedIds.length > 0 || focusedNoteId)) {
-        if (route.kind === 'trash') return
+      const target = selectedIds.size ? selection : focused
+      if (!target || ('path' in target && drafts.isEditing(target.path))) return
+      if (code === 'KeyF' && !event.shiftKey) {
         event.preventDefault()
-        if (selectedIds.length > 0) {
-          bulkPin()
-        } else if (focusedNoteId) {
-          const target = visibleNotes.find((n) => n.id === focusedNoteId)
-          if (target && !target.trashed) {
-            void upsertNote(target, { pinned: !target.pinned, archived: false })
-          }
-        }
-        return
-      }
-
-      if (code === 'KeyE' && !event.shiftKey && (selectedIds.length > 0 || focusedNoteId)) {
-        if (route.kind === 'trash') return
+        void togglePin(target)
+      } else if (code === 'KeyE' && !event.shiftKey) {
         event.preventDefault()
-        if (selectedIds.length > 0) {
-          bulkArchive()
-        } else if (focusedNoteId) {
-          const target = visibleNotes.find((n) => n.id === focusedNoteId)
-          if (target && !target.trashed) void toggleArchive(target)
-        }
-        return
-      }
-
-      if ((key === 'Delete' || key === 'Backspace' || key === '#') && (selectedIds.length > 0 || focusedNoteId)) {
-        if (route.kind === 'trash') return
+        void toggleArchive(target)
+      } else if (key === 'Delete' || key === 'Backspace' || key === '#') {
         event.preventDefault()
-        if (selectedIds.length > 0) {
-          void bulkUpdate(() => ({ trashed: true, pinned: false }), '已移至回收站', true)
-        } else if (focusedNoteId) {
-          const target = visibleNotes.find((n) => n.id === focusedNoteId)
-          if (target && !target.trashed) void moveToTrash(target)
-        }
+        void moveToTrash(target)
       }
     }
 
@@ -605,7 +552,7 @@ export function App() {
           <NoteCard
             key={note.id}
             note={note}
-            selected={selectedSet.has(note.id)}
+            selected={selectedIds.has(note.id)}
             onFocusNote={setFocusedNoteId}
             searchQuery={query.text}
             allLabels={labels}
@@ -613,9 +560,10 @@ export function App() {
             onOpen={toggleCard}
             onEdit={editCard}
             expanded={expandedPaths.has(note.path)}
-            editing={drafts.editing.has(note.path)}
+            editing={drafts.isEditing(note.path)}
             onNavigateLabel={navigateLabel}
             onPatch={upsertNote}
+            onTogglePin={togglePin}
             onToggleArchive={toggleArchive}
             onMoveToTrash={moveToTrash}
             onRestore={restoreFromTrash}
@@ -717,7 +665,7 @@ export function App() {
       <link rel="icon" type="image/png" sizes="16x16" href={`/favicon-${theme}-16.png`} />
       <link rel="icon" type="image/png" sizes="32x32" href={`/favicon-${theme}-32.png`} />
       <AppHeader
-        key={scope + ':' + Boolean(selectedIds.length)}
+        key={scope + ':' + Boolean(selectedIds.size)}
         onLeaveHeader={sidebar.leavePreview}
         onToggleWindowFullscreen={toggleWindowFullscreen}
         route={route}
@@ -730,23 +678,17 @@ export function App() {
         sort={sort}
         onSortChange={setSort}
         availableSearchColors={availableSearchColors}
-        selectedCount={selectedIds.length}
-        allPinned={allPinned}
-        allArchived={allArchived}
-        commonLabels={commonLabels}
-        commonColor={commonColor}
+        selection={selection}
         onClearSelection={clearSelection}
-        onBulkPin={bulkPin}
-        onBulkColor={(color) => void bulkUpdate(() => ({ color }), '已更新背景颜色', true)}
+        onBulkPin={() => void togglePin(selection)}
+        onBulkColor={bulkColor}
         onBulkToggleLabel={bulkLabel}
         onBulkCreateLabel={async label => {
           await addLabel(label)
           await bulkLabel(label)
         }}
-        onBulkArchive={bulkArchive}
-        onBulkTrash={() =>
-          void bulkUpdate(() => ({ trashed: true, pinned: false }), '已移至回收站', true)
-        }
+        onBulkArchive={() => void toggleArchive(selection)}
+        onBulkTrash={() => void moveToTrash(selection)}
         allLabels={labels}
       />
 
@@ -825,7 +767,7 @@ export function App() {
                 currentPath={readingNote.path}
                 focusedId={focusedNoteId}
                 onFocusNote={setFocusedNoteId}
-                editing={drafts.editing}
+                isEditing={drafts.isEditing}
                 selectedIds={selectedIds}
                 onOpen={openDocument}
                 onToggle={toggleSelectNote}
@@ -971,7 +913,7 @@ export function App() {
                     dismissToast()
                   }}
                 >
-                  {toastAction}
+                  {toast.action}
                 </button>
               ) : null}
               <button

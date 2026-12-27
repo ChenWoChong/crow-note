@@ -129,7 +129,7 @@ export function useCardDrafts(vaultPath: string | null, route: AppRoute) {
   const { cards, error } = useSyncExternalStore(store.subscribe, store.snapshot)
   const { update, reserve, reserved } = store
   const current = cards[0] ?? blankCard(route)
-  const editing = new Set(cards.flatMap(card => card.path ? [card.path] : []))
+  const isEditing = useCallback((path: string) => store.snapshot().cards.some(card => card.path === path), [store])
 
   // A save shortcut can run before React renders the last editor transaction.
   function read(index: number) {
@@ -216,5 +216,5 @@ export function useCardDrafts(vaultPath: string | null, route: AppRoute) {
     }))
   }
 
-  return { cards, current, places: store.places, editing, read, patch, activate, editInline, closeInline, recover, finish, changeLabel, warning: error }
+  return { cards, current, places: store.places, isEditing, read, patch, activate, editInline, closeInline, recover, finish, changeLabel, warning: error }
 }

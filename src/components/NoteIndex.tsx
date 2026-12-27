@@ -10,15 +10,15 @@ interface NoteIndexProps {
   notes: Note[]
   currentPath: string
   focusedId: string | null
-  selectedIds: string[]
-  editing: ReadonlySet<string>
+  selectedIds: ReadonlySet<string>
+  isEditing: (path: string) => boolean
   onFocusNote: (id: string) => void
   onOpen: (note: Note) => void
-  onToggle: (id: string) => void
+  onToggle: (note: Note) => void
 }
 
 export function NoteIndex({
-  pane, notes, currentPath, focusedId, selectedIds, editing, onFocusNote, onOpen, onToggle,
+  pane, notes, currentPath, focusedId, selectedIds, isEditing, onFocusNote, onOpen, onToggle,
 }: NoteIndexProps) {
   return (
     <section className="cn-index" id="cn-index" aria-label="笔记目录"
@@ -29,7 +29,7 @@ export function NoteIndex({
         }
       }}>
       {notes.map((note, index) => {
-        const selected = selectedIds.includes(note.id)
+        const selected = selectedIds.has(note.id)
         const { caption, description } = indexTitle(note)
         return (
           <div key={note.path} data-note-id={note.id} className="cn-entry"
@@ -52,9 +52,9 @@ export function NoteIndex({
               <span>{caption}</span>
               {note.pinned && <Pin size={14} aria-label="已置顶" />}
             </button>
-            {!note.trashed && !editing.has(note.path) && (
+            {!note.trashed && !isEditing(note.path) && (
               <Button variant="ghost" size="icon-sm" className="cn-entry-select" aria-pressed={selected}
-                title={selected ? '取消选择' : '选择笔记'} onClick={() => onToggle(note.id)}>
+                title={selected ? '取消选择' : '选择笔记'} onClick={() => onToggle(note)}>
                 {selected ? <Check /> : <Circle />}
               </Button>
             )}

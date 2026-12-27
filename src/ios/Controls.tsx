@@ -42,7 +42,7 @@ export function Notice({ vault }: { vault: Vault }) {
       {error && <AlertCircle size={20} />}
       <span>{error || toast?.message}</span>
       {!error && toast?.undo && (
-        <button onClick={() => { dismissToast(); toast.undo?.() }}>{vault.toastAction}</button>
+        <button onClick={() => { dismissToast(); toast.undo?.() }}>{toast.action}</button>
       )}
       <IconButton label="关闭提示" icon={X} onClick={error ? clearError : dismissToast} />
     </div>
