@@ -3233,6 +3233,7 @@ body,
   height: 52px;
   gap: 12px;
   padding: 0 14px 0 16px;
+  user-select: none;
 }
 
 .cn-document-info,
@@ -3307,8 +3308,8 @@ body,
 
 .cn-document-toolbar {
   z-index: 4;
-  height: 42px;
-  padding: 0 4px;
+  height: 44px;
+  padding: 0 6px;
   border-top: none;
   flex-wrap: nowrap;
   gap: 0;

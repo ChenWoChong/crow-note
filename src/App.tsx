@@ -638,6 +638,7 @@ export default function App() {
           if (value) setInlineEdit(inline && inlineNote ? { path: inlineNote.path } : null)
           setFullscreen(value)
         }}
+        onToggleWindowFullscreen={toggleWindowFullscreen}
         listPage={split}
         autoFocus={!settings && (inline || (!split && !session.focusRail && (!inlineNote || inlineEdit?.focusTop || fullscreen)))}
         allLabels={labels}
@@ -822,6 +823,7 @@ export default function App() {
             key={[vaultPath, editorNote.id, readerVersion].join(':')}
             externalVersion={externalEdits.get(editorNote.id)}
             holdSync={cloud.hold}
+            onToggleWindowFullscreen={toggleWindowFullscreen}
             onSave={upsertNote}
             onRecover={(input, previous) => {
               const backup = drafts.recover(input, previous)

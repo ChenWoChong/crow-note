@@ -43,6 +43,7 @@ import { NoteMilkdown, type EditorFormat, type NoteEditorHandle } from './NoteMi
 import { ColorPalettePopover, LabelPickerPopover } from './NotePopovers'
 import { Badge } from './ui/badge'
 import { Button } from './ui/button'
+import { windowDragRegion } from './windowDragRegion'
 
 export interface NoteComposerHandle {
   focus: () => void
@@ -63,6 +64,7 @@ interface NoteComposerProps extends AttachmentProps {
   onExpand: () => void
   fullscreen: boolean
   onFullscreen: (value: boolean) => void
+  onToggleWindowFullscreen: () => void
   listPage?: boolean
   autoFocus: boolean
   allLabels: string[]
@@ -76,7 +78,7 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
   function NoteComposer(
     {
       draftPosition, places, draft, drafts, onChange, onSwitch, onDiscard, onSave, pending,
-      onCloseInline, compact, onExpand, fullscreen, onFullscreen, listPage, autoFocus,
+      onCloseInline, compact, onExpand, fullscreen, onFullscreen, onToggleWindowFullscreen, listPage, autoFocus,
       allLabels, onCreateLabel, onAttachImage, onAttachFile, onUploadChange,
     },
     ref,
@@ -313,7 +315,8 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
           style={page ? undefined : { backgroundColor: getNoteSurface(color) }}
         >
           {inline && attachments}
-          <div className={page ? 'cn-note-toolbar cn-document-header' : 'cn-note-toolbar cn-composer-tools'}>
+          <div className={page ? 'cn-note-toolbar cn-document-header' : 'cn-note-toolbar cn-composer-tools'}
+            {...(page ? windowDragRegion(onToggleWindowFullscreen) : {})}>
             {page ? (
               <DocumentInfo name={title.trim() || draft.path?.split('/').pop() || ''} color={color}
                 path={draft.path} status={pending === 'save' ? '保存中…' : hasDraft ? '草稿 · 待保存' : '卡片草稿'} />

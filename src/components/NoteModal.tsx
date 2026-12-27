@@ -11,11 +11,13 @@ import { DocumentInfo, DocumentStatus, DocumentTitle, DocumentToolbar } from './
 import { NoteMilkdown, type NoteEditorHandle, type EditorFormat } from './NoteMilkdown'
 import { Badge } from './ui/badge'
 import { Button } from './ui/button'
+import { windowDragRegion } from './windowDragRegion'
 
 interface NoteModalProps extends AttachmentProps {
   note: Note
   externalVersion?: number
   holdSync: () => () => void
+  onToggleWindowFullscreen: () => void
   onClose: () => void
   onSave: (note: SaveNotePayload, patch?: Partial<SaveNotePayload>) => Promise<Note | null>
   onCreated?: (saved: Note) => void
@@ -29,6 +31,7 @@ export function NoteModal({
   note,
   externalVersion,
   holdSync,
+  onToggleWindowFullscreen,
   onClose,
   onSave,
   onCreated,
@@ -130,7 +133,8 @@ export function NoteModal({
       >
         {files.inputs}
 
-        <div className="cn-note-toolbar cn-note-toolbar--modal cn-document-header">
+        <div className="cn-note-toolbar cn-note-toolbar--modal cn-document-header"
+          {...windowDragRegion(onToggleWindowFullscreen)}>
           <DocumentInfo name={title.trim() || note.fileName || '新建笔记'} color={note.color}
             path={note.path} status={status} />
           <div className="cn-note-toolbar-actions cn-document-actions">
