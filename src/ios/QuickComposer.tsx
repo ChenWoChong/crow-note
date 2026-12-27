@@ -12,6 +12,7 @@ import { IconButton } from './Controls'
 import { feedback } from './device'
 import { Metadata } from './Metadata'
 import { Photos } from './Photos'
+import { PhoneTags } from './PhoneTags'
 import { usePhoneFormat } from './PhoneFormat'
 import { useDraft } from './useDraft'
 import { useCaretScroll } from './useViewport'
@@ -104,13 +105,7 @@ function QuickEditor({ vault, open, reset, hidden, setHidden }: QuickProps & {
             <Photos images={draft.images} remove={index =>
               change({ images: draft.images.filter((_, i) => i !== index) })} />
           )}
-          {draft.labels.length > 0 && (
-            <div className="cn-ios-tags">
-              {draft.labels.map(label => (
-                <button key={label} onClick={() => setLabels(true)}><span>#{label}</span></button>
-              ))}
-            </div>
-          )}
+          <PhoneTags labels={draft.labels} choose={() => setLabels(true)} />
         </div>
         {vault.drafts.warning && <div role="alert" className="cn-ios-retry">{vault.drafts.warning}</div>}
         <div className="cn-ios-quick-tools" onMouseDown={event => event.preventDefault()}>

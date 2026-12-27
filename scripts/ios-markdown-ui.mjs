@@ -470,3 +470,56 @@ test('全文的标签、图片在正文前，字数与桌面一致，复制取�
   const saved = (await workspace(page)).notes[0]
   assert.equal(copied, saved.title + '\n\n' + saved.content)
 })
+
+for (const theme of ['light', 'dark']) {
+  test('卡片按桌面分组并使用同一画布，图钉和编辑可直接触控 · ' + theme, async t => {
+    const page = await phone(t, { theme, width: 320, first: { pinned: true, labels: ['随想', '山川'.repeat(35)] },
+      extra: [{ title: '另一篇', content: '简短正文' }] })
+    const card = page.locator('#ios-note-0')
+    await card.locator('.ProseMirror').waitFor()
+    assert.deepEqual(await page.locator('.cn-ios-feed > h2').allTextContents(), ['已固定', '其他'])
+    const buttonTag = button(card, '#随想')
+    assert.equal(await buttonTag.textContent(), '随想')
+    for (const target of [button(card, '取消置顶'), button(card, '编辑笔记'), button(card, '更多操作'), buttonTag]) {
+      const box = await target.boundingBox()
+      assert.ok(box.height >= 44 && box.width >= 44 && box.x + box.width <= 320)
+    }
+    assert.ok(await card.evaluate(node => {
+      const sample = document.createElement('i')
+      sample.style.transition = 'none'
+      node.appendChild(sample)
+      const same = (target, name) => {
+        sample.style.backgroundColor = 'var(--cn-' + name + ')'
+        return getComputedStyle(target).backgroundColor === getComputedStyle(sample).backgroundColor
+      }
+      const valid = same(node.closest('.cn-ios'), 'card-canvas') && same(node.querySelector('.cn-ios-card'), 'surface') &&
+        same(node.querySelector('.cn-ios-tags span'), 'pill-active') && node.scrollWidth <= node.clientWidth
+      sample.remove()
+      return valid
+    }))
+    await button(card, '取消置顶').tap()
+    await button(card, '置顶笔记').waitFor()
+    assert.equal(await page.locator('.cn-ios-feed > h2').count(), 0)
+    assert.equal((await workspace(page)).notes.find(n => n.id === '0').content, mixed)
+    await button(card, '置顶笔记').tap()
+    await button(card, '取消置顶').waitFor()
+    assert.equal(await page.locator('article').first().getAttribute('id'), 'ios-note-0')
+    await button(card, '编辑笔记').tap()
+    await page.locator('.cn-ios-writing .ProseMirror:focus').waitFor()
+    await button(page, '完成').tap()
+    await buttonTag.tap()
+    await button(page, '随想，排序与操作').waitFor()
+    assert.equal(await page.locator('article').count(), 1)
+  })
+}
+
+test('回收站卡片没有置顶和直接编辑，仍需二次确认', async t => {
+  const page = await phone(t, { route: 'trash', first: { trashed: true, pinned: true } })
+  const row = page.locator('#ios-note-0')
+  assert.equal(await row.getByRole('button', { name: /置顶|编辑笔记/ }).count(), 0)
+  await button(row, '更多操作').tap()
+  await button(page, '永久删除').tap()
+  await page.getByText('永久删除这条笔记？', { exact: true }).waitFor()
+  await button(page, '取消').tap()
+  assert.equal((await workspace(page)).notes[0].content, mixed)
+})

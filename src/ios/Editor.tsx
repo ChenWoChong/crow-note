@@ -21,6 +21,7 @@ import { feedback, type OpenMode, type Vault } from './device'
 import { Metadata } from './Metadata'
 import { NoteActions, TrashConfirmation } from './NoteActions'
 import { Photos } from './Photos'
+import { PhoneTags } from './PhoneTags'
 import { usePhoneFormat } from './PhoneFormat'
 import { usePhoneOutline } from './PhoneOutline'
 import { TouchChecklist } from './TouchChecklist'
@@ -143,7 +144,6 @@ export function Editor({ vault, note, initial, files, resume, mode, close }: Edi
   const summary = readOnly ? '回收站 · 只读' : attaching ? '正在添加附件…' : images.uploading ? '正在添加图片…'
     : status === 'failed' ? '未保存' : status === 'pending' || status === 'saving' ? '正在保存…'
     : !note && !savedNote() ? (vault.drafts.warning ? '未暂存' : hasContent ? '已暂存' : '新建笔记') : '已保存'
-  const hasMetadata = draft.labels.length > 0
   const count = documentLength(draft.content)
   const copy = !readOnly && <IconButton label="复制" className="cn-ios-copy" icon={Copy}
     disabled={!hasContent} onClick={() => void copyNoteText(read(), vault.showToast)} />
@@ -169,7 +169,7 @@ export function Editor({ vault, note, initial, files, resume, mode, close }: Edi
           {outline.trigger}
           {copy}
           {!readOnly && <>
-            <IconButton label={draft.pinned ? '取消置顶' : '置顶'} icon={Pin} aria-pressed={draft.pinned}
+            <IconButton label={draft.pinned ? '取消置顶' : '置顶'} icon={Pin} className={draft.pinned ? 'is-pinned' : ''} aria-pressed={draft.pinned}
               onClick={() => change({ pinned: !draft.pinned, archived: false })} />
             {note ? <IconButton label="笔记操作" icon={Ellipsis} disabled={submitting}
               onClick={() => void finish('more')} /> : hasContent &&
@@ -199,13 +199,7 @@ export function Editor({ vault, note, initial, files, resume, mode, close }: Edi
                     event.preventDefault()
                     focusBody()
                   }} />}
-            {hasMetadata && (
-              <div className="cn-ios-tags">
-                {draft.labels.map((label) => (
-                  <button key={label} disabled={readOnly} onClick={() => setPanel('labels')}><span>#{label}</span></button>
-                ))}
-              </div>
-            )}
+            <PhoneTags labels={draft.labels} choose={readOnly ? undefined : () => setPanel('labels')} />
             {draft.images.length > 0 && (
               <Photos images={draft.images} remove={readOnly ? undefined : index =>
                 change({ images: draft.images.filter((_, i) => i !== index) })} />

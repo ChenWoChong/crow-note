@@ -3488,33 +3488,22 @@ body,
 
 /* iPhone · full-screen WebView, independent of the desktop window size */
 :root {
-  --cn-ios-canvas: #f5f6f7;
-  --cn-ios-accent: #167858;
-  --cn-ios-primary: #12805c;
-  --cn-ios-on-primary: #ffffff;
-  --cn-ios-line: rgba(26, 39, 36, 0.09);
-  --cn-ios-shadow: 0 4px 24px rgba(20, 37, 30, 0.12);
-  --cn-ios-card-shadow: 0 1px 3px rgba(24, 38, 30, 0.04);
-  --cn-ios-scrim: rgba(14, 20, 25, 0.32);
-}
-
-:root[data-theme='dark'] {
-  --cn-ios-canvas: #17181a;
-  --cn-ios-accent: #6cdeb0;
-  --cn-ios-primary: #64d5a8;
-  --cn-ios-on-primary: #103526;
-  --cn-ios-line: rgba(224, 240, 235, 0.12);
-  --cn-ios-shadow: 0 4px 24px rgba(0, 0, 0, 0.38);
-  --cn-ios-card-shadow: 0 1px 3px rgba(0, 0, 0, 0.14);
-  --cn-ios-scrim: rgba(0, 0, 0, 0.55);
+  --cn-ios-canvas: var(--cn-card-canvas);
+  --cn-ios-accent: var(--cn-strong);
+  --cn-ios-primary: var(--cn-strong);
+  --cn-ios-on-primary: var(--cn-invert);
+  --cn-ios-tint: var(--cn-pill-active);
+  --cn-ios-line: var(--cn-soft-line);
+  --cn-ios-shadow: var(--cn-shadow-popover);
+  --cn-ios-card-shadow: var(--cn-sheet-shadow);
+  --cn-ios-scrim: var(--cn-scrim);
 }
 
 .cn-ios {
   --cn-md-size: 1rem;
-  --cn-radius-panel: 13px;
+  --cn-radius-panel: 10px;
   --cn-radius-modal: 16px;
-  --cn-radius-pill: 8px;
-  --cn-ios-tint: color-mix(in srgb, var(--cn-ios-accent) 10%, var(--cn-surface));
+  --cn-radius-pill: 7px;
   --cn-ios-safe-top: env(safe-area-inset-top, 0px);
   --cn-ios-safe-bottom: env(safe-area-inset-bottom, 0px);
   position: fixed;
@@ -3624,8 +3613,9 @@ body,
   position: absolute;
   z-index: -1;
   inset: 3px 0;
-  background: color-mix(in srgb, var(--cn-text) 6%, var(--cn-ios-canvas));
-  border-radius: 13px;
+  background: var(--cn-surface);
+  border-radius: var(--cn-radius-panel);
+  box-shadow: var(--cn-ios-card-shadow);
   pointer-events: none;
 }
 
@@ -4032,7 +4022,7 @@ body,
 .cn-ios-card {
   overflow: hidden;
   padding: 16px;
-  border-radius: 16px;
+  border-radius: var(--cn-radius-panel);
   background: var(--cn-surface);
   box-shadow: var(--cn-ios-card-shadow);
 }
@@ -4047,8 +4037,9 @@ body,
   white-space: pre-wrap;
   -webkit-line-clamp: 2;
   font-size: 17px;
-  font-weight: 600;
-  line-height: 1.45;
+  font-weight: 610;
+  line-height: 24px;
+  letter-spacing: -0.02em;
 }
 
 .cn-ios-preview > p, .cn-ios-brief > div > p {
@@ -4057,7 +4048,7 @@ body,
   line-height: 1.625;
 }
 
-.cn-ios-card-title + .cn-ios-brief { margin-top: 6px; }
+.cn-ios-card-title + .cn-ios-brief { margin-top: 8px; }
 
 .cn-ios-brief {
   position: relative;
@@ -4121,8 +4112,9 @@ body,
 .cn-ios-query {
   flex: 1;
   min-width: 0;
-  border-radius: 14px;
+  border-radius: var(--cn-radius-panel);
   background: var(--cn-surface);
+  box-shadow: inset 0 0 0 1px var(--cn-edge);
   display: flex;
   align-items: center;
   gap: 6px;
@@ -4260,12 +4252,17 @@ body,
   margin-inline: auto;
 }
 
-.cn-ios-feed > h2 {
-  margin-block: 10px 0;
+.cn-ios-feed > .cn-ios-section {
+  color: var(--cn-strong);
+  margin: 6px 2px -4px;
+  font-size: 13px;
+  font-weight: 600;
 }
 
+.cn-ios-feed + .cn-ios-feed { margin-top: 16px; }
+
 .cn-ios-swipe {
-  border-radius: 16px;
+  border-radius: var(--cn-radius-panel);
   overflow: hidden;
   position: relative;
   box-shadow: var(--cn-ios-card-shadow);
@@ -4297,7 +4294,7 @@ body,
 
 .cn-ios-swipe .cn-ios-card {
   position: relative;
-  padding: 4px 16px 14px;
+  padding: 0 18px 16px;
   box-shadow: none;
   touch-action: manipulation;
   transition: transform 180ms ease-out;
@@ -4377,16 +4374,16 @@ body,
 .cn-ios-card-meta {
   display: flex;
   align-items: center;
-  gap: 7px;
-  margin-right: -10px;
-  color: color-mix(in srgb, var(--cn-text-secondary) 72%, var(--cn-text-muted));
+  margin-right: -12px;
+  color: var(--cn-text-muted);
   font-size: 13px;
   font-variant-numeric: tabular-nums;
 }
 
-.cn-ios-card-meta .cn-ios-icon {
-  margin-left: auto;
-}
+.cn-ios-card-meta .cn-ios-icon > svg { width: 18px; height: 18px; }
+.cn-ios-card-meta .cn-ios-icon.is-pinned > svg { width: 16px; height: 16px; }
+.cn-ios-card-meta time { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cn-ios-card-meta .cn-ios-open span { flex: none; white-space: nowrap; }
 
 .cn-ios-preview {
   position: relative;
@@ -4414,22 +4411,23 @@ body,
 }
 
 .cn-ios-tags button {
-  font-size: 14px;
+  font-size: 13px;
+  font-weight: 450;
   min-width: 44px;
-  max-width: 100%;
-  color: var(--cn-ios-accent);
-  border-radius: 8px;
+  max-width: min(100%, 180px);
+  color: var(--cn-strong);
+  border-radius: var(--cn-radius-pill);
 }
 
 .cn-ios-tags button span {
-  max-width: 100%;
-  display: flex;
-  gap: 4px;
-  align-items: center;
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
   padding: 3px 8px;
-  border-radius: 7px;
+  border-radius: var(--cn-radius-pill);
   line-height: 1.45;
-  background: var(--cn-ios-tint);
+  background: var(--cn-pill-active);
 }
 
 .cn-ios-card-footer {
@@ -4441,7 +4439,7 @@ body,
 }
 
 .cn-ios-card-footer .cn-ios-tags { min-width: 0; }
-.cn-ios-card-footer .cn-ios-more { flex: 0 0 44px; margin-right: -10px; }
+.cn-ios-card-footer .cn-ios-more { flex: 0 0 44px; margin: 0 -10px 0 auto; }
 
 .cn-ios-tags svg { flex: none; }
 
@@ -5077,16 +5075,16 @@ body,
   position: relative;
   max-width: 680px;
   margin: 2px auto 12px;
-  border-radius: 15px;
+  border-radius: var(--cn-radius-panel);
   background: var(--cn-surface);
-  box-shadow: inset 0 0 0 1px var(--cn-ios-line), var(--cn-ios-card-shadow);
+  box-shadow: var(--cn-shadow-composer);
   display: flex;
   flex-direction: column;
   transition: box-shadow 150ms ease;
 }
 
 .cn-ios-quick:focus-within {
-  box-shadow: inset 0 0 0 1.5px var(--cn-ios-accent), var(--cn-ios-shadow);
+  box-shadow: inset 0 0 0 1.5px var(--cn-primary), var(--cn-shadow-composer);
 }
 
 .cn-ios-stack:has(.cn-ios-quick:not([inert])) > .cn-ios-capture {

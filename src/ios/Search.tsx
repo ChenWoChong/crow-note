@@ -8,6 +8,7 @@ import { getColorLabel, getNoteSurface, routeTitle } from '../lib/notes'
 import type { SearchTypeFilter } from '../types/note'
 import { IconButton, Row, Sheet } from './Controls'
 import type { Vault } from './device'
+import { PhoneTags } from './PhoneTags'
 
 const kinds: [SearchTypeFilter, string, LucideIcon][] = [
   ['lists', '清单', ListChecks],
@@ -148,14 +149,8 @@ function Filters({ vault }: { vault: Vault }) {
       {vault.labels.length > 0 && (
         <>
           <h2 className="cn-ios-section">按标签</h2>
-          <div className="cn-ios-tags">
-            {vault.labels.map((label) => (
-              <button key={label} aria-pressed={vault.labelFilter === label}
-                onClick={() => vault.setLabelFilter(vault.labelFilter === label ? null : label)}>
-                <span>#{label}</span>
-              </button>
-            ))}
-          </div>
+          <PhoneTags labels={vault.labels} selected={vault.labelFilter}
+            choose={label => vault.setLabelFilter(vault.labelFilter === label ? null : label)} />
         </>
       )}
       {vault.availableSearchColors.length > 0 && (

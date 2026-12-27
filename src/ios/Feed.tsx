@@ -118,9 +118,16 @@ export function Feed({ vault, covered, children }: { vault: Vault; covered: bool
   const searching = vault.route.kind === 'search'
   const notes = vault.visibleNotes
   const active = notes.find((note) => note.id === actions)
-  const groups: [string, Note[]][] = searching || (vault.route.kind === 'home' && vault.hasSearchCriteria)
-    ? [['笔记', notes.filter((note) => !note.archived)], ['归档', notes.filter((note) => note.archived)]]
-    : [['', notes]]
+  const results = searching || (vault.route.kind === 'home' && vault.hasSearchCriteria)
+  const pinned = !results && vault.route.kind !== 'trash' ? notes.filter(note => note.pinned) : []
+  const archived = results ? notes.filter(note => note.archived) : []
+  const others = results ? notes.filter(note => !note.archived) : pinned.length ? notes.filter(note => !note.pinned) : notes
+  const divided = pinned.length > 0 && others.length > 0
+  const groups = [
+    { key: 'pinned', title: divided && '已固定', notes: pinned },
+    { key: 'notes', title: divided ? '其他' : archived.length > 0 && '笔记', notes: others },
+    { key: 'archived', title: '归档', notes: archived },
+  ]
 
   return (
     <>
@@ -137,8 +144,8 @@ export function Feed({ vault, covered, children }: { vault: Vault; covered: bool
           </div>
         )}
         {vault.loading ? <Empty title="正在读取笔记…" /> : notes.length === 0 && <NoNotes vault={vault} />}
-        {groups.map(([title, group]) => group.length > 0 && (
-          <section key={title} className="cn-ios-feed">
+        {groups.map(({ key, title, notes: group }) => group.length > 0 && (
+          <section key={key} className="cn-ios-feed">
             {title && <h2 className="cn-ios-section">{title}</h2>}
             {group.map((note) => (
               <NoteRow key={note.id} covered={covered} vault={vault} note={note} revealed={!vault.selecting && revealed === note.id}

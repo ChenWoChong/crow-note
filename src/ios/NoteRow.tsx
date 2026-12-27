@@ -1,5 +1,5 @@
 import {
-  Archive, ArchiveRestore, ChevronDown, ChevronUp, Circle, CircleCheck, Ellipsis, RotateCcw, Trash2,
+  Archive, ArchiveRestore, ChevronDown, ChevronUp, Circle, CircleCheck, Ellipsis, Pencil, Pin, RotateCcw, Trash2,
 } from 'lucide-react'
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type TouchEvent } from 'react'
 import { CardLinks } from '../components/CardLinks'
@@ -10,6 +10,7 @@ import type { Note } from '../types/note'
 import { highlight } from './highlight'
 import { IconButton } from './Controls'
 import { feedback, type Vault } from './device'
+import { PhoneTags } from './PhoneTags'
 import { Photos } from './Photos'
 
 const ReadOnlyMarkdown = lazy(() => import('../components/NoteMilkdown').then(module => ({ default: module.NoteMilkdown })))
@@ -182,11 +183,18 @@ export function NoteRow({ vault, note, covered, revealed, reveal, more, confirmD
         <div className="cn-ios-card-meta">
           <button className="cn-ios-open" onClick={open}
             aria-label={(note.title || plain).slice(0, 60) || (note.images.length ? '图片笔记' : '无标题笔记')}>
-            {note.pinned && <span>置顶 ·</span>}
             <time>{Number.isFinite(new Date(note.createdAt).getTime()) ? noteTime(note.createdAt) : '时间未知'}</time>
             {note.archived && !note.trashed && <span>已归档</span>}
           </button>
-          {!vault.selecting && <IconButton label="更多操作" icon={Ellipsis} onClick={more} />}
+          {!vault.selecting && <>
+            {!note.trashed && <>
+              <IconButton label={note.pinned ? '取消置顶' : '置顶笔记'} icon={Pin} aria-pressed={note.pinned}
+                className={note.pinned ? 'is-pinned' : ''} disabled={busy}
+                onClick={() => void perform(() => vault.patchNote(note, { pinned: !note.pinned, archived: false }))} />
+              <IconButton label="编辑笔记" icon={Pencil} onClick={() => vault.setActiveNoteId(note.id, 'edit')} />
+            </>}
+            <IconButton label="更多操作" icon={Ellipsis} onClick={more} />
+          </>}
         </div>
         {note.images.length > 0 && <Photos images={note.images} preview />}
         <div className="cn-ios-preview" onClick={event => {
@@ -211,13 +219,8 @@ export function NoteRow({ vault, note, covered, revealed, reveal, more, confirmD
         <CardLinks title={note.title} content={note.content} />
         {(note.labels.length > 0 || canExpand) && (
           <div className="cn-ios-card-footer">
-            <div className="cn-ios-tags">
-              {note.labels.map((label) => (
-                <button key={label} onClick={() => note.trashed ? open() : vault.setRoute({ kind: 'label', label })}>
-                  <span>#{highlight(label, searchQuery)}</span>
-                </button>
-              ))}
-            </div>
+            <PhoneTags labels={note.labels} query={searchQuery}
+              choose={label => note.trashed ? open() : vault.setRoute({ kind: 'label', label })} />
             {canExpand && <button className="cn-ios-more" aria-expanded={expanded} onClick={toggleExpanded}
               aria-label={expanded ? '收起' : remaining ? `展开剩余 ${remaining} 项` : '展开'}>
               {expanded ? <ChevronUp size={18} /> : <ChevronDown size={18} />}
