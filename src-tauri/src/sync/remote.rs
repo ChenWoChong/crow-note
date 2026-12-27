@@ -28,7 +28,7 @@ pub struct Version {
 
 // A Worker commits each item immediately. Direct storage publishes one conditional
 // checkpoint after every referenced object has reached the provider.
-pub trait Backend {
+pub trait Backend: Send {
     fn changes(&self, after: i64) -> Result<Page>;
     fn history(&self, before: Option<i64>) -> Result<Vec<Version>>;
     fn document(&self, seq: i64, hash: &str) -> Result<Document>;

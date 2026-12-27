@@ -1,12 +1,11 @@
 //! HTTP transport for private, strongly consistent object stores.
 //! Keys below the chosen prefix are ASCII. No remote listing or redirects.
-use super::{digest, Result};
+use super::{digest, objects::ObjectStore, Result};
 use reqwest::blocking::{Client, Request};
 use reqwest::{header, redirect, Method, StatusCode, Url};
 use serde::{Deserialize, Serialize};
 use std::io::Read;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
-use uuid::Uuid;
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -253,8 +252,10 @@ impl Bucket {
             _ => Ok(reply),
         }
     }
+}
 
-    pub fn get(&self, key: &str, limit: u64) -> Result<Option<Vec<u8>>> {
+impl ObjectStore for Bucket {
+    fn get(&self, key: &str, limit: u64) -> Result<Option<Vec<u8>>> {
         let response = self.send(Method::GET, key, None)?;
         match response.status() {
             StatusCode::NOT_FOUND => return Ok(None),
@@ -272,7 +273,7 @@ impl Bucket {
         Ok(Some(bytes))
     }
 
-    pub fn exists(&self, key: &str) -> Result<bool> {
+    fn exists(&self, key: &str) -> Result<bool> {
         match self.send(Method::HEAD, key, None)?.status() {
             StatusCode::OK => Ok(true),
             StatusCode::NOT_FOUND => Ok(false),
@@ -280,7 +281,7 @@ impl Bucket {
         }
     }
 
-    pub fn create(&self, key: &str, bytes: &[u8]) -> Result<bool> {
+    fn create(&self, key: &str, bytes: &[u8]) -> Result<bool> {
         match self.send(Method::PUT, key, Some(bytes))?.status() {
             StatusCode::OK | StatusCode::CREATED | StatusCode::NO_CONTENT => Ok(true),
             StatusCode::PRECONDITION_FAILED => Ok(false),
@@ -293,7 +294,7 @@ impl Bucket {
         }
     }
 
-    pub fn remove(&self, key: &str) -> Result<()> {
+    fn remove(&self, key: &str) -> Result<()> {
         match self.send(Method::DELETE, key, None)?.status() {
             StatusCode::OK
             | StatusCode::ACCEPTED
@@ -303,32 +304,7 @@ impl Bucket {
         }
     }
 
-    pub fn probe(&self) -> Result<()> {
-        let key = format!("crow-probe-{}", Uuid::new_v4());
-        if !self.create(&key, b"one")? {
-            return Err("无法创建测试对象".into());
-        }
-        let check = (|| -> Result<()> {
-            if !self.exists(&key)?
-                || self.create(&key, b"two")?
-                || self.get(&key, 16)?.as_deref() != Some(b"one")
-            {
-                return Err(
-                    "目标未通过禁止覆盖检查，已停止同步。OSS、COS、OBS 请使用从未开启版本控制的桶"
-                        .into(),
-                );
-            }
-            Ok(())
-        })();
-        self.remove(&key)?;
-        check?;
-        if self.exists(&key)? {
-            return Err("云端未能删除测试对象".into());
-        }
-        Ok(())
-    }
-
-    pub fn check_overwrite_policy(&self) -> Result<()> {
+    fn check_overwrite_policy(&self) -> Result<()> {
         // These providers can ignore forbid-overwrite after bucket versioning is enabled.
         if self.target.provider.uses_forbid_overwrite() {
             self.probe()?;

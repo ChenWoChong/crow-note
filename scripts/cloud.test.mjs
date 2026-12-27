@@ -1,12 +1,40 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { connection, targetFor } from '../src/lib/cloud.ts'
+import { connection, providers, targetFor } from '../src/lib/cloud.ts'
 
 function form(fields) {
   const data = new FormData()
   for (const [key, value] of Object.entries(fields)) data.set(key, value)
   return data
 }
+
+test('兼容服务预设复用已有驱动，地址规则只接触公开字段', t => {
+  providers.example = {
+    ...providers.s3, driver: 's3', name: 'Example', region: 'east-1',
+    address(location) {
+      assert.ok(!JSON.stringify(location).includes('private'))
+      return `https://${location.bucket}.${location.region}.example.org`
+    },
+  }
+  t.after(() => { delete providers.example })
+  const result = connection(form({ provider: 'example', bucket: 'notes', prefix: 'sync',
+    region: 'east-1', token: 'private-secret', access: 'private-id' }))
+  assert.deepEqual(result.target, {
+    provider: 's3', url: 'https://notes.east-1.example.org/sync', region: 'east-1', bucket: '',
+  })
+  for (const provider of ['unknown', '__proto__', 'constructor']) {
+    assert.throws(() => targetFor(form({ provider, url: 'https://example.org' })), /请选择云存储服务/)
+  }
+})
+
+test('切换服务不会把旧连接的凭据字段交给无关驱动', () => {
+  for (const provider of ['worker', 'webdav', 'gcs', 'azure']) {
+    const { credentials } = connection(form({ provider, bucket: 'notes', url: 'https://example.org',
+      account: 'mystorage', access: 'private-id', token: 'test', session: 'stale' }))
+    assert.equal(credentials.session, '')
+    assert.equal(credentials.access, ['worker', 'azure'].includes(provider) ? '' : 'private-id')
+  }
+})
 
 test('两端用相同参数生成同一目标，不把账号密钥或会话令牌放进公开配置', () => {
   for (const [provider, bucket, region, account, address] of [

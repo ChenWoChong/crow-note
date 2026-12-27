@@ -1,5 +1,5 @@
 use super::{
-    objects::Objects,
+    objects::{ObjectStore, Objects},
     remote::Version,
     storage::{Bucket, Credentials, Provider, Target},
     Backend, Engine, Remote, Report, Result, Store,
@@ -159,30 +159,30 @@ fn credential(vault: &str, url: &str) -> String {
 
 // The same storage selection is used for first contact, sync and version history.
 enum Endpoint {
-    Worker(Remote),
-    Direct(Bucket),
+    Service(Box<dyn Backend>),
+    Direct(Box<dyn ObjectStore>),
 }
 
 impl Endpoint {
     fn new(target: Target, value: &str, workspace: Option<&str>) -> Result<Self> {
         if target.provider == Provider::Worker {
-            Ok(Self::Worker(Remote::new(
+            Ok(Self::Service(Box::new(Remote::new(
                 &target.url,
                 value,
                 workspace.unwrap_or_default().into(),
-            )?))
+            )?)))
         } else {
-            Ok(Self::Direct(Bucket::new(
+            Ok(Self::Direct(Box::new(Bucket::new(
                 target,
                 serde_json::from_str(value)?,
-            )?))
+            )?)))
         }
     }
 
     fn verify(self, workspace: Option<&str>, cursor: i64) -> Result<super::remote::Page> {
         let after = (cursor - 1).max(0);
         match self {
-            Self::Worker(remote) => remote.changes(after),
+            Self::Service(remote) => remote.changes(after),
             Self::Direct(bucket) => {
                 if workspace.is_some() {
                     bucket.probe()?;
@@ -202,7 +202,7 @@ fn connected<T>(
     let (key, workspace) = store.profile()?.ok_or("未连接云同步")?;
     let value = token::get(&credential(account, &key))?;
     match Endpoint::new(Target::from_key(&key)?, &value, Some(&workspace))? {
-        Endpoint::Worker(mut remote) => task(&mut remote),
+        Endpoint::Service(mut remote) => task(remote.as_mut()),
         Endpoint::Direct(bucket) => {
             match Objects::load(bucket, Some(&workspace), store.cursor()?, idle.is_some())? {
                 Some(mut remote) => task(&mut remote),

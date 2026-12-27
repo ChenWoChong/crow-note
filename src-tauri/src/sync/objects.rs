@@ -3,7 +3,6 @@
 use super::{
     digest, is_hash,
     remote::{Backend, Change, Page, Version},
-    storage::Bucket,
     Document, Result,
 };
 use serde::{Deserialize, Serialize};
@@ -97,8 +96,46 @@ impl Index {
     }
 }
 
+// Keys are relative to one private prefix. Missing keys are distinct from
+// errors. A failed conditional create must never replace an existing object.
+pub trait ObjectStore: Send {
+    fn get(&self, key: &str, limit: u64) -> Result<Option<Vec<u8>>>;
+    fn exists(&self, key: &str) -> Result<bool>;
+    fn create(&self, key: &str, bytes: &[u8]) -> Result<bool>;
+    fn remove(&self, key: &str) -> Result<()>;
+
+    fn check_overwrite_policy(&self) -> Result<()> {
+        Ok(())
+    }
+
+    fn probe(&self) -> Result<()> {
+        let key = format!("crow-probe-{}", Uuid::new_v4());
+        if !self.create(&key, b"one")? {
+            return Err("无法创建测试对象".into());
+        }
+        let check = (|| -> Result<()> {
+            if !self.exists(&key)?
+                || self.create(&key, b"two")?
+                || self.get(&key, 16)?.as_deref() != Some(b"one")
+            {
+                return Err(
+                    "目标未通过禁止覆盖检查，已停止同步。OSS、COS、OBS 请使用从未开启版本控制的桶"
+                        .into(),
+                );
+            }
+            Ok(())
+        })();
+        self.remove(&key)?;
+        check?;
+        if self.exists(&key)? {
+            return Err("云端未能删除测试对象".into());
+        }
+        Ok(())
+    }
+}
+
 pub struct Objects {
-    bucket: Bucket,
+    bucket: Box<dyn ObjectStore>,
     workspace: String,
     index: Index,
     index_hash: Option<String>,
@@ -109,14 +146,14 @@ pub struct Objects {
 impl Objects {
     // Only an explicit new connection may initialize an empty prefix. In normal
     // operation a missing identity or a regressed checkpoint is a hard failure.
-    pub fn open(bucket: Bucket, expected: Option<&str>, cursor: i64) -> Result<Self> {
+    pub fn open(bucket: Box<dyn ObjectStore>, expected: Option<&str>, cursor: i64) -> Result<Self> {
         Self::load(bucket, expected, cursor, false)?.ok_or_else(|| "无法检查远端进度".into())
     }
 
     // An idle poll needs only the identity and small commit markers. Never skip a
     // partially consumed page, even when the cursor is in the latest generation.
     pub fn load(
-        bucket: Bucket,
+        bucket: Box<dyn ObjectStore>,
         expected: Option<&str>,
         cursor: i64,
         poll: bool,

@@ -1,10 +1,71 @@
 use super::*;
 use crate::sync::{
-    objects::Objects,
+    objects::{ObjectStore, Objects},
     storage::{Bucket, Credentials, Target},
 };
 use std::io::{BufRead, BufReader};
 use std::process::{Child, Command, Stdio};
+use std::sync::{Arc, Mutex};
+
+// A store with no HTTP client, provider selector, signing or file listing.
+#[derive(Clone, Default)]
+struct Memory(Arc<Mutex<BTreeMap<String, Vec<u8>>>>);
+
+impl ObjectStore for Memory {
+    fn get(&self, key: &str, limit: u64) -> Result<Option<Vec<u8>>> {
+        let data = self.0.lock().unwrap();
+        let item = data.get(key);
+        if item.is_some_and(|v| v.len() as u64 > limit) {
+            return Err("too large".into());
+        }
+        Ok(item.cloned())
+    }
+    fn exists(&self, key: &str) -> Result<bool> {
+        Ok(self.0.lock().unwrap().contains_key(key))
+    }
+    fn create(&self, key: &str, bytes: &[u8]) -> Result<bool> {
+        use std::collections::btree_map::Entry;
+        if let Entry::Vacant(slot) = self.0.lock().unwrap().entry(key.into()) {
+            slot.insert(bytes.into());
+            return Ok(true);
+        }
+        Ok(false)
+    }
+    fn remove(&self, key: &str) -> Result<()> {
+        self.0.lock().unwrap().remove(key);
+        Ok(())
+    }
+}
+
+#[test]
+fn independent_store_uses_the_same_versions_and_atomic_publication() -> Result<()> {
+    let memory = Memory::default();
+    let adapter = || Box::new(memory.clone());
+    let mut mac = Objects::open(adapter(), None, 0)?;
+    let workspace = mac.changes(0)?.workspace;
+    let mut phone = Objects::open(adapter(), Some(&workspace), 0)?;
+    let id = digest("note");
+    let body = r#"{"path":"note.md","text":"first","assets":{}}"#;
+    let second = body.replace("first", "second");
+    let first = mac.commit(&id, 0, Some(body))?;
+    assert!(phone.changes(0)?.changes.is_empty());
+    phone.commit(&id, 0, Some(&second))?;
+    assert_eq!(mac.finish()?, Some(first.seq));
+    assert!(phone.finish().is_err());
+    let mut phone = Objects::open(adapter(), Some(&workspace), 0)?;
+    assert_eq!(phone.document(first.seq, &digest(body))?.text, "first");
+    let next = phone.commit(&id, first.seq, Some(&second))?;
+    phone.finish()?;
+    let mut mac = Objects::open(adapter(), Some(&workspace), first.seq)?;
+    assert_eq!(mac.history(None)?[0].seq, first.seq);
+    assert_eq!(mac.changes(first.seq)?.changes[0].seq, next.seq);
+    mac.commit(&id, next.seq, None)?;
+    mac.finish()?;
+    let phone = Objects::open(adapter(), Some(&workspace), next.seq)?;
+    assert!(phone.history(None)?.is_empty());
+    assert!(phone.changes(next.seq)?.changes[0].hash.is_none());
+    Ok(())
+}
 
 struct Fixture {
     service: Child,
@@ -30,7 +91,13 @@ impl Fixture {
         })
     }
 
-    fn bucket(&self, provider: &str, region: &str, scenario: &str, secret: &str) -> Result<Bucket> {
+    fn bucket(
+        &self,
+        provider: &str,
+        region: &str,
+        scenario: &str,
+        secret: &str,
+    ) -> Result<Box<dyn ObjectStore>> {
         let target: Target = serde_json::from_value(serde_json::json!({
             "provider":provider,"region":region,"bucket":"notes",
             "url":format!("{}/{provider}/{scenario}",self.address)
@@ -45,17 +112,17 @@ impl Fixture {
         } else {
             ""
         };
-        Bucket::new(
+        Ok(Box::new(Bucket::new(
             target,
             Credentials {
                 access: "fixture-id".into(),
                 secret,
                 session: session.into(),
             },
-        )
+        )?))
     }
 
-    fn dav(&self, scenario: &str) -> Result<Bucket> {
+    fn dav(&self, scenario: &str) -> Result<Box<dyn ObjectStore>> {
         self.bucket("webdav", "", scenario, "fixture-secret")
     }
 }

@@ -140,7 +140,7 @@ export function SettingsDialog({
     return items.length ? [{ ...group, items }] : []
   })
   const showCloud = needle ? matches('云同步 自动 手动 连接 服务地址 访问令牌 密钥 存储桶 版本历史 恢复副本 亚马逊 ' +
-    Object.values(providers).join(' ')) : page === 'sync'
+    Object.values(providers).map(p => p.name).join(' ')) : page === 'sync'
   const keys = Object.keys(pages) as SettingsPage[]
   return (
     <div className="cn-modal-backdrop cn-settings-backdrop" role="presentation"

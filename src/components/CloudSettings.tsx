@@ -42,7 +42,7 @@ function History({ cloud }: { cloud: CloudSync }) {
 function Destination({ profile }: { profile: CloudProfile }) {
   return (
     <div className="cn-cloud-destination">
-      <strong>{providers[profile.target.provider]}</strong>
+      <strong>{providers[profile.target.provider].name}</strong>
       <p>{profile.target.url}</p>
     </div>
   )

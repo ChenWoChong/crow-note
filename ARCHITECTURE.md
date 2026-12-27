@@ -146,6 +146,8 @@
 | `PUT`、`DELETE /v1/items/{id}` | 笔记键为原笔记 ID 的 SHA-256，标签顺序使用固定键 `labels`，该键只接受 PUT。新建带 `If-None-Match: *`，修改和删除带 `If-Match: "上次序号"`。版本不符返回 412，成功返回新记录 |
 | `GET /v1/history?before=N` | 返回序号小于 N 的旧笔记版本，排除当前版本及标签记录，按序号倒序，每页最多 30 条。首页省略 `before`。恢复时按序号下载并校验内容 |
 
+**存储扩展边界**　[连接预设](src/lib/cloud.ts) 集中定义表单字段、凭据类型与地址规则。兼容已有协议的服务可直接使用自定义端点，或添加复用已有驱动的预设。原生端在 [Endpoint](src-tauri/src/sync/commands.rs) 装配连接。自有版本服务实现 [Backend](src-tauri/src/sync/remote.rs)，键值型服务实现 [ObjectStore](src-tauri/src/sync/objects.rs) 的限长读取、存在性检查、原子创建与幂等删除，复用 Objects 的提交、历史与回收。适配器随应用编译，凭据留在原生端，不执行外部插件脚本。
+
 **直连对象和 WebDAV**　客户端以 HTTPS 的 GET、HEAD、PUT、DELETE 访问独立前缀。连接时在随机探测对象上核对首次创建、第二次禁止覆盖、原内容、删除及删除后不可见。OSS、COS、OBS 每次发布前再确认禁止覆盖仍有效。服务商签名与条件头见[配置指南](docs/CLOUD_SYNC.md)。
 
 1. 仅显式添加连接可初始化 `crow-v1.json`，内容是库 UUID。后续对象统一以 `crow-v1-<UUID>-` 开头。库标识丢失或变化时停止，禁止自动另建库。
