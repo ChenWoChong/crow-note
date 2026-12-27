@@ -37,30 +37,27 @@ impl Engine<'_> {
         let mut cursor = self.store.cursor()?;
         // Include the last cursor in the first page. If there is no head
         // at or beyond it, the service has lost previously confirmed data.
-        let mut page = self.remote.changes((cursor - 1).max(0))?;
-        if cursor > 0 && page.changes.is_empty() {
-            return Err("云端进度已回退，请检查服务和本机文件后重新连接".into());
-        }
+        let mut after = (cursor - 1).max(0);
         let mut files = None;
         // A push may have already acknowledged a higher sequence for one
         // item. Only a complete, ordered pull is allowed to advance the cursor.
         loop {
-            let more = page.changes.len() == 100;
+            let page = self.remote.changes(after)?.checked(after)?;
+            if after < cursor && page.changes.is_empty() {
+                return Err("云端进度已回退，请检查服务和本机文件后重新连接".into());
+            }
             for change in page.changes {
                 if change.seq == cursor {
                     continue;
-                }
-                if change.seq < cursor || change.id != "labels" && !is_hash(&change.id) {
-                    return Err("云端变更顺序或标识无效".into());
                 }
                 self.pull(&change, &mut files, &mut report)?;
                 cursor = change.seq;
                 self.store.advance(cursor)?;
             }
-            if !more {
+            if !page.more {
                 break;
             }
-            page = self.remote.changes(cursor)?;
+            after = cursor;
         }
         let files = match files {
             None if poll => return Ok(report),

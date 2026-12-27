@@ -47,6 +47,20 @@ const server = createServer(async (req, res) => {
   const [,provider, scenario] = url.pathname.split('/')
   const key = url.pathname
   const reply = (status, body) => { res.writeHead(status); res.end(body) }
+  if (url.pathname.endsWith('/v1/changes')) {
+    if (req.headers.authorization !== 'Bearer test' || req.headers['crow-workspace'] !== 'space') return reply(401)
+    const after = Number(url.searchParams.get('after'))
+    const change = seq => ({ id: hash(String(seq)), seq, hash: null })
+    const page = (changes, more) => reply(200, JSON.stringify({ workspace: 'space', changes, more }))
+    if (provider === 'short') return after < 3 ? page([change(after + 1)], after < 2) : page([])
+    if (provider === 'full') return page(Array.from({ length: Math.min(100, 101 - after) }, (_, i) => change(after + i + 1)))
+    if (provider === 'duplicate') return page([change(1), change(1)])
+    if (provider === 'stuck') return page([], true)
+    if (provider === 'unordered') return page([change(2), change(1)])
+    if (provider === 'oversized') return page(Array.from({ length: 101 }, (_, i) => change(i + 1)))
+    if (provider === 'invalid') return page([change(1), { ...change(2), id: 'labels' }])
+    return reply(404)
+  }
   if (url.pathname.includes('/v1/signals')) {
     if (provider === 'redirect') return res.writeHead(307, { Location: '/v1/signals' }).end()
     if (req.headers.authorization !== 'Bearer signal-test' || req.headers['crow-workspace'] || url.search) {

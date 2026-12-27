@@ -1,9 +1,11 @@
 use super::storage::{client, endpoint};
-use super::{digest, Document, Result};
+use super::{digest, is_hash, Document, Result};
 use reqwest::blocking::{Client, RequestBuilder, Response};
 use reqwest::{header, Method, StatusCode};
 use serde::{Deserialize, Serialize};
 use std::io::Read;
+
+pub const PAGE_LIMIT: usize = 100;
 
 #[derive(Deserialize)]
 pub struct Change {
@@ -16,6 +18,35 @@ pub struct Change {
 pub struct Page {
     pub workspace: String,
     pub changes: Vec<Change>,
+    #[serde(default)]
+    pub more: bool,
+}
+
+impl Page {
+    // Validate the whole page before applying its first change. Repeating the
+    // last cursor would otherwise let a broken feed hold the sync lock forever.
+    pub fn checked(mut self, mut after: i64) -> Result<Self> {
+        if self.workspace.is_empty()
+            || self.changes.len() > PAGE_LIMIT
+            || self.more && self.changes.is_empty()
+        {
+            return Err("云端变更分页无效".into());
+        }
+        for item in &self.changes {
+            if item.seq <= after
+                || item.id != "labels" && !is_hash(&item.id)
+                || item.id == "labels" && item.hash.is_none()
+                || item.hash.as_deref().is_some_and(|hash| !is_hash(hash))
+            {
+                return Err("云端变更顺序、标识或指纹无效".into());
+            }
+            after = item.seq;
+        }
+        // Existing services fill a page. Other adapters can explicitly mark
+        // a shorter non-final page without having to buffer 100 records.
+        self.more |= self.changes.len() == PAGE_LIMIT;
+        Ok(self)
+    }
 }
 
 #[derive(Serialize, Deserialize)]

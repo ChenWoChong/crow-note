@@ -2,7 +2,7 @@
 //! mutable "latest" pointer: a late writer cannot move the remote head backwards.
 use super::{
     digest, is_hash,
-    remote::{Backend, Change, Page, Signal, Version},
+    remote::{Backend, Change, Page, Signal, Version, PAGE_LIMIT},
     Document, Result,
 };
 use serde::{Deserialize, Serialize};
@@ -349,7 +349,7 @@ impl Backend for Objects {
         let changes = self
             .heads()
             .range((Excluded(after), Unbounded))
-            .take(100)
+            .take(PAGE_LIMIT)
             .map(|(&seq, id)| Change {
                 id: id.clone(),
                 seq,
@@ -359,6 +359,7 @@ impl Backend for Objects {
         Ok(Page {
             workspace: self.workspace.clone(),
             changes,
+            more: false,
         })
     }
 

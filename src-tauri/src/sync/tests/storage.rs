@@ -272,6 +272,44 @@ fn version_service_can_omit_notifications_without_breaking_sync() -> Result<()> 
     Ok(())
 }
 
+#[test]
+fn version_service_short_pages_are_drained_and_invalid_pages_do_not_advance() -> Result<()> {
+    let fixture = Fixture::start()?;
+    for name in [
+        "short",
+        "full",
+        "duplicate",
+        "stuck",
+        "unordered",
+        "oversized",
+        "invalid",
+    ] {
+        let root = Sandbox::new();
+        let mut store = Store::open(&root.0.join("feed.db"))?;
+        let url = format!("{}/{name}", fixture.address);
+        store.connect(&url, "space", true)?;
+        let mut remote = Remote::new(&url, "test", "space".into())?;
+        let mut engine = Engine {
+            root: &root.0,
+            store: &store,
+            remote: &mut remote,
+        };
+        if matches!(name, "short" | "full") {
+            let expected = if name == "short" { 3 } else { 101 };
+            engine.run(true)?;
+            assert_eq!(store.cursor()?, expected);
+            // The next round includes the cursor again to detect regressions.
+            engine.run(true)?;
+            assert_eq!(store.cursor()?, expected);
+        } else {
+            assert!(engine.run(true).is_err(), "{name}");
+            assert_eq!(store.cursor()?, 0, "{name}");
+            assert_eq!(store.entry(&digest("1"))?.seq, 0, "{name}");
+        }
+    }
+    Ok(())
+}
+
 struct Fixture {
     service: Child,
     address: String,

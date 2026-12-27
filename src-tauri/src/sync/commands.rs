@@ -190,7 +190,8 @@ impl Endpoint {
                 }
                 Objects::open(bucket, workspace, cursor)?.changes(after)
             }
-        }
+        }?
+        .checked(after)
     }
 
     fn wait(&self, workspace: &str, cursor: i64) -> Result<Signal> {

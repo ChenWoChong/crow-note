@@ -144,7 +144,7 @@
 
 | 接口 | 约定 |
 | --- | --- |
-| `GET /v1/changes?after=N` | 返回库标识及序号大于 N 的最新记录，按序号递增，每页最多 100 条。每条含 `seq`、`id`、`hash`，删除标记的 `hash` 为 `null` |
+| `GET /v1/changes?after=N` | 返回 `workspace` 和 `changes`，仅含序号大于 N 的最新记录，严格按序递增，每页最多 100 条。每条含 `seq`、`id`、`hash`，删除标记的 `hash` 为 `null`。满页自动继续请求，较短的非末页须返回 `"more": true`。整页校验通过后才应用变更，拒绝重复、倒序、超长或声明还有数据的空页 |
 | `GET /v1/wait?after=N` | 可选。令牌和库标识均须匹配。已有更新时立即返回，否则等到提交成功或 20 秒超时。204 空响应带 `Crow-Workspace` 和 `Crow-Head`。旧服务可返回 404 |
 | `GET /v1/versions/{seq}` | 读取对应版本的原始 JSON 字节。文档含相对路径 `path`、原文 `text`、文件名到内容指纹的映射 `assets`，路径最长 1024 个 UTF-16 代码单元 |
 | `HEAD`、`GET`、`PUT /v1/assets/{hash}` | 按 SHA-256 检查、下载或上传二进制附件。先上传缺少的附件，再提交引用它们的文档 |

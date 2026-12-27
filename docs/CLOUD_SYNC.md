@@ -77,7 +77,7 @@
 | --- | --- | --- |
 | 已有协议的新服务预设 | 在 [providers](../src/lib/cloud.ts) 配置名称、公开字段、地址生成规则和已有 `driver`，例如 `s3`。已保存的连接沿用驱动名称与最终地址 | [预设测试](../scripts/cloud.test.mjs) 检查地址、两端目标一致与密钥隔离 |
 | 新存储协议 | 在原生端登记类型并由 [Endpoint](../src-tauri/src/sync/commands.rs) 装配 [ObjectStore](../src-tauri/src/sync/objects.rs)，实现限长读取、检查、仅缺失时原子创建和幂等删除。可选实现 `wait` 与 `published` 接入原生通知或复用 [Relay](../src-tauri/src/sync/relay.rs) | [内存实现和双端用例](../src-tauri/src/sync/tests/storage.rs) 检查抢写、掉线、版本及清理。禁止先查询再无条件覆盖 |
-| 自带版本、历史和附件的服务 | 装配 [Backend](../src-tauri/src/sync/remote.rs)，提供按序的变更、版本和条件提交 | 验证离线补拉、删除标记、并发合并、重试与回退保护。只有整批原子提交可直接确认全局进度 |
+| 自带版本、历史和附件的服务 | 装配 [Backend](../src-tauri/src/sync/remote.rs)，提供按序的变更、版本和条件提交。变更每页最多 100 条，较短的非末页带 `"more": true` | 验证短分页、重复序号、离线补拉、删除标记、并发合并、重试与回退保护。只有整批原子提交可直接确认全局进度 |
 
 ## 自动、手动与恢复
 
