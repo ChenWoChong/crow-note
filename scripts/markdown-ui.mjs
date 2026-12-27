@@ -21,8 +21,11 @@ before(async () => {
 })
 after(async () => { await browser?.close() })
 
-async function open(t, { content = sample, mode = 'split', theme = 'light', trash = false, extra = 0, first = {} } = {}) {
-  const page = await browser.newPage({ viewport: { width: 1400, height: 940 }, locale: 'zh-CN' })
+async function open(t, {
+  content = sample, mode = 'split', theme = 'light', trash = false, extra = 0, first = {},
+  viewport = { width: 1400, height: 940 },
+} = {}) {
+  const page = await browser.newPage({ viewport, locale: 'zh-CN' })
   t.after(() => page.close())
   const errors = []
   page.on('pageerror', error => errors.push(error.message))
@@ -1127,6 +1130,47 @@ test('卡片首页留白拖选可批量选择，Esc 清除选框和选择状态'
   await page.locator('.cn-header--selection').waitFor({ state: 'hidden' })
   assert.equal(await page.locator('article.is-selected').count(), 0)
   assert.equal(await page.locator('.cn-main[data-selecting]').count(), 0)
+})
+
+test('820×560 最小窗可在卡片与文档间切换，收展两栏后仍能编辑', async t => {
+  const page = await open(t, {
+    mode: 'grid', content: '## Prerequisites\n\n最小窗正文', extra: 2,
+    viewport: { width: 820, height: 560 },
+  })
+  const app = page.locator('.cn-app')
+  const workspace = page.locator('.cn-workspace')
+  const modal = page.locator('.cn-modal')
+  const width = locator => locator.evaluate(el => el.getBoundingClientRect().width)
+  await page.waitForFunction(() => document.querySelector('.cn-composer-expanded')?.getBoundingClientRect().width < 600)
+  assert.equal(await width(page.locator('.cn-sidebar-slot')), 200)
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false)
+
+  await page.keyboard.press('Meta+g')
+  await page.waitForFunction(() => document.querySelector('.cn-app')?.getAttribute('data-split') === 'true')
+  await page.waitForFunction(() => document.querySelector('.cn-workspace')?.getBoundingClientRect().width === 242)
+  assert.equal(await width(workspace), 242)
+  assert.equal(await width(modal), 378)
+  const editor = modal.locator('.ProseMirror')
+  await editor.click()
+  await page.keyboard.press('Meta+ArrowDown')
+  await page.keyboard.insertText('窄窗可编辑')
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('crow-test-note:browser-workspace-v1'))
+    .notes.find(note => note.id === '0').content.includes('窄窗可编辑'))
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false)
+
+  await page.locator('.cn-sidebar-edge[aria-controls="cn-index"]').click()
+  await page.waitForFunction(() => document.querySelector('.cn-workspace')?.getBoundingClientRect().width === 26)
+  assert.equal(await width(workspace), 26)
+  await page.locator('.cn-sidebar-edge[aria-controls="cn-navigation"]').click()
+  await page.waitForFunction(() => document.querySelector('.cn-sidebar-slot')?.getBoundingClientRect().width === 72)
+  assert.equal(await width(page.locator('.cn-sidebar-slot')), 72)
+  assert.ok(await width(modal) > 700)
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false)
+
+  await page.keyboard.press('Meta+g')
+  await page.waitForFunction(() => document.querySelector('.cn-app')?.getAttribute('data-split') === 'false')
+  await app.locator('.cn-composer-expanded').waitFor()
+  assert.equal(await page.locator('.cn-header').evaluate(el => el.getBoundingClientRect().height), 52)
 })
 
 test('默认排序只在聚焦笔记所在分区移动，其他排序禁止重排', async t => {
