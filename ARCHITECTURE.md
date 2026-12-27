@@ -25,7 +25,7 @@
 | 入口与视图 | [main.tsx](src/main.tsx) 只挂载 React 和样式。[App](src/App.tsx) 编排桌面选择、卡片、文档、弹窗与快捷键。[MobileApp](src/ios/MobileApp.tsx) 编排手机卡片流和正文。组件通过属性与回调交互，禁止直接访问笔记库、`localStorage`、`lib/tauri.ts` 或 `invoke` |
 | 工作区 | [useNoteVault](src/hooks/useNoteVault.ts) 负责加载、增删改查、路由、主题、排序、选择、撤销，是唯一调用适配层的业务入口。路径、笔记、标签按同一快照发布。切换库时更换会话，即使切回同一路径也忽略旧会话的异步回执。[useCloudSync](src/hooks/useCloudSync.ts) 接收注入的接口，切换笔记库时清除定时器和监听器，忽略旧库返回的结果 |
 | 草稿与交互 | [useCardDrafts](src/hooks/useCardDrafts.ts) 管理本机草稿，不写正式文件。[useCardMarquee](src/hooks/useCardMarquee.ts) 捕获指针并处理边缘滚动，[cardMarquee](src/lib/cardMarquee.ts) 计算包含屏外部分的交集，命中 ID 交还工作区。设置中的搜索、分类和焦点只留在本次会话 |
-| 适配与工具 | [tauri.ts](src/lib/tauri.ts) 集中原生调用和浏览器回退，不持有 React 状态。[notes.ts](src/lib/notes.ts) 处理路由、颜色、任务、链接、摘要与空卡判定。其中 `resolveImageSrc` 和 `resolveMarkdownImage` 只为显示图片使用 `isTauri` / `convertFileSrc`。[shortcuts.ts](src/lib/shortcuts.ts) 管理键盘约定，[brand.ts](src/lib/brand.ts) 定义名称和键前缀 |
+| 适配与工具 | [tauri.ts](src/lib/tauri.ts) 集中原生调用和浏览器回退，不持有 React 状态。[notes.ts](src/lib/notes.ts) 处理路由、颜色、链接、摘要与空卡判定。其中 `resolveImageSrc` 和 `resolveMarkdownImage` 只为显示图片使用 `isTauri` / `convertFileSrc`。[shortcuts.ts](src/lib/shortcuts.ts) 管理键盘约定，[brand.ts](src/lib/brand.ts) 定义名称和键前缀 |
 | 原生端 | [lib.rs](src-tauri/src/lib.rs) 装配插件与命令。[models.rs](src-tauri/src/models.rs) 只定义数据结构。[vault.rs](src-tauri/src/commands/vault.rs) 与 [replica.rs](src-tauri/src/commands/vault/replica.rs) 处理文件与附件，共用 [markdown.rs](src-tauri/src/commands/vault/markdown.rs) 的编解码和文件头边界。[sync](src-tauri/src/sync/) 管理网络、合并、进度和凭据，网络等待期间不持有本地文件写锁 |
 | 同步服务 | [Cloudflare Worker](cloudflare/worker.js) 对应一个个人库。每个库的 SQLite Durable Object 保存版本、删除标记、附件和引用，在同一事务中校验版本并提交 |
 
@@ -161,7 +161,7 @@
 | `browser-workspace-v1` | 仅浏览器，序列化的 `NoteWorkspace`，初始路径 `/local/Crow Note`。一次操作只提交一次修改，和内存工作区共用笔记替换与标签补齐规则。无磁盘指纹时，单篇和批量永久删除均比对确认时的记录 |
 | `ios-library`、`ios-appearance` | 保留旧版模拟器库选择和外观偏好，未设外观时跟随系统 |
 
-桌面 URL 与路由双向同步。`#home` 是首页，`#label/<encoded>` 是标签，`#archive` 和 `#trash` 分别为归档与回收站。`#search` 兼容旧搜索地址，`#notes`、`#reminders`、空地址和无法解码的标签回首页。切换路由清理筛选与选择，标签页将标题设为 `<标签> · Crow Note`，其他页为 `Crow Note`。[可见范围](FEATURES.md#13-在-mac-找回笔记)由 [noteQuery.ts](src/lib/noteQuery.ts) 计算。文本、类型、标签和颜色是同一份查询条件，显示排序独立保留。工作区发布时按默认顺序排列，查询时从同一遍筛选得到置顶、普通与搜索归档分区。卡片、目录、键盘导航和手机共用分区顺序拼成的 `visibleNotes`。
+桌面 URL 与路由双向同步。旧地址只在解析时兼容，工作区只保留有效路由。`#home` 是首页，`#label/<encoded>` 是标签，`#archive` 和 `#trash` 分别为归档与回收站。`#search` 兼容旧搜索地址，`#notes`、`#reminders`、空地址和无法解码的标签回首页。切换路由清理筛选与选择，标签页将标题设为 `<标签> · Crow Note`，其他页为 `Crow Note`。[可见范围](FEATURES.md#13-在-mac-找回笔记)由 [noteQuery.ts](src/lib/noteQuery.ts) 计算。文本、类型、标签和颜色是同一份查询条件，显示排序独立保留。工作区发布时按默认顺序排列，查询时从同一遍筛选得到置顶、普通与搜索归档分区。卡片、目录、键盘导航和手机共用分区顺序拼成的 `visibleNotes`。
 
 ### 草稿与写入
 
@@ -175,7 +175,7 @@
 [NoteMilkdown](src/components/NoteMilkdown.tsx) 统一 ProseMirror 文档、列表、图片与 CodeMirror 配置。外层负责宽度、预览截断、工具与保存时机。关闭 Crepe 的 `BlockEdit`、`ListItem`、`Cursor`、`TopBar`、`Latex`，自定义下划线通过 `<u>…</u>` 往返。相邻内容块间的临时输入段落排除在变更检测和序列化之外，选区映射回原文，已有空段落保留。
 
 - **预览**　[useMarkdownPreview](src/hooks/useMarkdownPreview.ts) 按视口挂载只读文档，释放前保留实测高度，展开读全文。只读拦截编辑事务，允许选择与复制。桌面搜索用 CSS 高亮范围，不改原文和选区。
-- **任务**　[markdownTasks](src/lib/markdownTasks.ts) 处理列表项的 `checked` 属性，普通段落、任务和代码维持原序。[markdownIndex](src/lib/markdownIndex.ts) 负责筛选。Mac 卡片直接勾选时只替换正文中目标标记的一个字符，写入按上次返回的版本串行执行。复用预览节点维持焦点。回收站、有修改稿的原件和手机卡片禁用此入口。旧 `isChecklist` 不决定渲染方式，实际编辑正文时转为普通 Markdown。
+- **任务**　[markdownTasks](src/lib/markdownTasks.ts) 处理列表项的 `checked` 属性，普通段落、任务和代码维持原序。[markdownIndex](src/lib/markdownIndex.ts) 负责筛选，两者共用原文标记识别。Mac 卡片直接勾选时只替换正文中目标标记的一个字符，保留旧清单标志和提醒值，由 [useCardTasks](src/hooks/useMarkdownPreview.ts) 按上次返回的版本串行写入。复用预览节点维持焦点。回收站、有修改稿的原件和手机卡片禁用此入口。旧 `isChecklist` 仍用于清单筛选，进入编辑器修改正文时转为普通 Markdown。
 - **代码和表格**　[MarkdownTools](src/components/MarkdownTools.tsx) 在正文外挂载控件，Base UI 将菜单定位在滚动区外。语言仅改目标块属性，参与撤销和保存。复制直接读取 CodeMirror 文本或表格节点。复制与换行不写入。[markdownCode](src/lib/markdownCode.ts) 按需加载解析器，主题只换色值。
 - **长文**　[useDocumentOutline](src/hooks/useDocumentOutline.ts) 只从当前渲染的标题建树并跟踪位置，[DocumentRail](src/components/DocumentRail.tsx) 呈现桌面目录。章节位置不进文件。
 

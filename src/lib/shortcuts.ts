@@ -1,11 +1,6 @@
-export interface ShortcutItem {
-  keys: string
-  desc: string
-}
-
-export interface ShortcutGroup {
+interface ShortcutGroup {
   title: string
-  items: ShortcutItem[]
+  items: { keys: string; desc: string }[]
 }
 
 export function formatShortcut(text: string) {

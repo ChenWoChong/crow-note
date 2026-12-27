@@ -41,7 +41,6 @@ export function usePopover<T extends string>(
       if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return
       const target = event.target
       if (!(target instanceof HTMLElement) || (!panel.contains(target) && target !== trigger)) return
-      if (target.matches('input[type="datetime-local"]')) return
       const grid = target.closest('.cn-color-grid')
       const items = Array.from((grid ?? panel).querySelectorAll<HTMLElement>(controls))
         .filter(el => el.tabIndex >= 0 && el.getClientRects().length)

@@ -1,6 +1,19 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { EMPTY_QUERY, queryNotes, sortNotes } from '../src/lib/noteQuery.ts'
+import { parseHashRoute, toHashRoute } from '../src/lib/notes.ts'
+
+test('旧地址和不完整标签回到首页，现有路由和带特殊字符的标签可往返', () => {
+  for (const hash of ['', '#', '#/notes', '#reminders', '#unknown', '#label/', '#label/%E4%B8']) {
+    assert.deepEqual(parseHashRoute(hash), { kind: 'home' })
+  }
+  for (const kind of ['home', 'archive', 'trash', 'search']) {
+    assert.deepEqual(parseHashRoute('#/' + kind), { kind })
+    assert.equal(toHashRoute({ kind }), '#' + kind)
+  }
+  const route = { kind: 'label', label: '收件箱 / #2 50%' }
+  assert.deepEqual(parseHashRoute(toHashRoute(route)), route)
+})
 
 const make = (id, patch = {}) => ({
   id, title: id, content: '', color: 'default', pinned: false, trashed: false, archived: false,

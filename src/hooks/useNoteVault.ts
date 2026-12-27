@@ -5,11 +5,7 @@ import { APP_SLUG } from '../lib/brand'
 import { includeLabels, replaceNote, undoChange, type NoteChange } from '../lib/workspace'
 import { savePayload } from '../lib/notePayload'
 import { EMPTY_QUERY, queryNotes, sortNotes, type NoteQuery, type NoteSort } from '../lib/noteQuery'
-import {
-  parseHashRoute,
-  toHashRoute,
-  toggleChecklistMarkdown,
-} from '../lib/notes'
+import { parseHashRoute, toHashRoute } from '../lib/notes'
 import {
   canPickVaultFolder,
   cloudApi,
@@ -353,14 +349,6 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
     }
   }, [currentWorkspace, reloadNotes, showToast, vaultPath])
 
-  const toggleNoteTask = useCallback(
-    async (note: Note, index: number) => {
-      const nextContent = toggleChecklistMarkdown(note.content, index)
-      await upsertNote(note, { content: nextContent })
-    },
-    [upsertNote],
-  )
-
   const addLabel = useCallback(
     async (name: string) => {
       if (!vaultPath) return
@@ -540,7 +528,6 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
     restoreFromTrash,
     deleteForever,
     emptyTrash,
-    toggleNoteTask,
     addLabel,
     changeLabel,
     attachImageFromFile,

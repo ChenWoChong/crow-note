@@ -1,13 +1,8 @@
 import { convertFileSrc, isTauri } from '@tauri-apps/api/core'
 import { APP_NAME } from './brand.ts'
-import type { ChecklistItem, NoteColorId, Note, AppRoute, SaveNotePayload } from '../types/note'
+import type { NoteColorId, Note, AppRoute, SaveNotePayload } from '../types/note'
 
-export interface NoteColorSwatch {
-  id: NoteColorId
-  label: string
-}
-
-export const NOTE_COLORS: NoteColorSwatch[] = [
+export const NOTE_COLORS: { id: NoteColorId; label: string }[] = [
   { id: 'default', label: '默认' },
   { id: 'coral', label: '珊瑚红' },
   { id: 'peach', label: '桃色' },
@@ -33,11 +28,7 @@ export function getColorLabel(colorId: string): string {
 
 export function parseHashRoute(hash: string): AppRoute {
   const clean = hash.replace(/^#\/?/, '').trim()
-  if (!clean) return { kind: 'home' }
-  if (clean === 'home' || clean === 'notes') return { kind: 'home' }
-  if (clean === 'archive') return { kind: 'archive' }
-  if (clean === 'trash') return { kind: 'trash' }
-  if (clean === 'search') return { kind: 'search' }
+  if (clean === 'archive' || clean === 'trash' || clean === 'search') return { kind: clean }
   if (clean.startsWith('label/')) {
     try {
       const label = decodeURIComponent(clean.slice('label/'.length))
@@ -51,24 +42,11 @@ export function parseHashRoute(hash: string): AppRoute {
 }
 
 export function toHashRoute(route: AppRoute): string {
-  switch (route.kind) {
-    case 'reminders':
-    case 'home':
-      return '#home'
-    case 'archive':
-      return '#archive'
-    case 'trash':
-      return '#trash'
-    case 'search':
-      return '#search'
-    case 'label':
-      return `#label/${encodeURIComponent(route.label)}`
-  }
+  return route.kind === 'label' ? `#label/${encodeURIComponent(route.label)}` : `#${route.kind}`
 }
 
 export function routeTitle(route: AppRoute): string {
   switch (route.kind) {
-    case 'reminders':
     case 'home':
       return APP_NAME
     case 'archive':
@@ -87,57 +65,7 @@ export function hasCardContent(card: SaveNotePayload) {
   return Boolean(card.path || card.title.trim() || text.trim() || card.images.length)
 }
 
-export function parseChecklist(markdown: string): ChecklistItem[] {
-  if (!markdown) return []
-  const lines = markdown.split('\n')
-  const items: ChecklistItem[] = []
-  lines.forEach((rawLine, index) => {
-    const trimmed = rawLine.trim()
-    if (!trimmed) return
-    const taskMatch = rawLine.match(/^\s*[-*]\s+\[([ xX])\]\s*(.*)$/)
-    if (taskMatch) {
-      items.push({
-        id: `item-${index}`,
-        checked: taskMatch[1].toLowerCase() === 'x',
-        text: taskMatch[2],
-      })
-    } else {
-      items.push({
-        id: `item-${index}`,
-        checked: false,
-        text: trimmed.replace(/^[-*]\s+/, ''),
-      })
-    }
-  })
-  return items
-}
-
-export function serializeChecklist(items: ChecklistItem[]): string {
-  return items
-    .map((item) => `- [${item.checked ? 'x' : ' '}] ${item.text}`)
-    .join('\n')
-}
-
-export function toggleChecklistMarkdown(markdown: string, targetIndex: number): string {
-  const items = parseChecklist(markdown)
-  if (!items[targetIndex]) return markdown
-  items[targetIndex] = { ...items[targetIndex], checked: !items[targetIndex].checked }
-  return serializeChecklist(items)
-}
-
-export function markdownToChecklist(markdown: string): string {
-  const items = parseChecklist(markdown)
-  return serializeChecklist(items)
-}
-
-export function checklistToMarkdown(markdown: string): string {
-  return markdown
-    .split('\n')
-    .map((line) => line.replace(/^\s*[-*]\s+\[[ xX]\]\s*/, ''))
-    .join('\n')
-}
-
-export interface LinkPreview {
+interface LinkPreview {
   url: string
   host: string
   display: string

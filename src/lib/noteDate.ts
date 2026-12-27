@@ -1,6 +1,5 @@
-export const datePresets = ['本月', '上月', '近 7 天', '近 30 天', '那年今日'] as const
-export type DatePreset = typeof datePresets[number]
-export type DateFilter = { from: string; to: string; preset?: DatePreset }
+type DatePreset = '本月' | '上月' | '近 7 天' | '近 30 天' | '那年今日'
+type DateFilter = { from: string; to: string; preset?: DatePreset }
 
 // Calendar days in the device's time zone. Local midnights need not be 24 hours apart.
 export function dayKey(date: Date) {

@@ -2,7 +2,7 @@ import { remarkCtx } from '@milkdown/kit/core'
 import type { Note } from '../types/note'
 
 // Use Milkdown's parser without mounting an editor for every search result.
-export const markdownParser = remarkCtx.create(new Map()).get()()
+const markdownParser = remarkCtx.create(new Map()).get()()
 type Block = ReturnType<typeof markdownParser.parse>['children'][number]
 
 export function taskMarker(source: string, start: number | undefined) {

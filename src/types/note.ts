@@ -44,22 +44,14 @@ export type SaveNotePayload = NoteFields & Partial<Pick<Note, NoteIdentity>>
 
 export type AppRoute =
   | { kind: 'home' }
-  | { kind: 'reminders' }
   | { kind: 'archive' }
   | { kind: 'trash' }
   | { kind: 'search' }
   | { kind: 'label'; label: string }
 
-export type SearchTypeFilter = 'reminders' | 'lists' | 'images' | 'urls'
+export type SearchTypeFilter = 'lists' | 'images' | 'urls'
 
-export type ViewMode = 'grid' | 'list'
 export type ThemeMode = 'light' | 'dark'
-
-export interface ChecklistItem {
-  id: string
-  text: string
-  checked: boolean
-}
 
 export interface AppToast {
   id: number

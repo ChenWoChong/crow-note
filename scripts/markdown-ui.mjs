@@ -356,6 +356,28 @@ async function storedNote(page) {
   return page.evaluate(() => JSON.parse(localStorage.getItem('crow-note:browser-workspace-v1')).notes.find(n => n.id === '0'))
 }
 
+test('旧列表偏好与提醒地址回到卡片首页，勾选旧清单保留混排原文和提醒值', async t => {
+  const content = '## Prerequisites\r\n\r\n前言\r\n\r\n- [X] 第一项\r\n- [ ] 第二项\r\n\r\n后记'
+  const reminder = '2020-01-01 09:00'
+  const page = await open(t, { content, first: { reminder, isChecklist: true } })
+  await page.evaluate(() => {
+    localStorage.setItem('crow-note:view', 'list')
+    history.replaceState(null, '', '#reminders')
+  })
+  await page.reload()
+  const card = page.locator('article[data-note-id="0"]')
+  await card.getByRole('checkbox').first().waitFor()
+  assert.equal(await page.evaluate(() => localStorage.getItem('crow-note:view')), 'grid')
+  assert.equal((await storedNote(page)).updatedAt, 1)
+  await card.getByRole('checkbox').first().click()
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('crow-note:browser-workspace-v1')).notes
+    .find(n => n.id === '0').updatedAt > 1)
+  const note = await storedNote(page)
+  assert.equal(note.content, content.replace('[X]', '[ ]'))
+  assert.equal(note.reminder, reminder)
+  assert.equal(note.isChecklist, true)
+})
+
 test('在卡片中勾选任务只改变对应标记，跳过代码示例，保留嵌套、空格和换行', async t => {
   const content = '## Prerequisites\r\n\r\n~~~md\r\n- [ ] 示例\r\n~~~\r\n\r\n- [x] 已完成\r\n  - [ ] **水电费**\r\n\r\n> 1. [ ] 收据\r\n\r\n普通段落'
   const page = await open(t, { mode: 'grid', content })

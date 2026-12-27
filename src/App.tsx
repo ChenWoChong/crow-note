@@ -24,7 +24,7 @@ import { APP_NAME } from './lib/brand'
 import { hasPrimaryModifier, isComposing, isEditableTarget, settingsShortcut } from './lib/shortcuts'
 import type { Note } from './types/note'
 
-export function App() {
+export default function App() {
   const feedback = useInteractionFeedback()
   const sidebar = useSidebar('sidebar')
   const indexPane = useSidebar('index', sidebar.occupied)
@@ -931,5 +931,3 @@ export function App() {
     </div>
   )
 }
-
-export default App
