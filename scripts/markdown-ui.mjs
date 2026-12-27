@@ -255,6 +255,115 @@ for (const theme of ['light', 'dark']) {
   })
 }
 
+for (const theme of ['light', 'dark']) {
+  test(theme + ' 卡片收起、展开与原地编辑保持同一内边距和对齐', async t => {
+    const image = 'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" width="400" height="200"/%3E'
+    const content = '## Prerequisites\n\n这是一段十五像素正文。\n\n[参考文档](https://example.org/docs/clone)'
+    const page = await open(t, {
+      content,
+      mode: 'grid',
+      theme,
+      viewport: { width: 1800, height: 1040 },
+      first: { labels: ['排版精选 10'], images: [image], pinned: false },
+    })
+    const card = page.locator('article[data-note-id="0"]')
+    await card.waitFor()
+
+    const alignment = selector => selector.evaluate(scope => {
+      const find = query => scope.matches(query) ? scope : scope.querySelector(query)
+      const x = query => Math.round(find(query).getBoundingClientRect().x)
+      const body = find('.cn-card-body .ProseMirror, .cn-composer-body .ProseMirror')
+      const heading = find('.cn-card-body h2, .cn-composer-body h2')
+      const link = find('.cn-link-preview')
+      return {
+        title: x('.cn-card-title, .cn-document-title'),
+        body: x('.cn-card-body .ProseMirror > :first-child, .cn-composer-body .ProseMirror > :first-child'),
+        link: x('.cn-link-preview-text'),
+        bodyColor: getComputedStyle(body).color,
+        headingColor: getComputedStyle(heading).color,
+        linkPadding: getComputedStyle(link).padding,
+        linkHeight: Math.round(link.getBoundingClientRect().height),
+      }
+    })
+
+    const collapsed = await alignment(card)
+    assert.equal(collapsed.title, collapsed.body)
+    assert.equal(collapsed.body, collapsed.link)
+    assert.equal(collapsed.bodyColor, collapsed.headingColor)
+    if (theme === 'light') assert.equal(collapsed.bodyColor, 'rgb(38, 38, 38)')
+    assert.equal(collapsed.linkPadding, '8px 18px')
+    assert.equal(collapsed.linkHeight, 46)
+    assert.equal(await card.locator('.cn-card-image').count(), 1)
+    assert.equal(
+      await card.locator('.cn-card-images').evaluate(el => getComputedStyle(el).borderRadius),
+      '8px 8px 0px 0px',
+    )
+
+    await card.hover()
+    await page.waitForTimeout(250)
+    const hover = await card.evaluate(el => {
+      const cardBox = el.getBoundingClientRect()
+      const rail = el.querySelector('.cn-card-side-actions')
+      const edit = rail.querySelector('button').getBoundingClientRect()
+      const pin = el.querySelector('.cn-card-pin')
+      const pinBox = pin.getBoundingClientRect()
+      const pinSvg = getComputedStyle(pin.querySelector('svg'))
+      return {
+        opacity: getComputedStyle(rail).opacity,
+        offset: Math.round(edit.x - cardBox.right),
+        size: [Math.round(edit.width), Math.round(edit.height)],
+        gap: getComputedStyle(rail).gap,
+        pin: [Math.round(pinBox.width), Math.round(pinBox.height)],
+        pinIcon: [pinSvg.width, pinSvg.height, pinSvg.strokeWidth],
+      }
+    })
+    assert.deepEqual(hover, {
+      opacity: '1', offset: 8, size: [32, 32], gap: '8px', pin: [34, 34],
+      pinIcon: ['14px', '14px', '2px'],
+    })
+
+    await card.locator('.cn-card-title').click()
+    await page.waitForFunction(() => document.querySelector('.cn-card')?.dataset.expanded === 'true')
+    await page.waitForTimeout(250)
+    const expanded = page.locator('.cn-card[data-expanded="true"]')
+    const expandedBox = await expanded.boundingBox()
+    assert.ok(expandedBox.width >= 480)
+    const expandedAlignment = await alignment(expanded)
+    assert.equal(expandedAlignment.title, expandedAlignment.body)
+    assert.equal(expandedAlignment.body, expandedAlignment.link)
+    assert.equal(expandedAlignment.bodyColor, expandedAlignment.headingColor)
+    assert.equal(expandedAlignment.linkPadding, '8px 24px')
+    assert.equal(expandedAlignment.linkHeight, 46)
+    assert.equal(
+      await expanded.locator('.cn-card-inner').evaluate(el => getComputedStyle(el).padding),
+      '20px 24px 5px',
+    )
+    assert.equal(Math.round(expandedAlignment.title - expandedBox.x), 24)
+
+    await expanded.hover()
+    await expanded.getByRole('button', { name: '编辑笔记' }).click()
+    const inline = page.locator('.is-inline')
+    await inline.waitFor()
+    await page.waitForTimeout(250)
+    const inlineBox = await inline.boundingBox()
+    assert.ok(inlineBox.width >= 480)
+    const inlineAlignment = await alignment(inline)
+    assert.equal(inlineAlignment.title, inlineAlignment.body)
+    assert.equal(inlineAlignment.body, inlineAlignment.link)
+    assert.equal(inlineAlignment.bodyColor, inlineAlignment.headingColor)
+    assert.equal(inlineAlignment.linkPadding, '8px 24px')
+    assert.equal(inlineAlignment.linkHeight, 46)
+    assert.equal(
+      await inline.locator('.cn-composer-body').evaluate(el => getComputedStyle(el).padding),
+      '4px 24px 6px',
+    )
+    assert.equal(Math.round(inlineAlignment.title - inlineBox.x), 24)
+    assert.equal(await inline.locator('.cn-card-image').count(), 1)
+    assert.equal(await inline.getByRole('button', { name: '取消', exact: true }).count(), 1)
+    assert.equal(await inline.getByRole('button', { name: '保存', exact: true }).count(), 1)
+  })
+}
+
 test('键盘改变嵌套代码块的语言，可撤销重做且不影响下一块', async t => {
   const page = await open(t)
   const search = await openMenu(page)

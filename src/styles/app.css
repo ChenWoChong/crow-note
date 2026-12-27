@@ -59,7 +59,7 @@
   /* T3 Code's Markdown palette for desktop cards and documents. */
   --cn-md-font: -apple-system, BlinkMacSystemFont, 'Inter Variable', 'Segoe UI', system-ui, sans-serif;
   --cn-md-mono: ui-monospace, 'SF Mono', 'SFMono-Regular', Menlo, Consolas, 'Liberation Mono', monospace;
-  --cn-md-ink: oklch(21% .006 285.885);
+  --cn-md-ink: #262626;
   --cn-md-diagram-paper: var(--cn-bg);
   --cn-md-muted: oklch(55.2% .016 285.938);
   --cn-md-link: oklch(48.8% .243 264.376);
@@ -2338,7 +2338,7 @@ body,
   z-index: 4;
 }
 
-.cn-card-pin.is-pinned > svg,
+.cn-card-pin > svg,
 .is-inline .cn-composer-tools .is-pinned > svg {
   width: 14px;
   height: 14px;
@@ -2420,7 +2420,7 @@ body,
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 7px 14px;
+    padding: 8px 18px;
   text-decoration: none;
   color: var(--cn-text);
   border-bottom: 1px solid var(--cn-soft-line);
@@ -2429,6 +2429,10 @@ body,
 
 .cn-link-preview:last-child {
   border-bottom: none;
+}
+
+:is(.cn-card[data-expanded='true'], .is-inline) .cn-link-preview {
+  padding-inline: 24px;
 }
 
 .cn-link-preview:hover {
@@ -2442,6 +2446,7 @@ body,
 .cn-link-preview-host {
   font-size: 12px;
   font-weight: 500;
+  line-height: 16px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -2449,6 +2454,7 @@ body,
 
 .cn-link-preview-url {
   font-size: 11px;
+  line-height: 14px;
   color: var(--cn-text-secondary);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -3507,7 +3513,7 @@ body,
   /* Use system glyph metrics for mixed CJK/Latin text. Keep the page's lang. */
   -webkit-locale: auto;
   letter-spacing: normal;
-  color: color-mix(in oklab, var(--cn-md-ink) 90%, transparent);
+  color: var(--cn-md-ink);
   padding: 0 !important;
   overflow-wrap: anywhere;
   word-break: break-word;
@@ -3559,7 +3565,7 @@ body,
   }
   blockquote {
     padding-inline-start: .75rem;
-    border-inline-start: 1px solid color-mix(in srgb, currentColor 20%, transparent);
+    border-inline-start: 1px solid color-mix(in srgb, currentColor 19%, transparent);
   }
   blockquote::before { content: none; }
   .milkdown-image-block > .image-wrapper {
@@ -3660,7 +3666,7 @@ body,
       max-width: 24rem;
       min-width: 0;
       border: 0;
-      border-bottom: 1px solid color-mix(in srgb, var(--cn-md-line) 60%, transparent);
+      border-bottom: 1px solid var(--cn-md-line);
       background: transparent;
       padding: .32rem .75rem;
       text-wrap: pretty;
