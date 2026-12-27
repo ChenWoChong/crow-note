@@ -5,13 +5,14 @@ import { toHashRoute } from '../lib/notes'
 import { Capture } from './Capture'
 import type { Creation } from './captureActions'
 import { Empty, Notice } from './Controls'
-import { feedback, openNoteLink, usePhoneAppearance, type OpenMode } from './device'
+import { feedback, openNoteLink, usePhoneAppearance, type OpenMode, type Vault } from './device'
 import { Feed } from './Feed'
 import { Navigation } from './Navigation'
 import { PhotoViewer } from './Photos'
 import { FeedHeader, SearchHeader } from './Search'
 import { SelectionBar, SelectionHeader } from './Selection'
 import { Settings } from './Settings'
+import { useFeedPosition } from './useFeedPosition'
 import { useViewport } from './useViewport'
 
 type EditorModule = typeof import('./Editor')
@@ -39,21 +40,25 @@ function PhoneWorkspace({ preferences, editor }: { preferences: PhonePreferences
   const [picture, setPicture] = useState('')
   const [picking, setPicking] = useState(false)
   const selecting = workspace.route.kind !== 'trash' && (picking || workspace.selectedIds.length > 0)
+  const [page, setPage] = useState<'navigation' | 'settings' | null>(null)
+  const [creation, setCreation] = useState<Creation | null>(null)
+  const covered = Boolean(detail || creation || page)
+  const { list, remember } = useFeedPosition(covered, workspace.viewMode, selecting)
   const vault = {
     ...workspace, setActiveNoteId, selecting,
     beginSelection(id?: string) {
       if (workspace.route.kind === 'trash') return
+      remember()
       if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
       setPicking(true)
       if (id) workspace.toggleSelectNote(id)
     },
     finishSelection(keepFailed = false) {
+      remember()
       setPicking(false)
       if (!keepFailed) workspace.clearSelection()
     },
   }
-  const [page, setPage] = useState<'navigation' | 'settings' | null>(null)
-  const [creation, setCreation] = useState<Creation | null>(null)
   const [composerKey, setComposerKey] = useState(0)
   const resetComposer = () => setComposerKey(current => current + 1)
   const { route } = vault
@@ -62,9 +67,14 @@ function PhoneWorkspace({ preferences, editor }: { preferences: PhonePreferences
   if (detail && !activeNote) setActiveNoteId(null)
   const home = route.kind === 'home'
   const root = useViewport()
-  const covered = Boolean(activeNote || creation || page)
   const canCreate = !selecting && vault.vaultPath && (home || route.kind === 'label')
   usePhoneAppearance(preferences.appearance, vault.setTheme)
+
+  const changeView = (view: Vault['viewMode']) => {
+    if (view === vault.viewMode) return
+    remember(true)
+    vault.setViewMode(view)
+  }
 
   const closeCreation = (id?: string) => {
     setCreation(null)
@@ -92,10 +102,10 @@ function PhoneWorkspace({ preferences, editor }: { preferences: PhonePreferences
       }
     }}>
       <div className="cn-ios-stack" inert={covered}>
-        {selecting ? <SelectionHeader vault={vault} /> : route.kind === 'search' ? <SearchHeader vault={vault} /> : (
-          <FeedHeader vault={vault} navigate={() => setPage('navigation')} />
+        {selecting ? <SelectionHeader vault={vault} /> : route.kind === 'search' ? <SearchHeader vault={vault} changeView={changeView} /> : (
+          <FeedHeader vault={vault} changeView={changeView} navigate={() => setPage('navigation')} />
         )}
-        <Feed key={toHashRoute(route)} vault={vault} covered={covered}>
+        <Feed key={toHashRoute(route)} list={list} vault={vault} covered={covered}>
           {home && canCreate && !vault.hasSearchCriteria && !vault.drafts.current.isChecklist && QuickComposer &&
             <QuickComposer editorKey={composerKey} vault={vault} open={setCreation} reset={resetComposer} />}
         </Feed>

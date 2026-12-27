@@ -183,6 +183,14 @@ export function stripMarkdownSyntax(markdown: string): string {
     .trim()
 }
 
+export function indexTitle(note: Note) {
+  const title = note.title.trim()
+  const summary = title || stripMarkdownSyntax(note.content).replace(/\s+/g, ' ')
+  const fallback = note.images.length ? '图片' : note.fileName
+  const caption = title || (summary ? `${summary.match(/^.{1,5}/u)?.[0]}...` : fallback)
+  return { caption, description: summary.slice(0, 100) || caption }
+}
+
 export function formatEditedTime(timestamp: number): string {
   if (!timestamp) return ''
   const date = new Date(timestamp)

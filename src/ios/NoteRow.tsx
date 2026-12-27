@@ -4,7 +4,7 @@ import {
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type TouchEvent } from 'react'
 import { CardLinks } from '../components/CardLinks'
 import { clipPreviewControls, useCardTasks, useMarkdownPreview } from '../hooks/useMarkdownPreview'
-import { getNoteSurface, stripMarkdownSyntax } from '../lib/notes'
+import { getNoteSurface, indexTitle, stripMarkdownSyntax } from '../lib/notes'
 import { dayKey } from '../lib/noteDate'
 import type { Note } from '../types/note'
 import { highlight } from './highlight'
@@ -110,20 +110,22 @@ function useReveal(revealed: boolean, reveal: RowProps['reveal'], more: () => vo
 export function NoteRow({ vault, note, covered, revealed, reveal, more, confirmDelete }: RowProps) {
   const swipe = useReveal(revealed, reveal, more)
   const { searchQuery } = vault
+  const compact = vault.viewMode === 'split'
+  const entry = compact ? indexTitle(note) : null
   const selected = vault.selectedIds.includes(note.id)
   const [busy, setBusy] = useState(false)
   const [expanded, setExpanded] = useState(false)
   const [clipped, setClipped] = useState<'body' | 'other' | null>(null)
   const card = useRef<HTMLDivElement>(null)
   const open = () => vault.setActiveNoteId(note.id)
-  const { bodyRef, renderBody, hasBody } = useMarkdownPreview(note, expanded, searchQuery, covered)
+  const { bodyRef, renderBody, hasBody } = useMarkdownPreview(note, expanded, searchQuery, covered || compact)
   const toggleTask = useCardTasks(note, vault.patchNote)
   const markdown = expanded ? note.content : note.content.slice(0, maxPreview)
   const plain = stripMarkdownSyntax(note.content.slice(0, 240))
   const [remaining, setRemaining] = useState(0)
   const canExpand = expanded || clipped || note.content.length > maxPreview
   useLayoutEffect(() => {
-    if (expanded || !card.current) return
+    if (compact || expanded || !card.current) return
     const title = card.current.querySelector<HTMLElement>('.cn-ios-card-title')
     const body = bodyRef.current
     const measure = () => {
@@ -144,7 +146,7 @@ export function NoteRow({ vault, note, covered, revealed, reveal, more, confirmD
       observer.disconnect()
       if (body) clipPreviewControls(body, false)
     }
-  }, [expanded, note.title, note.isChecklist, markdown, renderBody, bodyRef])
+  }, [compact, expanded, note.title, note.isChecklist, markdown, renderBody, bodyRef])
   const toggleExpanded = () => {
     setExpanded(!expanded)
     if (!expanded) return
@@ -178,56 +180,66 @@ export function NoteRow({ vault, note, covered, revealed, reveal, more, confirmD
           <Trash2 size={20} />{note.trashed ? '永久删除' : '回收站'}
         </button>
       </div>
-      <div ref={card} className="cn-ios-card" data-expanded={expanded} data-clipped={clipped} inert={vault.selecting}
-        {...swipe} style={{ backgroundColor: surface, ...swipe.style }}>
-        <div className="cn-ios-card-meta">
-          <button className="cn-ios-open" onClick={open}
-            aria-label={(note.title || plain).slice(0, 60) || (note.images.length ? '图片笔记' : '无标题笔记')}>
-            <time>{Number.isFinite(new Date(note.createdAt).getTime()) ? noteTime(note.createdAt) : '时间未知'}</time>
-            {note.archived && !note.trashed && <span>已归档</span>}
+      {entry ? (
+        <div className="cn-ios-entry" inert={vault.selecting} {...swipe}>
+          <button type="button" className="cn-ios-open" aria-label={entry.description} onClick={open}>
+            <span>{highlight(entry.caption, searchQuery)}</span>
+            {note.pinned && <Pin size={15} aria-label="已置顶" />}
           </button>
-          {!vault.selecting && <>
-            {!note.trashed && <>
-              <IconButton label={note.pinned ? '取消置顶' : '置顶笔记'} icon={Pin} aria-pressed={note.pinned}
-                className={note.pinned ? 'is-pinned' : ''} disabled={busy}
-                onClick={() => void perform(() => vault.patchNote(note, { pinned: !note.pinned, archived: false }))} />
-              <IconButton label="编辑笔记" icon={Pencil} onClick={() => vault.setActiveNoteId(note.id, 'edit')} />
-            </>}
-            <IconButton label="更多操作" icon={Ellipsis} onClick={more} />
-          </>}
+          {!vault.selecting && <IconButton label="更多操作" icon={Ellipsis} onClick={more} />}
         </div>
-        {note.images.length > 0 && <Photos images={note.images} preview />}
-        <div className="cn-ios-preview" onClick={event => {
-          if ((event.target as Element).closest('button, a, img, .cn-markdown-actions, .cn-markdown-positioner')) return
-          const selection = window.getSelection()
-          if (selection && !selection.isCollapsed && event.currentTarget.contains(selection.anchorNode)) return
-          open()
-        }}>
-          {note.title && <h2 className="cn-ios-card-title">{highlight(note.title, searchQuery)}</h2>}
-          {hasBody && (
-            <div className="cn-ios-brief" ref={bodyRef}>
-              {renderBody ? <div>
-                <Suspense fallback={<p>{highlight(plain, searchQuery)}</p>}>
-                  <ReadOnlyMarkdown key={note.path} mobile readOnly initialValue={markdown} notePath={note.path}
-                    onToggleTask={note.trashed ? undefined : toggleTask} onChange={() => {}} />
-                </Suspense>
-              </div> : <p className="cn-ios-excerpt" aria-hidden>{plain}</p>}
+      ) : (
+        <div ref={card} className="cn-ios-card" data-expanded={expanded} data-clipped={clipped} inert={vault.selecting}
+          {...swipe} style={{ backgroundColor: surface, ...swipe.style }}>
+          <div className="cn-ios-card-meta">
+            <button className="cn-ios-open" onClick={open}
+              aria-label={(note.title || plain).slice(0, 60) || (note.images.length ? '图片笔记' : '无标题笔记')}>
+              <time>{Number.isFinite(new Date(note.createdAt).getTime()) ? noteTime(note.createdAt) : '时间未知'}</time>
+              {note.archived && !note.trashed && <span>已归档</span>}
+            </button>
+            {!vault.selecting && <>
+              {!note.trashed && <>
+                <IconButton label={note.pinned ? '取消置顶' : '置顶笔记'} icon={Pin} aria-pressed={note.pinned}
+                  className={note.pinned ? 'is-pinned' : ''} disabled={busy}
+                  onClick={() => void perform(() => vault.patchNote(note, { pinned: !note.pinned, archived: false }))} />
+                <IconButton label="编辑笔记" icon={Pencil} onClick={() => vault.setActiveNoteId(note.id, 'edit')} />
+              </>}
+              <IconButton label="更多操作" icon={Ellipsis} onClick={more} />
+            </>}
+          </div>
+          {note.images.length > 0 && <Photos images={note.images} preview />}
+          <div className="cn-ios-preview" onClick={event => {
+            if ((event.target as Element).closest('button, a, img, .cn-markdown-actions, .cn-markdown-positioner')) return
+            const selection = window.getSelection()
+            if (selection && !selection.isCollapsed && event.currentTarget.contains(selection.anchorNode)) return
+            open()
+          }}>
+            {note.title && <h2 className="cn-ios-card-title">{highlight(note.title, searchQuery)}</h2>}
+            {hasBody && (
+              <div className="cn-ios-brief" ref={bodyRef}>
+                {renderBody ? <div>
+                  <Suspense fallback={<p>{highlight(plain, searchQuery)}</p>}>
+                    <ReadOnlyMarkdown key={note.path} mobile readOnly initialValue={markdown} notePath={note.path}
+                      onToggleTask={note.trashed ? undefined : toggleTask} onChange={() => {}} />
+                  </Suspense>
+                </div> : <p className="cn-ios-excerpt" aria-hidden>{plain}</p>}
+              </div>
+            )}
+            {!note.title && !hasBody && <p>{note.images.length ? '图片笔记' : '无标题笔记'}</p>}
+          </div>
+          <CardLinks title={note.title} content={note.content} />
+          {(note.labels.length > 0 || canExpand) && (
+            <div className="cn-ios-card-footer">
+              <PhoneTags labels={note.labels} query={searchQuery}
+                choose={label => note.trashed ? open() : vault.setRoute({ kind: 'label', label })} />
+              {canExpand && <button className="cn-ios-more" aria-expanded={expanded} onClick={toggleExpanded}
+                aria-label={expanded ? '收起' : remaining ? `展开剩余 ${remaining} 项` : '展开'}>
+                {expanded ? <ChevronUp size={18} /> : <ChevronDown size={18} />}
+              </button>}
             </div>
           )}
-          {!note.title && !hasBody && <p>{note.images.length ? '图片笔记' : '无标题笔记'}</p>}
         </div>
-        <CardLinks title={note.title} content={note.content} />
-        {(note.labels.length > 0 || canExpand) && (
-          <div className="cn-ios-card-footer">
-            <PhoneTags labels={note.labels} query={searchQuery}
-              choose={label => note.trashed ? open() : vault.setRoute({ kind: 'label', label })} />
-            {canExpand && <button className="cn-ios-more" aria-expanded={expanded} onClick={toggleExpanded}
-              aria-label={expanded ? '收起' : remaining ? `展开剩余 ${remaining} 项` : '展开'}>
-              {expanded ? <ChevronUp size={18} /> : <ChevronDown size={18} />}
-            </button>}
-          </div>
-        )}
-      </div>
+      )}
       {vault.selecting && <button className="cn-ios-select-note" aria-pressed={selected}
         aria-label={`选择 ${(note.title || plain || '图片笔记').slice(0, 60)}`}
         onClick={() => vault.toggleSelectNote(note.id)}>

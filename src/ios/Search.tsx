@@ -1,5 +1,5 @@
 import {
-  ArrowDownAZ, CalendarPlus, Check, ChevronDown, ChevronLeft, CircleCheck, Clock, Image, Link,
+  ArrowDownAZ, CalendarPlus, Check, ChevronDown, ChevronLeft, CircleCheck, Clock, Image, LayoutGrid, Link, List,
   ListChecks, ListFilter, Menu, PanelsTopLeft, RefreshCw, Search, SlidersHorizontal, X, type LucideIcon,
 } from 'lucide-react'
 import { useRef, useState } from 'react'
@@ -22,7 +22,21 @@ const orders: [Vault['sort'], string, LucideIcon, boolean?][] = [
   ['title', '按标题排序', ArrowDownAZ],
 ]
 
-export function FeedHeader({ vault, navigate }: { vault: Vault; navigate: () => void }) {
+interface ViewProps {
+  vault: Vault
+  changeView: (value: Vault['viewMode']) => void
+}
+
+function ViewSwitch({ vault, changeView }: ViewProps) {
+  return (
+    <div className="cn-ios-views" role="group" aria-label="视图">
+      <IconButton label="卡片视图" icon={LayoutGrid} aria-pressed={vault.viewMode === 'grid'} onClick={() => changeView('grid')} />
+      <IconButton label="列表视图" icon={List} aria-pressed={vault.viewMode === 'split'} onClick={() => changeView('split')} />
+    </div>
+  )
+}
+
+export function FeedHeader({ vault, navigate, changeView }: ViewProps & { navigate: () => void }) {
   const [panel, setPanel] = useState<'sort' | 'filters' | null>(null)
   const home = vault.route.kind === 'home'
   const title = home ? '全部笔记' : routeTitle(vault.route)
@@ -47,6 +61,7 @@ export function FeedHeader({ vault, navigate }: { vault: Vault; navigate: () => 
             <span>{title}</span><ChevronDown size={17} />
           </button>
         </h1>
+        <ViewSwitch vault={vault} changeView={changeView} />
         <div className="cn-ios-find">
           <button aria-label="搜索" onClick={search}><Search size={20} /><span>搜索</span></button>
           {vault.route.kind !== 'trash' && (
@@ -77,7 +92,7 @@ export function FeedHeader({ vault, navigate }: { vault: Vault; navigate: () => 
   )
 }
 
-export function SearchHeader({ vault }: { vault: Vault }) {
+export function SearchHeader({ vault, changeView }: ViewProps) {
   const ref = useRef<HTMLInputElement>(null)
   return (
     <header className="cn-ios-header">
@@ -96,8 +111,12 @@ export function SearchHeader({ vault }: { vault: Vault }) {
             onClick={() => { vault.setSearchQuery(''); ref.current?.focus() }} />
         )}
       </div>
-      {vault.hasSearchCriteria && vault.visibleNotes.length > 0 &&
-        <IconButton icon={CircleCheck} label="多选笔记" onClick={() => vault.beginSelection()} />}
+      {vault.hasSearchCriteria && vault.visibleNotes.length > 0 && (
+        <>
+          <ViewSwitch vault={vault} changeView={changeView} />
+          <IconButton icon={CircleCheck} label="多选笔记" onClick={() => vault.beginSelection()} />
+        </>
+      )}
     </header>
   )
 }

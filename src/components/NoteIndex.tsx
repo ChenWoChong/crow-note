@@ -1,7 +1,7 @@
 import { isComposing } from '../lib/shortcuts'
 import type { useSidebar } from '../hooks/useSidebar'
 import { Check, Circle, Pin } from 'lucide-react'
-import { stripMarkdownSyntax } from '../lib/notes'
+import { indexTitle } from '../lib/notes'
 import type { Note } from '../types/note'
 import { Button } from './ui/button'
 
@@ -30,10 +30,7 @@ export function NoteIndex({
       }}>
       {notes.map((note, index) => {
         const selected = selectedIds.includes(note.id)
-        const title = note.title.trim()
-        const summary = title || stripMarkdownSyntax(note.content).replace(/\s+/g, ' ')
-        const fallback = note.images.length ? '图片' : note.fileName
-        const caption = title || (summary ? `${summary.match(/^.{1,5}/u)?.[0]}...` : fallback)
+        const { caption, description } = indexTitle(note)
         return (
           <div key={note.path} data-note-id={note.id} className="cn-entry"
             onFocus={() => onFocusNote(note.id)}
@@ -51,7 +48,7 @@ export function NoteIndex({
             }}
             data-current={note.path === currentPath} data-focused={note.id === focusedId}>
             <button className="cn-entry-content" type="button" aria-current={note.path === currentPath}
-              title={summary.slice(0, 100) || caption} onClick={() => onOpen(note)}>
+              title={description} onClick={() => onOpen(note)}>
               <span>{caption}</span>
               {note.pinned && <Pin size={14} aria-label="已置顶" />}
             </button>

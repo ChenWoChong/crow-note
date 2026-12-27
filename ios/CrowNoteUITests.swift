@@ -493,6 +493,32 @@ final class CrowNoteUITests: XCTestCase {
         XCTAssertTrue(control("移除筛选 图片").exists)
     }
 
+    func testListViewAndReturn() {
+        let switcher = control("列表视图")
+        XCTAssertTrue(switcher.waitForExistence(timeout: 5))
+        XCTAssertGreaterThanOrEqual(min(switcher.frame.height, switcher.frame.width), 44)
+        switcher.tap()
+        XCTAssertTrue(control("卡片视图").waitForExistence(timeout: 5))
+        XCTAssertFalse(control("编辑笔记").exists)
+        capture("NoteIndex")
+        app.terminate()
+        launchWorkspace()
+        XCTAssertFalse(control("编辑笔记").exists)
+        pinned().tap()
+        XCTAssertTrue(app.buttons["返回列表"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.keyboards.firstMatch.exists)
+        tap("返回列表")
+        tap("卡片视图")
+        let edit = control("编辑笔记")
+        XCTAssertTrue(edit.waitForExistence(timeout: 5))
+        XCTAssertTrue(edit.isHittable)
+        edit.tap()
+        _ = keyboard()
+        waitForKeyboardLayout(control("收起键盘"))
+        tap("完成")
+        XCTAssertTrue(control("打开导航").waitForExistence(timeout: 6))
+    }
+
     func testFeedSortingAndFilters() {
         XCTAssertTrue(app.buttons["保存速记"].waitForExistence(timeout: 10))
         point(0.5, 0.78).press(forDuration: 0.05, thenDragTo: point(0.5, 0.24))
