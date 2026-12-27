@@ -109,5 +109,5 @@ export function usePhoneFormat({ editor, selection, photo, attach, busy }: Optio
       </Sheet>}
     </>
   )
-  return { bar, panels, showing: Boolean(panel) }
+  return { bar, panels, showing: Boolean(panel), pickFile: () => perform('file') }
 }

@@ -222,11 +222,12 @@ final class CrowNoteUITests: XCTestCase {
         XCTAssertTrue(field.waitForExistence(timeout: 10))
         field.tap()
         _ = keyboard()
-        app.typeText((1...17).map { "Line \($0)" }.joined(separator: "\n") + "\n" + token)
+        let paragraph = (1...17).map { "Line \($0)" }.joined(separator: "\n") + "\n" + token
+        app.typeText(paragraph)
         let send = app.buttons["保存速记"]
         waitForKeyboardLayout(send)
         XCTAssertTrue(send.isHittable)
-        let count = app.staticTexts["154"]
+        let count = app.staticTexts[String(paragraph.filter { !$0.isWhitespace }.utf16.count)]
         XCTAssertTrue(count.waitForExistence(timeout: 4))
         XCTAssertLessThanOrEqual(count.frame.height, 24)
         XCTAssertLessThanOrEqual(count.frame.maxX, send.frame.minX + 1)

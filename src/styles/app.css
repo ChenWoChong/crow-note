@@ -5177,31 +5177,36 @@ body,
   z-index: 40;
 }
 
+.cn-ios-quick-header,
 .cn-ios-quick-corner {
-  position: absolute;
-  top: 2px;
-  right: 3px;
-  z-index: 1;
   display: flex;
+  flex: none;
+  align-items: center;
   color: var(--cn-text-secondary);
 }
 
-.cn-ios-quick-corner .cn-ios-icon svg {
-  width: 18px;
-  height: 18px;
+.cn-ios-quick-header {
+  padding: 3px 6px 0;
+}
+
+.cn-ios-quick-corner { margin-left: auto; }
+
+.cn-ios-quick-header .cn-ios-icon svg {
+  width: 19px;
+  height: 19px;
 }
 
 .cn-ios-quick-body {
-  min-height: 90px;
+  min-height: 74px;
   max-height: 216px;
-  padding: 10px 48px 0 16px;
+  padding: 5px 18px 0;
   overflow-y: auto;
   overscroll-behavior: contain;
+  scrollbar-width: none;
 }
 
-.cn-ios-quick[data-draft='true'] .cn-ios-quick-body {
-  padding-right: 92px;
-}
+.cn-ios-quick-body .cn-ios-photos { margin: 2px 0 12px; }
+.cn-ios-card .cn-ios-thumbs { margin: 0 0 14px; }
 
 .cn-ios .cn-ios-quick-title {
   display: block;
@@ -5217,7 +5222,7 @@ body,
   -webkit-user-select: text;
   user-select: text;
   caret-color: var(--cn-ios-accent);
-  min-height: 78px;
+  min-height: 66px;
   overflow-wrap: anywhere;
 }
 
@@ -5229,13 +5234,14 @@ body,
 .cn-ios-quick-bar {
   display: flex;
   align-items: center;
-  padding: 0 clamp(4px, 50vw - 184px, 8px) 5px;
+  padding: 0 12px 5px 6px;
 }
 
 .cn-ios-quick-actions {
   display: flex;
-  overflow-x: auto;
-  scrollbar-width: none;
+  flex: none;
+
+  & .cn-ios-icon svg { width: 19px; height: 19px; }
 }
 
 .cn-ios .cn-ios-aa {
@@ -5248,18 +5254,23 @@ body,
 }
 
 .cn-ios-count {
-  flex: 1 0 auto;
-  text-align: right;
+  flex: 1;
   white-space: nowrap;
-  padding-right: 4px;
+  min-width: 0;
+  text-align: right;
+  padding-right: 8px;
   font-size: 13px;
+  color: var(--cn-text-secondary);
   font-variant-numeric: tabular-nums;
 }
 
 .cn-ios .cn-ios-quick .cn-ios-send {
   position: relative;
+  flex: 0 0 56px;
   color: var(--cn-ios-on-primary);
-  border-radius: 11px;
+  font-size: 14px;
+  font-weight: 550;
+  padding: 0;
   isolation: isolate;
 }
 
@@ -5269,36 +5280,53 @@ body,
   inset: 5px 0;
   z-index: -1;
   background: var(--cn-ios-primary);
-  border-radius: 9px;
+  border-radius: var(--cn-radius-pill);
 }
 
-.cn-ios-send svg {
-  fill: currentColor;
+.cn-ios-send svg { animation: cn-spin 900ms linear infinite; }
+.cn-ios .cn-ios-send:disabled { opacity: 0.55; }
+
+@media (width < 360px) {
+  .cn-ios-scroll { padding-inline: 10px; }
+  .cn-ios-quick-header { padding-inline: 3px; }
+  .cn-ios-quick-header > .is-pinned { display: none; }
+  .cn-ios-quick-bar { padding-inline: 0 4px; }
+  .cn-ios .cn-ios-quick .cn-ios-send { flex-basis: 44px; }
+  .cn-ios-count { font-size: 12px; padding-right: 2px; }
 }
 
-.cn-ios .cn-ios-send:disabled {
-  opacity: 0.65;
+@media (width < 375px) {
+  .cn-ios-count { padding-right: 3px; }
 }
 
-.cn-ios[data-keyboard] .cn-ios-scroll:has(.cn-ios-quick .ProseMirror:focus) {
+@media (width < 400px) {
+  .cn-ios:not([data-keyboard]) .cn-ios-quick-bar:has(.cn-ios-count[data-long='true']) {
+    display: grid;
+    grid-template-columns: 1fr 68px;
+    & .cn-ios-quick-actions { grid-row: 1 / 3; }
+    & .cn-ios-count { grid-column: 2; text-align: center; padding: 0; }
+    & .cn-ios-send { min-width: 56px; justify-self: center; }
+  }
+}
+
+.cn-ios[data-keyboard] .cn-ios-scroll:has(.cn-ios-quick .ProseMirror:focus-within) {
   padding-bottom: 0;
   overflow-y: hidden;
 }
 
-.cn-ios[data-keyboard] .cn-ios-quick:has(.ProseMirror:focus) {
+.cn-ios[data-keyboard] .cn-ios-quick:has(.ProseMirror:focus-within) {
   height: calc(100% - 6px);
 }
 
-.cn-ios[data-keyboard] .cn-ios-quick:has(.ProseMirror:focus) .cn-ios-quick-body {
+.cn-ios[data-keyboard] .cn-ios-quick:has(.ProseMirror:focus-within) .cn-ios-quick-body {
   min-height: 0;
   max-height: none;
-  padding-right: 48px;
   flex: 1;
 }
 
-.cn-ios:not([data-keyboard]) .cn-ios-quick-bar .cn-ios-enlarge,
+.cn-ios:not([data-keyboard]) .cn-ios-quick-corner .cn-ios-enlarge,
 .cn-ios[data-keyboard] .cn-ios-quick-bar .cn-ios-quick-check,
-.cn-ios[data-keyboard] .cn-ios-quick-corner > :not(.cn-ios-dismiss) {
+.cn-ios[data-keyboard] .cn-ios-quick-corner :is(.cn-ios-continue, .cn-ios-new) {
   display: none;
 }
 
@@ -5307,7 +5335,7 @@ body,
 }
 
 @media (orientation: landscape) {
-  .cn-ios[data-keyboard] .cn-ios-stack:has(.cn-ios-quick .ProseMirror:focus) .cn-ios-timeline {
+  .cn-ios[data-keyboard] .cn-ios-stack:has(.cn-ios-quick .ProseMirror:focus-within) .cn-ios-timeline {
     display: none;
   }
 }
