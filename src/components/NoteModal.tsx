@@ -18,6 +18,7 @@ import {
   formatEditedTime,
   hasCardContent,
 } from '../lib/notes'
+import { noteFields } from '../lib/notePayload'
 import { focusToolbarFirstButton, hasPrimaryModifier, isComposing, isEditorMenuTarget, isTaskShortcut } from '../lib/shortcuts'
 import type { Note, SaveNotePayload } from '../types/note'
 import { DocumentInfo, DocumentStatus, DocumentTitle, DocumentToolbar } from './DocumentToolbar'
@@ -26,8 +27,7 @@ import { Badge } from './ui/badge'
 import { Button } from './ui/button'
 
 function newDocumentFields(note: Note): SaveNotePayload {
-  const { id, title, content, color, pinned, archived, trashed, isChecklist, labels, reminder, images } = note
-  return { id, title, content, color, pinned, archived, trashed, isChecklist, labels, reminder, images }
+  return { id: note.id, ...noteFields(note) }
 }
 
 interface NoteModalProps {

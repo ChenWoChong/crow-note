@@ -4,6 +4,7 @@ import { appDataDir, documentDir } from '@tauri-apps/api/path'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { open } from '@tauri-apps/plugin-dialog'
 import { APP_NAME, APP_SLUG } from './brand'
+import { noteFields } from './notePayload'
 import type { Note, NoteWorkspace, SaveNotePayload } from '../types/note'
 
 const BROWSER_STORAGE_KEY = `${APP_SLUG}:browser-workspace-v1`
@@ -95,19 +96,9 @@ export async function saveNote(vaultPath: string, payload: SaveNotePayload): Pro
     const path = payload.path ?? `${ws.vaultPath}/${id}.md`
     const fileName = path.split('/').pop() ?? `${id}.md`
     const nextNote: Note = {
-      id,
-      path,
-      fileName,
-      title: payload.title,
-      content: payload.content,
+      ...noteFields(payload),
+      id, path, fileName,
       color: payload.color || 'default',
-      pinned: payload.pinned,
-      archived: payload.archived,
-      trashed: payload.trashed,
-      isChecklist: payload.isChecklist,
-      labels: payload.labels,
-      reminder: payload.reminder,
-      images: payload.images,
       order: payload.order ?? null,
       createdAt: payload.createdAt ?? now,
       updatedAt: now,

@@ -3,16 +3,15 @@ import { useCallback, useEffect, useState } from 'react'
 import { useNoteVault } from '../hooks/useNoteVault'
 import { usePhonePreferences } from '../hooks/usePhonePreferences'
 import { hasCardContent, stripMarkdownSyntax } from '../lib/notes'
-import type { Note } from '../types/note'
+import type { Note, NoteFields } from '../types/note'
 import { Notice } from './Controls'
 import { feedback, openNoteLink, usePhoneAppearance } from './device'
 import { Editor } from './Editor'
 import { Feed } from './Feed'
 import { PhotoViewer } from './Photos'
-import type { Draft } from './useDraft'
 import { useViewport } from './useViewport'
 
-type Writing = { note?: Note; initial: Draft }
+type Writing = { note?: Note; initial: NoteFields }
 
 export function MobileApp() {
   const { appearance, library } = usePhonePreferences()

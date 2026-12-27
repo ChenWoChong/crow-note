@@ -4,19 +4,19 @@ import { NoteMilkdown } from '../components/NoteMilkdown'
 import { useModalFocus } from '../hooks/useModalFocus'
 import { dayKey } from '../lib/noteDate'
 import { isComposing } from '../lib/shortcuts'
-import type { Note } from '../types/note'
+import type { Note, NoteFields } from '../types/note'
 import { IconButton } from './Controls'
 import { feedback, type Vault } from './device'
 import { Photos } from './Photos'
 import { slideOut, useBackSwipe } from './useBackSwipe'
-import { useDraft, type Draft } from './useDraft'
+import { useDraft } from './useDraft'
 import { useDraftPlace } from './useDraftPlace'
 import { useCaretScroll } from './useViewport'
 
 interface EditorProps {
   vault: Vault
   note?: Note
-  initial: Draft
+  initial: NoteFields
   close: (saved?: Note) => void
 }
 

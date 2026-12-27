@@ -66,7 +66,7 @@
 
 - **背景色 ID**　按色板顺序为 `default`、`coral`、`peach`、`sand`、`mint`、`sage`、`fog`、`storm`、`dusk`、`blossom`、`clay`、`chalk`。更换主题不得改写 ID。
 - **`NoteWorkspace`**　包含 `vaultPath: string`（Rust 为 `vault_path`）、`labels: string[]` 和 `notes: Note[]`。
-- **`SaveNotePayload`**　沿用 `Note` 字段，其中 `id`、`path`、`revision`、`order`、`createdAt` 可选。省略 `fileName` 和 `updatedAt`，由写入层计算。
+- **`SaveNotePayload`**　沿用 `Note` 字段，其中 `id`、`path`、`revision`、`order`、`createdAt` 可选。省略 `fileName` 和 `updatedAt`，由写入层计算。[notePayload.ts](src/lib/notePayload.ts) 只投影允许写入的字段。更新沿用原件身份与旧提醒，恢复副本只取内容和属性，草稿位置不进入 IPC。
 
 ### 2.2 文件写入与附件
 

@@ -38,23 +38,9 @@ export interface NoteWorkspace {
   notes: Note[]
 }
 
-export interface SaveNotePayload {
-  id?: string
-  revision?: string
-  path?: string
-  title: string
-  content: string
-  color: string
-  pinned: boolean
-  archived: boolean
-  trashed: boolean
-  isChecklist: boolean
-  labels: string[]
-  reminder: string | null
-  images: string[]
-  order?: number | null
-  createdAt?: number
-}
+type NoteIdentity = 'id' | 'path' | 'revision' | 'order' | 'createdAt'
+export type NoteFields = Omit<Note, NoteIdentity | 'fileName' | 'updatedAt'>
+export type SaveNotePayload = NoteFields & Partial<Pick<Note, NoteIdentity>>
 
 export type AppRoute =
   | { kind: 'home' }

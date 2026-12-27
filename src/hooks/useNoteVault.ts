@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useCloudSync } from './useCloudSync'
 import { useCardDrafts } from './useCardDrafts'
 import { APP_SLUG } from '../lib/brand'
+import { savePayload } from '../lib/notePayload'
 import { noteContainsTasks } from '../lib/markdownIndex'
 import { inDateRange, type DateFilter } from '../lib/noteDate'
 import {
@@ -290,14 +291,10 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
   }, [loadWorkspace, showToast])
 
   const upsertNote = useCallback(
-    async (payload: SaveNotePayload): Promise<Note | null> => {
+    async (note: SaveNotePayload, patch?: Partial<SaveNotePayload>): Promise<Note | null> => {
       if (!vaultPath) return null
       try {
-        const normalizedPayload: SaveNotePayload = {
-          ...payload,
-          order: payload.order !== undefined ? payload.order : payload.path ? undefined : -Date.now(),
-        }
-        const saved = await saveNote(vaultPath, normalizedPayload)
+        const saved = await saveNote(vaultPath, savePayload(note, patch))
         if (vaultRef.current !== vaultPath) return saved
         setNotes((prev) => {
           const exists = prev.some((n) => n.path === saved.path || n.id === saved.id)
@@ -330,29 +327,6 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
     [vaultPath],
   )
 
-  const patchNote = useCallback(
-    async (note: Note, patch: Partial<SaveNotePayload>) => {
-      return upsertNote({
-        id: note.id,
-        revision: note.revision,
-        path: note.path,
-        title: patch.title ?? note.title,
-        content: patch.content ?? note.content,
-        color: patch.color ?? note.color,
-        pinned: patch.pinned ?? note.pinned,
-        archived: patch.archived ?? note.archived,
-        trashed: patch.trashed ?? note.trashed,
-        isChecklist: patch.isChecklist ?? note.isChecklist,
-        labels: patch.labels ?? note.labels,
-        reminder: note.reminder,
-        images: patch.images ?? note.images,
-        order: patch.order !== undefined ? patch.order : note.order ?? null,
-        createdAt: note.createdAt,
-      })
-    },
-    [upsertNote],
-  )
-
   const moveNoteOrder = useCallback(
     async (noteId: string, direction: -1 | 1, sectionNotes: Note[]) => {
       const idx = sectionNotes.findIndex((n) => n.id === noteId)
@@ -372,17 +346,17 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
       })
 
       await Promise.all(
-        updates.map(({ note, nextOrder }) => patchNote(note, { order: nextOrder })),
+        updates.map(({ note, nextOrder }) => upsertNote(note, { order: nextOrder })),
       )
     },
-    [patchNote],
+    [upsertNote],
   )
 
   const toggleArchive = useCallback(
     async (note: Note) => {
       const nextArchived = !note.archived
       const prevState = { archived: note.archived, pinned: note.pinned, trashed: note.trashed }
-      const saved = await patchNote(note, {
+      const saved = await upsertNote(note, {
         archived: nextArchived,
         pinned: nextArchived ? false : note.pinned,
         trashed: false,
@@ -390,33 +364,33 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
       if (!saved) return null
       showToast(nextArchived ? '已归档' : '已取消归档', () => {
         const latest = notesRef.current.find((item) => item.id === note.id) ?? note
-        void patchNote(latest, prevState)
+        void upsertNote(latest, prevState)
       })
       return saved
     },
-    [patchNote, showToast],
+    [upsertNote, showToast],
   )
 
   const moveToTrash = useCallback(
     async (note: Note) => {
       const prevPinned = note.pinned
-      const saved = await patchNote(note, { trashed: true, pinned: false })
+      const saved = await upsertNote(note, { trashed: true, pinned: false })
       if (!saved) return null
       showToast('已移至回收站', () => {
         const latest = notesRef.current.find((item) => item.id === note.id) ?? note
-        void patchNote(latest, { trashed: false, pinned: prevPinned })
+        void upsertNote(latest, { trashed: false, pinned: prevPinned })
       })
       return saved
     },
-    [patchNote, showToast],
+    [upsertNote, showToast],
   )
 
   const restoreFromTrash = useCallback(
     async (note: Note) => {
-      const saved = await patchNote(note, { trashed: false })
+      const saved = await upsertNote(note, { trashed: false })
       if (saved) showToast('已还原')
     },
-    [patchNote, showToast],
+    [upsertNote, showToast],
   )
 
   const deleteForever = useCallback(
@@ -450,9 +424,9 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
   const toggleNoteTask = useCallback(
     async (note: Note, index: number) => {
       const nextContent = toggleChecklistMarkdown(note.content, index)
-      await patchNote(note, { content: nextContent })
+      await upsertNote(note, { content: nextContent })
     },
-    [patchNote],
+    [upsertNote],
   )
 
   const addLabel = useCallback(
@@ -552,7 +526,7 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
         if ('labels' in patch) revertPatch.labels = [...n.labels]
         return { id: n.id, fallback: n, patch, revertPatch }
       })
-      const results = await Promise.all(snapshots.map(({ fallback, patch }) => patchNote(fallback, patch)))
+      const results = await Promise.all(snapshots.map(({ fallback, patch }) => upsertNote(fallback, patch)))
       const applied = snapshots.filter((_, index) => results[index])
       const failed = snapshots.length - applied.length
       const completed = new Set(applied.map(({ id }) => id))
@@ -565,13 +539,13 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
           const latest = new Map(notesRef.current.map(note => [note.id, note]))
           void Promise.all(applied.map(({ id, revertPatch }) => {
             const current = latest.get(id)
-            return current && patchNote(current, revertPatch)
+            return current && upsertNote(current, revertPatch)
           }))
         }
         showToast(feedback, undoable && applied.length ? undo : undefined)
       }
     },
-    [drafts.editing, notes, patchNote, selectedIds, showToast],
+    [drafts.editing, notes, upsertNote, selectedIds, showToast],
   )
 
   const hasSearchCriteria = Boolean(
@@ -680,7 +654,6 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
     refreshWorkspace,
     openVault,
     upsertNote,
-    patchNote,
     moveNoteOrder,
     toggleArchive,
     moveToTrash,

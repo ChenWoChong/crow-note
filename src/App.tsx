@@ -81,7 +81,6 @@ export function App() {
     refreshWorkspace,
     openVault,
     upsertNote,
-    patchNote,
     moveNoteOrder,
     toggleArchive,
     moveToTrash,
@@ -584,7 +583,7 @@ export function App() {
         } else if (focusedNoteId) {
           const target = orderedVisibleNotes.find((n) => n.id === focusedNoteId)
           if (target && !target.trashed) {
-            void patchNote(target, { pinned: !target.pinned, archived: false })
+            void upsertNote(target, { pinned: !target.pinned, archived: false })
           }
         }
         return
@@ -642,7 +641,7 @@ export function App() {
             expanded={expandedPaths.has(note.path)}
             editing={drafts.editing.has(note.path)}
             onNavigateLabel={navigateLabel}
-            onPatch={patchNote}
+            onPatch={upsertNote}
             onToggleArchive={toggleArchive}
             onMoveToTrash={moveToTrash}
             onRestore={restoreFromTrash}
@@ -915,7 +914,7 @@ export function App() {
             }}
             note={editorNote}
             onClose={() => setNewDocument(null)}
-            onPatch={patchNote}
+            onPatch={upsertNote}
             onRestore={restoreFromTrash}
             onRequestDeleteForever={setPendingDeleteForever}
             onCopyText={handleCopyNoteText}

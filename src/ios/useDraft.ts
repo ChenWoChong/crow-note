@@ -1,18 +1,13 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { NoteEditorHandle } from '../components/NoteMilkdown'
 import { hasCardContent } from '../lib/notes'
-import type { Note, SaveNotePayload } from '../types/note'
+import { noteFields } from '../lib/notePayload'
+import type { Note, NoteFields } from '../types/note'
 import type { Vault } from './device'
 
-export type Draft = Omit<SaveNotePayload, 'id' | 'path' | 'revision' | 'order' | 'createdAt'>
 type SaveState = 'clean' | 'pending' | 'saving' | 'failed'
 
-// Keep the original file identity separate. A recovery copy must never overwrite it.
-function editable({ title, content, color, pinned, archived, isChecklist, labels, reminder, images }: Draft): Draft {
-  return { title, content, color, pinned, archived, trashed: false, isChecklist, labels, reminder, images }
-}
-
-function localImages(draft: Draft, root: string, saving: boolean) {
+function localImages(draft: NoteFields, root: string, saving: boolean) {
   const folder = '.crow-note/assets/'
   return {
     ...draft,
@@ -24,9 +19,9 @@ function localImages(draft: Draft, root: string, saving: boolean) {
   }
 }
 
-export function useDraft(vault: Vault, initial: Draft, note?: Note) {
+export function useDraft(vault: Vault, initial: NoteFields, note?: Note) {
   const root = vault.vaultPath ?? ''
-  const [draft, setDraft] = useState(() => localImages(editable(initial), root, false))
+  const [draft, setDraft] = useState(() => localImages(noteFields(initial, { trashed: false }), root, false))
   const [status, setStatus] = useState<SaveState>('clean')
   const editor = useRef<NoteEditorHandle>(null)
   const latest = useRef(draft)
@@ -51,14 +46,7 @@ export function useDraft(vault: Vault, initial: Draft, note?: Note) {
       }
       setStatus('saving')
       // Resolve identity inside the queue so two quick writes cannot create two files.
-      const saved = await upsert({
-        ...snapshot,
-        id: previous?.id,
-        revision: previous?.revision,
-        path: previous?.path,
-        order: previous ? previous.order ?? null : undefined,
-        createdAt: previous?.createdAt,
-      })
+      const saved = previous ? await upsert(previous, snapshot) : await upsert(snapshot)
       if (!saved) {
         if (!creating) backup.current = drafts.recover(localImages(snapshot, root, true), backup.current)
         setStatus('failed')
@@ -77,7 +65,7 @@ export function useDraft(vault: Vault, initial: Draft, note?: Note) {
     return task
   }, [creating, drafts, root, readOnly, upsert, clearError])
 
-  const change = useCallback((patch: Partial<Draft>) => {
+  const change = useCallback((patch: Partial<NoteFields>) => {
     if (readOnly) return
     latest.current = { ...latest.current, ...patch }
     setDraft(latest.current)
