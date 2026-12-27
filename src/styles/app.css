@@ -1308,6 +1308,101 @@ body,
   white-space: nowrap;
 }
 
+.cn-outline-wide {
+  position: absolute;
+  top: 48px;
+  right: 24px;
+  z-index: 3;
+  display: none;
+  width: 220px;
+  max-height: calc(100% - 124px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  color: var(--cn-text-secondary);
+}
+
+.cn-outline-wide-title {
+  padding: 0 8px 12px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--cn-text-secondary);
+}
+
+.cn-outline-wide-list {
+  margin-left: 2px;
+  border-left: 1px solid var(--cn-divider);
+}
+
+.cn-outline-wide-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-height: 30px;
+  margin-left: -1px;
+  padding-right: 6px;
+  border-left: 2px solid transparent;
+}
+
+.cn-outline-wide-row:has([aria-current='location']) {
+  border-left-color: var(--cn-primary);
+}
+
+.cn-outline-wide-row:is(:hover, :focus-within) {
+  background: var(--cn-hover);
+  border-radius: 0 var(--cn-radius-tool) var(--cn-radius-tool) 0;
+}
+
+.cn-outline-wide .cn-outline-wide-fold {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 16px;
+  height: 26px;
+  margin-left: -16px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--cn-text-muted);
+  cursor: pointer;
+}
+
+.cn-outline-wide-fold svg {
+  transition: transform 120ms ease;
+}
+
+.cn-outline-wide-fold[aria-expanded='true'] svg {
+  transform: rotate(90deg);
+}
+
+.cn-outline-wide .cn-outline-wide-link {
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: var(--cn-radius-tool);
+  background: transparent;
+  color: inherit;
+  font: 13px/1.6 var(--cn-font);
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.cn-outline-wide-link[aria-current='location'] {
+  color: var(--cn-text);
+  font-weight: 600;
+}
+
+.cn-outline-wide .cn-outline-wide-link:focus-visible,
+.cn-outline-wide .cn-outline-wide-fold:focus-visible {
+  outline: 1px solid var(--cn-primary);
+  outline-offset: -1px;
+}
+
 .cn-workspace[data-page='true'] .cn-main {
   position: absolute;
   visibility: hidden;
@@ -3351,8 +3446,38 @@ body,
    FileMarkdownPreview uses a centered 56rem column with 1.5rem inset.
    Leave the scrollbar, outline and toolbars at the edge of the window. */
 .cn-editor-page :is(.cn-modal-scroll, .cn-composer-body):has(.cn-markdown) {
-  --cn-md-inset: max(1.5rem, (100% - 53rem) / 2);
-  padding-inline: max(44px, var(--cn-md-inset)) var(--cn-md-inset);
+  padding-inline: clamp(32px, 6cqw, 86px) clamp(32px, 5cqw, 72px);
+}
+
+.cn-editor-page :is(
+  .cn-document-title,
+  .cn-chip-row,
+  .cn-composer-chips,
+  .cn-note-images,
+  .cn-modal-body
+) {
+  width: 100%;
+  max-width: 760px;
+}
+
+.cn-editor-page .cn-composer-body > .cn-milkdown-host {
+  width: 100%;
+  max-width: 760px;
+}
+
+@container (min-width: 1100px) {
+  .cn-editor-page .cn-outline-wide {
+    display: block;
+  }
+
+  .cn-editor-page .cn-outline {
+    display: none;
+  }
+
+  .cn-editor-page :is(.cn-modal-scroll, .cn-composer-body) {
+    padding-left: 86px;
+    padding-right: 288px;
+  }
 }
 
 .cn-milkdown-host.cn-markdown .milkdown .ProseMirror {
