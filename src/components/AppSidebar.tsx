@@ -5,7 +5,6 @@ import {
   Archive,
   BookOpen,
   ChevronDown,
-  Feather,
   FileText,
   NotebookPen,
   Pencil,
@@ -24,6 +23,7 @@ import { Button } from './ui/button'
 import { Input } from './ui/input'
 import { windowDragRegion } from './windowDragRegion'
 import type { AppRoute } from '../types/note'
+import { BrandMark } from './BrandMark'
 
 interface AppSidebarProps {
   sidebar: ReturnType<typeof useSidebar>
@@ -118,7 +118,7 @@ export function AppSidebar({
       >
         <nav className="cn-sidebar-nav" onKeyDown={navigateByKey}>
           <div className="cn-brand" {...windowDragRegion(onToggleWindowFullscreen)}>
-            <span className="cn-logo-mark" aria-hidden="true"><Feather /></span>
+            <span className="cn-logo-mark" aria-hidden="true"><BrandMark /></span>
             {isExpanded && (
               <>
                 <span className="cn-brand-title">{APP_NAME}</span>
@@ -198,7 +198,7 @@ export function AppSidebar({
           </button>
 
           <span className="cn-label-heading">笔记库</span>
-          {labels.map((label, index) => (
+          {labels.map((label) => (
             <button
               key={label}
               type="button"
@@ -207,7 +207,7 @@ export function AppSidebar({
               title={label}
             >
               <span className="cn-nav-icon">
-                <BookOpen className="cn-label-book" data-tone={index % 5} />
+                <BookOpen className="cn-label-book" />
               </span>
               <span className="cn-nav-label">{label}</span>
             </button>

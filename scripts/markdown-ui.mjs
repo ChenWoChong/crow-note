@@ -83,6 +83,44 @@ for (const target of ['正文', '代码']) {
   })
 }
 
+for (const theme of ['light', 'dark']) {
+  test(theme + ' 品牌标记、蓝色书本与图标线宽保持统一', async t => {
+    const page = await open(t, {
+      mode: 'split',
+      theme,
+      first: { labels: ['排版精选 10', '研究', '工作'] },
+    })
+    const brand = page.locator('.cn-logo-mark')
+    const brandBox = await brand.boundingBox()
+    assert.deepEqual(
+      await brand.evaluate(el => {
+        const style = getComputedStyle(el)
+        return [style.width, style.height, style.borderRadius, style.backgroundColor]
+      }),
+      ['28px', '28px', '8px', theme === 'light' ? 'rgb(0, 185, 107)' : 'rgb(64, 216, 154)'],
+    )
+    assert.deepEqual([Math.round(brandBox.x), Math.round(brandBox.y)], [12, 24])
+    assert.equal(await brand.locator('svg.cn-brand-mark').count(), 1)
+    assert.equal(await brand.locator('.cn-brand-mark-fill').count(), 1)
+    assert.equal(Math.round((await page.locator('.cn-sidebar-search').boundingBox()).y), 73)
+
+    const bookColors = await page.locator('.cn-label-book')
+      .evaluateAll(icons => icons.map(icon => getComputedStyle(icon).color))
+    assert.equal(new Set(bookColors).size, 1)
+    assert.equal(
+      bookColors[0],
+      await page.locator('.cn-index-book svg').evaluate(icon => getComputedStyle(icon).color),
+    )
+
+    const iconStyle = async selector => page.locator(selector).first().evaluate(icon => {
+      const style = getComputedStyle(icon)
+      return [style.width, style.height, style.strokeWidth]
+    })
+    assert.deepEqual(await iconStyle('.cn-nav-icon svg'), ['18px', '18px', '1.8px'])
+    assert.deepEqual(await iconStyle('.cn-document-toolbar .cn-format-btn svg'), ['17px', '17px', '2px'])
+  })
+}
+
 test('键盘改变嵌套代码块的语言，可撤销重做且不影响下一块', async t => {
   const page = await open(t)
   const search = await openMenu(page)

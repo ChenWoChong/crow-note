@@ -31,6 +31,8 @@
   --cn-md-h4: 17px;
   --cn-md-h5: 16px;
   --cn-md-h6: 15px;
+  --cn-icon-stroke: 1.8;
+  --cn-icon-stroke-strong: 2;
   --cn-radius-panel: 8px;
   --cn-radius-modal: var(--cn-radius-panel);
   --cn-radius-pill: 6px;
@@ -260,12 +262,13 @@
 }
 
 [data-slot='button'] svg {
-  stroke-width: 1.8;
+  stroke-width: var(--cn-icon-stroke);
   width: 16px;
   height: 16px;
 }
 
 :is(.cn-header, .cn-composer-tools) [data-slot='button'] svg {
+  stroke-width: var(--cn-icon-stroke-strong);
   width: 18px;
   height: 18px;
 }
@@ -480,9 +483,9 @@ body,
 }
 
 .cn-index-book svg {
-  width: 17px;
-  height: 17px;
-  stroke-width: 1.9;
+  width: 18px;
+  height: 18px;
+  stroke-width: var(--cn-icon-stroke);
 }
 
 .cn-index-title {
@@ -517,7 +520,7 @@ body,
 .cn-index-create svg {
   width: 18px;
   height: 18px;
-  stroke-width: 2;
+  stroke-width: var(--cn-icon-stroke-strong);
 }
 
 .cn-header--index .cn-popover {
@@ -534,28 +537,36 @@ body,
   display: flex;
   align-items: center;
   gap: 8px;
-  min-height: 40px;
-  margin-top: 28px;
-  padding: 0 14px;
+  min-height: 30px;
+  margin: 23px 0 20px;
+  padding: 0 12px;
 }
 
 .cn-logo-mark {
   display: grid;
   place-items: center;
   flex-shrink: 0;
-  width: 32px;
-  height: 32px;
-  border-radius: 9px;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
   background: var(--cn-primary);
   color: var(--cn-invert);
   pointer-events: none;
 }
 
-.cn-logo-mark svg {
-  width: 19px;
-  height: 19px;
-  stroke-width: 2.3;
-  transform: rotate(-18deg);
+.cn-brand-mark {
+  width: 18px;
+  height: 18px;
+  overflow: visible;
+}
+
+.cn-brand-mark-fill {
+  fill: currentColor;
+}
+
+.cn-brand-mark-cut,
+.cn-brand-mark-eye {
+  fill: var(--cn-primary);
 }
 
 .cn-brand-title {
@@ -896,7 +907,7 @@ body,
 .cn-nav-icon svg {
   width: 18px;
   height: 18px;
-  stroke-width: 1.8;
+  stroke-width: var(--cn-icon-stroke);
 }
 
 .cn-nav-label {
@@ -924,7 +935,7 @@ body,
   font-size: 14px;
 }
 
-.cn-sidebar-footer svg { width: 18px; height: 18px; stroke-width: 1.75; }
+.cn-sidebar-footer svg { width: 18px; height: 18px; stroke-width: var(--cn-icon-stroke); }
 .cn-sidebar.is-collapsed .cn-sidebar-footer { justify-content: center; padding: 0; }
 
 .cn-settings-alert {
@@ -975,7 +986,7 @@ body,
   flex: none;
   width: 16px;
   height: 16px;
-  stroke-width: 1.8;
+  stroke-width: var(--cn-icon-stroke);
 }
 
 .cn-sidebar-search-input {
@@ -1075,7 +1086,7 @@ body,
 .cn-sidebar .cn-create svg {
   width: 19px;
   height: 19px;
-  stroke-width: 2;
+  stroke-width: var(--cn-icon-stroke-strong);
 }
 
 .cn-sidebar.is-collapsed .cn-brand {
@@ -1112,11 +1123,7 @@ body,
 }
 
 .cn-nav-item--divider { margin-bottom: 6px; }
-.cn-label-book { color: var(--cn-tag-orange); }
-.cn-label-book[data-tone='1'] { color: var(--cn-tag-blue); }
-.cn-label-book[data-tone='2'] { color: var(--cn-tag-purple); }
-.cn-label-book[data-tone='3'] { color: var(--cn-tag-green); }
-.cn-label-book[data-tone='4'] { color: var(--cn-tag-rose); }
+.cn-label-book { color: var(--cn-tag-blue); }
 
 /* Main Content */
 .cn-workspace {
@@ -3354,7 +3361,7 @@ body,
 .cn-document-toolbar [data-slot='button'] svg {
   width: 17px;
   height: 17px;
-  stroke-width: 2;
+  stroke-width: var(--cn-icon-stroke-strong);
 }
 
 .cn-document-toolbar .cn-insert svg {
