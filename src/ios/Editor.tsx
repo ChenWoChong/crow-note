@@ -1,5 +1,5 @@
 import {
-  Bell, ChevronLeft, Ellipsis, Hash, ImagePlus, KeyboardOff, ListChecks, Palette,
+  ChevronLeft, Ellipsis, Hash, ImagePlus, KeyboardOff, ListChecks, Palette,
   Pin, Redo2, RotateCcw, Trash2, Type, Undo2,
 } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
@@ -9,15 +9,14 @@ import { NoteMilkdown, type EditorFormat } from '../components/NoteMilkdown'
 import { Button } from '../components/ui/button'
 import { useModalFocus } from '../hooks/useModalFocus'
 import {
-  checklistToMarkdown, formatReminderDisplay, getNoteSurface, isReminderOverdue,
+  checklistToMarkdown, getNoteSurface,
   markdownToChecklist,
 } from '../lib/notes'
-import { hasPrimaryModifier, isComposing } from '../lib/shortcuts'
+import { hasPrimaryModifier, isComposing, isTaskShortcut } from '../lib/shortcuts'
 import type { Note } from '../types/note'
 import type { Creation } from './captureActions'
 import { BottomBar, IconButton } from './Controls'
 import { feedback, type OpenMode, type Vault } from './device'
-import { listItemView } from './listItemView'
 import { Metadata } from './Metadata'
 import { NoteActions, TrashConfirmation } from './NoteActions'
 import { Photos } from './Photos'
@@ -26,7 +25,7 @@ import { slideOut, useBackSwipe } from './useBackSwipe'
 import { useDraft } from './useDraft'
 import { useCaretScroll } from './useViewport'
 
-type Panel = 'color' | 'labels' | 'reminder' | 'more' | 'delete' | 'discard' | null
+type Panel = 'color' | 'labels' | 'more' | 'delete' | 'discard' | null
 
 export { QuickComposer } from './QuickComposer'
 
@@ -111,13 +110,13 @@ export function Editor({ vault, note, initial, files, resume, mode, close }: Edi
 
   const summary = readOnly ? '回收站 · 只读' : images.uploading ? '正在添加图片…'
     : status === 'failed' ? '未保存' : status === 'pending' || status === 'saving' ? '正在保存…'
-    : !note && !savedNote() ? (vault.drafts.warning ? '未暂存' : hasContent ? '已暂存' : '新建记事') : '已保存'
-  const hasMetadata = draft.labels.length > 0 || draft.reminder
+    : !note && !savedNote() ? (vault.drafts.warning ? '未暂存' : hasContent ? '已暂存' : '新建笔记') : '已保存'
+  const hasMetadata = draft.labels.length > 0
 
   return (
     <>
       <div className="cn-ios-editor" ref={root} role="dialog" aria-modal="true" tabIndex={-1}
-        aria-label={readOnly ? '查看记事' : note ? '编辑记事' : '新建记事'}
+        aria-label={readOnly ? '查看笔记' : note ? '编辑笔记' : '新建笔记'}
         onPasteCapture={readOnly ? undefined : images.onPaste} {...swipe}
         onKeyDown={(event) => {
           if (isComposing(event.nativeEvent) || !hasPrimaryModifier(event.nativeEvent)) return
@@ -125,7 +124,7 @@ export function Editor({ vault, note, initial, files, resume, mode, close }: Edi
             event.preventDefault()
             if (note || hasContent) void finish('save')
           }
-          if (!readOnly && event.shiftKey && ['Digit8', 'Digit9'].includes(event.code)) {
+          if (!readOnly && isTaskShortcut(event.nativeEvent)) {
             event.preventDefault()
             convert()
           }
@@ -139,7 +138,7 @@ export function Editor({ vault, note, initial, files, resume, mode, close }: Edi
           {!readOnly && <>
             <IconButton label={draft.pinned ? '取消置顶' : '置顶'} icon={Pin} aria-pressed={draft.pinned}
               onClick={() => change({ pinned: !draft.pinned, archived: false })} />
-            {note ? <IconButton label="记事操作" icon={Ellipsis} disabled={submitting}
+            {note ? <IconButton label="笔记操作" icon={Ellipsis} disabled={submitting}
               onClick={() => void finish('more')} /> : hasContent &&
               <IconButton label="放弃草稿" icon={Trash2} disabled={submitting} onClick={() => setPanel('discard')} />}
             <Button variant="ghost" size="sm" className="cn-ios-done"
@@ -159,7 +158,7 @@ export function Editor({ vault, note, initial, files, resume, mode, close }: Edi
           <div className="cn-ios-paper">
             {readOnly
               ? draft.title && <h1>{draft.title}</h1>
-              : <textarea className="cn-ios-title" ref={title} rows={1} aria-label="记事标题"
+              : <textarea className="cn-ios-title" ref={title} rows={1} aria-label="笔记标题"
                   placeholder="标题（可选）" value={draft.title} enterKeyHint="next"
                   onChange={(event) => change({ title: event.target.value })}
                   onKeyDown={(event) => {
@@ -171,7 +170,7 @@ export function Editor({ vault, note, initial, files, resume, mode, close }: Edi
               <TouchChecklist initial={draft.content} autoFocus={!note || converted || mode === 'edit'} readOnly={readOnly}
                 onChange={(content) => change({ content })} />
             ) : (
-              <NoteMilkdown ref={editor} listItemView={listItemView} notePath={note?.path} initialValue={draft.content} resume={resume}
+              <NoteMilkdown ref={editor} mobile notePath={note?.path} initialValue={draft.content} resume={resume}
                 autoFocus={converted || mode === 'edit' || (!note && !files)} readOnly={readOnly}
                 onFormatChange={setSelection}
                 placeholder={readOnly ? '' : '写下此刻的想法…'} onChange={(content) => change({ content })} />
@@ -182,10 +181,6 @@ export function Editor({ vault, note, initial, files, resume, mode, close }: Edi
             )}
             {hasMetadata && (
               <div className="cn-ios-tags">
-                {draft.reminder && <button disabled={readOnly} data-overdue={isReminderOverdue(draft.reminder)}
-                  onClick={() => setPanel('reminder')}>
-                  <span><Bell size={14} />{formatReminderDisplay(draft.reminder)}</span>
-                </button>}
                 {draft.labels.map((label) => (
                   <button key={label} disabled={readOnly} onClick={() => setPanel('labels')}><span>#{label}</span></button>
                 ))}
@@ -219,8 +214,7 @@ export function Editor({ vault, note, initial, files, resume, mode, close }: Edi
                 aria-pressed={draft.isChecklist} onClick={convert} />
               {!draft.isChecklist && <IconButton label="格式" icon={Type} aria-pressed={format}
                 onClick={() => setFormat(!format)} />}
-              <IconButton label="提醒" icon={Bell} aria-pressed={Boolean(draft.reminder)} onClick={() => setPanel('reminder')} />
-              <IconButton label="颜色" icon={Palette} aria-pressed={draft.color !== 'default'} onClick={() => setPanel('color')} />
+              <IconButton label="背景色" icon={Palette} aria-pressed={draft.color !== 'default'} onClick={() => setPanel('color')} />
               <IconButton className="cn-ios-dismiss" label="收起键盘" icon={KeyboardOff}
                 onClick={() => (document.activeElement as HTMLElement)?.blur()} />
             </BottomBar>
@@ -235,9 +229,9 @@ export function Editor({ vault, note, initial, files, resume, mode, close }: Edi
       {panel === 'delete' && note && <TrashConfirmation vault={vault} note={note} close={() => setPanel(null)} />}
       {panel === 'more' && note && <NoteActions vault={vault} note={savedNote() ?? note} detail close={() => setPanel(null)} />}
       {panel === 'discard' && <ConfirmDialog destructive title="放弃这份草稿？"
-        message="草稿中的内容将被移除，已保存的记事不会改变。" confirmLabel="放弃草稿"
+        message="草稿中的内容将被移除，已保存的笔记不会改变。" confirmLabel="放弃草稿"
         onConfirm={() => void finish('discard')} onCancel={() => setPanel(null)} />}
-      {(panel === 'labels' || panel === 'reminder' || panel === 'color') && (
+      {(panel === 'labels' || panel === 'color') && (
         <Metadata vault={vault} draft={draft} panel={panel} change={change} close={() => setPanel(null)} />
       )}
     </>

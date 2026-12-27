@@ -19,9 +19,10 @@
 - **富文本与图标**：`@milkdown/crepe ^7.23.0`（含 ProseMirror / remark）, `lucide-react ^1.72.0`
 - **样式**：融合版沿用 shadcn/ui Maia 基础组件源码（Base UI + Tailwind CSS 4），由 Vite 插件编译。应用布局、主题与编辑器样式保留在 `src/styles/app.css`。
 - **编辑器光标**。正文与代码块使用浏览器原生插入光标。在相邻内容块之间定位时，编辑器临时提供可输入的空段落。序列化和变更检测排除该空段落，草稿记录原文中的位置。已有空段落照常保留。
-- **桌面 Markdown**。卡片预览、展开阅读、原地编辑、输入草稿和全文共用 [NoteMilkdown](src/components/NoteMilkdown.tsx) 的 T3 Code 排版、列表、图片和 CodeMirror 配置。外层决定宽度、截断、工具栏和保存时机。只读与编辑沿用同一份 ProseMirror 文档结构，独立清单和 iPhone 保留各自的交互。
-  - [NoteCard](src/components/NoteCard.tsx) 只为展开卡和视口附近的折叠卡挂载正文。释放屏外预览前保留实测高度。搜索通过 CSS 高亮文本范围，保留原始文档和选区。只读视图拦截编辑事务，仍可选择文字和复制。
+- **桌面 Markdown**。卡片预览、展开阅读、原地编辑、输入草稿和全文共用 [NoteMilkdown](src/components/NoteMilkdown.tsx) 的 T3 Code 排版、列表、图片和 CodeMirror 配置。外层决定宽度、截断、工具栏和保存时机。只读与编辑沿用同一份 ProseMirror 文档结构，任务项使用 Markdown 列表节点的 `checked` 属性，与普通段落和代码共存。旧版 `isChecklist` 不决定桌面渲染方式。
+  - [NoteCard](src/components/NoteCard.tsx) 只为展开卡和视口附近的折叠卡挂载正文。释放屏外预览前保留实测高度。搜索通过 CSS 高亮文本范围，保留原始文档和选区。只读视图拦截编辑事务，仍可选择文字和复制。卡片勾选根据解析器记录的源文位置只替换任务标记中的一个字符，保留正文格式。同一卡片的连续勾选使用上一次写回的版本依次保存。预览在现有编辑器中应用保存结果，复用任务按钮和代码块，保留键盘焦点。回收站和有编辑草稿的笔记禁止从预览勾选。
   - [MarkdownTools](src/components/MarkdownTools.tsx) 把操作按钮挂在代码块与表格的非正文区域。语言与表格菜单用 Base UI 在滚动容器外定位。切换语言只修改目标代码块的语言属性，参与原有撤销与保存。换行和复制不改动笔记。复制读取 CodeMirror 文本或 ProseMirror 表格节点，避免混入按钮和拖动控件。[markdownCode](src/lib/markdownCode.ts) 复用按需加载的语言解析器，切换主题只更新颜色变量。
+  - [DocumentRail](src/components/DocumentRail.tsx) 从当前文档渲染出的真实标题构建章节层级，只在正文左边缘定位当前文档。设置统一由侧栏入口打开，笔记库与同步操作经由 `useNoteVault` 提供的回调执行。搜索、分类与焦点仅保存在本次面板会话中。
   - 排版和图标参照 T3 Code `bc0f04da94f6` 的 `FileMarkdownPreview`、`ChatMarkdown` 与 `index.css`。来源与许可见 [T3 Code](public/licenses/t3-code.txt)、[Pierre](public/licenses/pierre-trees.txt) 和 [Lucide](public/licenses/lucide.txt)。本机无需安装 T3 Code 或连接其服务。
 
 ### iOS 入口
@@ -34,9 +35,9 @@
 
 键盘避让由 `useViewport` 依据可视视口高度调整，正文和清单在各自的容器中跟随光标。未缩放且文档高度不超过窗口时，原生层将 WebKit 给整页附加的向上滚动归零，避免收键盘时顶栏滑入状态栏。缩放、图片拖动和内部滚动不受限。
 
-手机速记与详情通过 `NoteMilkdown` 的可选 `listItemView` 渲染列表项。普通行使用原生 `li`，不在下一帧恢复旧选区。混合任务的勾选只更新当前节点的 `checked` 属性。选区、历史、命令、Markdown 解析和序列化仍由同一个编辑器管理。未传入该视图的桌面端继续使用 Crepe 默认列表。
+手机速记与详情、桌面卡片与列表共用 [markdownTasks](src/lib/markdownTasks.ts) 的列表节点视图。普通行使用原生 `li`，混合任务的勾选只更新当前节点的 `checked` 属性。选区、历史、命令、Markdown 解析和序列化仍由同一个编辑器管理。
 
-时间流在遇到富文本时才加载 Milkdown 的 CommonMark 解析器，以 React 节点展示预览。只读卡片不挂载完整编辑器，不注入 HTML，不在滑动浏览时加载 Markdown 中的远程图片。超长文本在折叠时限制解析长度，展开后读取完整内容。附件沿用现有路径解析，列表和回收站的看图入口不传移除回调。
+时间流按需加载富文本预览组件，与清单筛选复用 [markdownIndex](src/lib/markdownIndex.ts) 中的 Milkdown CommonMark 解析器，以 React 节点展示预览。只读卡片不挂载完整编辑器，不注入 HTML，不在滑动浏览时加载 Markdown 中的远程图片。超长文本在折叠时限制解析长度，展开后读取完整内容。附件沿用现有路径解析，列表和回收站的看图入口不传移除回调。
 
 多选模式沿用 `useNoteVault` 中的 `selectedIds`，全选从当前 `visibleNotes` 一次生成 ID 列表并排除回收站。批量操作调用 `bulkUpdate`，按每条原记录生成最小修改和撤销内容，保留每条未触碰的标签及提交失败的选择。手机页面只负责进入和退出选择状态，不持有第二套选择列表。
 
@@ -44,7 +45,7 @@
 
 仅 iOS 模拟器编入 `commands/vault/ios_demo.rs` 的演示数据。Rust 启动时仅对固定的 `app_data_dir()/Demo` 做一次性初始化，已有目录（包括空目录）永不补种。这个目录和 Documents 平级隔离，创建入口不接收前端路径。iOS 前端按当前容器解析选中的库，复用原有命令读取纯文本文件。真机、macOS、浏览器都不创建演示库。
 
-手机详情在列表上方打开，复用 Milkdown 的即时变更通知、清单解析与序列化。iPhone 清单的未完成和已完成两组各使用一个原生多行文本区。换行不重置输入框，保留 WebKit 的输入法会话。每次输入按行更新同一份 Markdown 草稿，分组显示不重排原文件。桌面仍使用逐项输入框。普通文档合并 450ms 内的修改，退出编辑或进入后台时提交待写入内容。每篇的写入串行执行，后一次使用前一次返回的路径和版本；失败保留编辑内容，回收站不进入写入队列。移动端使用原生安全区与可视视口布局，正文独立滚动。
+手机详情在列表上方打开，复用 Milkdown 的即时变更通知、清单解析与序列化。iPhone 清单的未完成和已完成两组各使用一个原生多行文本区。换行不重置输入框，保留 WebKit 的输入法会话。每次输入按行更新同一份 Markdown 草稿，分组显示不重排原文件。桌面在 Markdown 编辑器里直接增删任务项，保留原始顺序。普通文档合并 450ms 内的修改，退出编辑或进入后台时提交待写入内容。每篇的写入串行执行，后一次使用前一次返回的路径和版本；失败保留编辑内容，回收站不进入写入队列。移动端使用原生安全区与可视视口布局，正文独立滚动。
 
 手机速记与完整编辑器按需加载，共用 `blankCard`、`useDraft` 和 `useCardDrafts`。首页速记、底栏和全屏新建指向同一栈顶草稿。放大时传递 Milkdown 选区，退出后从栈顶恢复，保存成功才移出。新建时只暂存草稿，明确保存才写入正式库。草稿按稳定的 `ios-demo` 或 `ios-device` 隔离，受管图片相对于当前库保存。已有文档的版本冲突可保留为独立草稿。外观与模拟器的库选择由 `usePhonePreferences` 持久化。切换库会重新挂载工作区，避免带入旧库的编辑、筛选和撤销状态。
 
@@ -88,14 +89,14 @@
 | `path` | `path` | `string` / `String` | 磁盘绝对路径（浏览器模式为 `/local/Crow Note/<id>.md`） |
 | `fileName` | `file_name` | `string` / `String` | 文件名（含扩展名） |
 | `title` | `title` | `string` / `String` | 记事标题，可为空字符串 |
-| `content` | `content` | `string` / `String` | Markdown 正文（清单模式下为 `- [ ]` / `- [x]` 行） |
+| `content` | `content` | `string` / `String` | Markdown 正文，可混排 `- [ ]` / `- [x]` 任务行 |
 | `color` | `color` | `NoteColorId \| string` / `String` | 背景色 ID，缺省为 `"default"` |
 | `pinned` | `pinned` | `boolean` / `bool` | 是否置顶 |
 | `archived` | `archived` | `boolean` / `bool` | 是否归档 |
 | `trashed` | `trashed` | `boolean` / `bool` | 是否位于回收站 |
-| `isChecklist` | `is_checklist` | `boolean` / `bool` | 是否以清单编辑器渲染 |
+| `isChecklist` | `is_checklist` | `boolean` / `bool` | 兼容旧版纯清单，桌面端以正文的 Markdown 语法为准 |
 | `labels` | `labels` | `string[]` / `Vec<String>` | 所属标签名列表 |
-| `reminder` | `reminder` | `string \| null` / `Option<String>` | 结构化提醒时间（默认 `YYYY-MM-DD HH:mm`，兼容旧中文文案） |
+| `reminder` | `reminder` | `string \| null` / `Option<String>` | 仅保留旧文件中的值。应用不再显示、调度或请求通知权限 |
 | `images` | `images` | `string[]` / `Vec<String>` | 图片绝对路径（桌面）或 Data URL（浏览器） |
 | `order?` | `order` | `number \| null` / `Option<i64>` | 自定义排序权重（越小越靠前；缺省按 `-updatedAt` 排序） |
 | `createdAt` | `created_at` | `number` / `u64` | Unix 毫秒时间戳 |
@@ -128,15 +129,14 @@
   - `crow-note:last-vault`：上次打开的笔记库路径
   - `crow-note:theme`：`"light" | "dark"`
   - `crow-note:sidebar` 由 useSidebar 保存本机侧栏宽度和折叠偏好。临时预览和拖动中间值不写入存储，窗口变窄时保留首选宽度。
-  - `crow-note:index` 独立保存列表目录的宽度和折叠偏好。章节和阅读进度从当前渲染内容计算，不写入 Markdown。
+  - `crow-note:index` 独立保存列表目录的宽度和折叠偏好。章节位置从当前渲染内容计算，不写入 Markdown。
   - `crow-note:view`：`grid` 卡片（首次默认）和 `split` 列表。旧单列 `list` 回落卡片。卡片放大只改变编辑布局，保留历史滚动位置与视图偏好。
-  - `crow-note:drafts-v1:<vaultPath>`：由 useNoteVault 下的 useCardDrafts 按库保存当前卡片和后进先出的草稿栈。文本、标签、提醒、图片引用等沿用 SaveNotePayload。首次输入不会创建 Markdown 文件。草稿不参与正式笔记的搜索和排序，存储失败须提示。历史编辑按路径去重，提交前核对原件存在、未删除且与工作区最近加载的版本一致，放弃修改只移除草稿。
+  - `crow-note:drafts-v1:<vaultPath>`：由 useNoteVault 下的 useCardDrafts 按库保存当前卡片和后进先出的草稿栈。文本、标签、图片引用等沿用 SaveNotePayload。首次输入不会创建 Markdown 文件。草稿不参与正式笔记的搜索和排序，存储失败须提示。历史编辑按路径去重，提交前核对原件存在、未删除且与工作区最近加载的版本一致，放弃修改只移除草稿。
   - 草稿的 `draftPosition` 仅用于保持右侧刻度的相对顺序。旧草稿按原栈顺序补齐。切换和恢复仍按最近使用顺序，提交前移除该字段，不进入正式笔记。
   - 桌面网格的原地编辑与顶部输入区共用同一草稿栈。顶部占用首位，原地编辑占用紧随其后的独立位置，同一路径只有一份草稿。首次打开原件只在内存中占位，修改后才持久化草稿，切换视图或重启后可从栈中继续。保存、校验版本和确认放弃均针对实际编辑的草稿。两处共用写入与附件操作状态，防止写入期间切换目标。
-  - `crow-note:draft-positions-v1:<vaultPath>` 按草稿位置独立记忆光标、选区、清单行与滚动位置。切换或离开窗口时记录，草稿结束后清理，恢复失败不阻塞正文。
+  - `crow-note:draft-positions-v1:<vaultPath>` 按草稿位置独立记忆光标、选区与滚动位置。切换或离开窗口时记录，草稿结束后清理，恢复失败不阻塞正文。
   - 列表普通文档沿用 450ms 自动保存。存在卡片草稿时共享草稿并提示显式保存，避免覆盖已保存版本。附件通过已有资源写入接口保存，通用文件在正文中引用为相对 Markdown 链接，不随草稿丢弃自动删除，浏览器预览使用 Data URL。
   - `crow-note:browser-workspace-v1`：仅非 Tauri 浏览器预览模式存储序列化后的 `NoteWorkspace`
-  - `crow-note:notified-reminders`：已触发过到期通知的提醒键（`<noteId>::<reminder>`）集合，随活跃提醒自动裁剪
 
 ### 2.3 Tauri IPC 命令协议（15 个命令）
 | Command (`src-tauri/src/lib.rs`) | 参数 | 返回值 |
@@ -206,7 +206,7 @@
 1. **纯文本本地优先（Local-first Markdown）**：每条记事必须以人类可读的纯文本 `.md` 文件独立存在，禁止将记事正文迁入私有二进制数据库导致脱离应用不可读。
 2. **已有记事路径稳定**：更新已有记事（`payload.path` 非空）时必须原路径覆写，禁止因修改标题而静默重命名或移动文件，避免破坏外部链接或同步工具追踪。
 3. **软删优先与硬删二次确认**：归档（`archived`）和回收站（`trashed`）仅修改元数据，严禁删除磁盘文件；真正调用 `fs::remove_file` 的「永久删除」与「清空回收站」必须经过 UI 二次确认（`ConfirmDialog`）。
-4. **回收站记事只读**：`note.trashed === true` 时禁止在卡片、弹窗或批量操作中编辑标题、正文、清单、标签、颜色、提醒或置顶（`#trash` 禁止多选与置顶/归档/删除快捷键，`bulkUpdate` 同步过滤 `!n.trashed`）；仅允许还原或永久删除。
+4. **回收站记事只读**：`note.trashed === true` 时禁止在卡片、弹窗或批量操作中编辑标题、正文、任务、标签、颜色或置顶（`#trash` 禁止多选与置顶/归档/删除快捷键，`bulkUpdate` 同步过滤 `!n.trashed`）；仅允许还原或永久删除。
 5. **前后端排序规则一致**：`useNoteVault.ts` 的 `sortNotes` 与 `vault.rs` 的 `load_all_notes` 必须保持完全一致的排序优先级：`pinned DESC` → `order ?? -updatedAt ASC` → `updatedAt DESC`。
 6. **扫描安全边界**：目录递归扫描深度上限固定为 `6` 层，必须跳过 `.` 开头隐藏目录/文件（保护 `.git`、`.crow-note`）、`node_modules` 与 `target`；默认库与自选目录加载时均不写入硬编码示例笔记或默认标签。
 7. **Frontmatter 往返与资产清理安全性**：`title`、`labels`、`reminder` 等字符串字段必须经 `yaml_escape` / `yaml_unescape` 处理引号、反斜杠与换行符；孤儿图片清理（`cleanup_unused_assets`）必须基于规范化路径校验目标严格位于 `<vault>/.crow-note/assets/` 且无任何存活记事引用，并维持 Rust 单元测试持续通过。

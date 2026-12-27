@@ -1,4 +1,4 @@
-import { Archive, Bell, Hash, Moon, NotebookText, Settings, Sun, Trash2, type LucideIcon } from 'lucide-react'
+import { Archive, Hash, Moon, NotebookText, Settings, Sun, Trash2, type LucideIcon } from 'lucide-react'
 import { useState } from 'react'
 import type { PhonePreferences } from '../hooks/usePhonePreferences'
 import { APP_NAME } from '../lib/brand'
@@ -20,7 +20,6 @@ export function Navigation({ vault, preferences, settings, close }: {
   const active = vault.notes.filter((note) => !note.trashed)
   const destinations: [AppRoute, LucideIcon, number][] = [
     [{ kind: 'home' }, NotebookText, active.filter((note) => !note.archived).length],
-    [{ kind: 'reminders' }, Bell, active.filter((note) => note.reminder).length],
     [{ kind: 'archive' }, Archive, active.filter((note) => note.archived).length],
     [{ kind: 'trash' }, Trash2, vault.notes.length - active.length],
   ]

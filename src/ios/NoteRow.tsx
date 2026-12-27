@@ -1,9 +1,9 @@
 import {
-  Archive, ArchiveRestore, Bell, CheckSquare, Circle, CircleCheck, Ellipsis, RotateCcw, Square, Trash2,
+  Archive, ArchiveRestore, CheckSquare, ChevronDown, ChevronUp, Circle, CircleCheck, Ellipsis, RotateCcw, Square, Trash2,
 } from 'lucide-react'
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type TouchEvent } from 'react'
 import {
-  formatReminderDisplay, getNoteSurface, isReminderOverdue, parseChecklist,
+  getNoteSurface, parseChecklist,
   stripMarkdownSyntax,
 } from '../lib/notes'
 import { dayKey } from '../lib/noteDate'
@@ -155,7 +155,7 @@ export function NoteRow({ vault, note, revealed, reveal, more, confirmDelete }: 
   }
 
   return (
-    <article className="cn-ios-swipe" id={'ios-note-' + note.id} data-revealed={revealed} aria-label={note.title || '记事'}>
+    <article className="cn-ios-swipe" id={'ios-note-' + note.id} data-revealed={revealed} aria-label={note.title || '笔记'}>
       <div className="cn-ios-swipe-options" inert={!revealed} aria-hidden={!revealed}>
         <button disabled={busy} onClick={() => void perform(() => note.trashed
           ? vault.restoreFromTrash(note) : vault.toggleArchive(note))}>
@@ -177,7 +177,7 @@ export function NoteRow({ vault, note, revealed, reveal, more, confirmDelete }: 
           {!vault.selecting && <IconButton label="更多操作" icon={Ellipsis} onClick={more} />}
         </div>
         <div className="cn-ios-preview" role="button" tabIndex={0}
-          aria-label={[note.title, plain].filter(Boolean).join(' ') || (tasks.length ? '清单' : '无标题记事')}
+          aria-label={[note.title, plain].filter(Boolean).join(' ') || (tasks.length ? '清单' : '无标题笔记')}
           onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') open() }}
           onClick={open}>
           {note.title && <h2>{highlight(note.title, searchQuery)}</h2>}
@@ -192,7 +192,7 @@ export function NoteRow({ vault, note, revealed, reveal, more, confirmDelete }: 
               </div>
             </div>
           )}
-          {!note.title && !markdown && <p>{tasks.length ? '清单' : note.images.length ? '图片记事' : '无标题记事'}</p>}
+          {!note.title && !markdown && <p>{tasks.length ? '清单' : note.images.length ? '图片笔记' : '无标题笔记'}</p>}
         </div>
         {tasks.slice(0, expanded ? undefined : 4).map((item, index) => (
           <button key={item.id} className="cn-ios-task" aria-pressed={item.checked}
@@ -201,25 +201,25 @@ export function NoteRow({ vault, note, revealed, reveal, more, confirmDelete }: 
             <span>{highlight(item.text || '空白项', searchQuery)}</span>
           </button>
         ))}
-        {canExpand && <button className="cn-ios-more" aria-expanded={expanded} onClick={toggleExpanded}>
-          {expanded ? '收起' : tasks.length > 4 ? `展开剩余 ${tasks.length - 4} 项` : '展开'}
-        </button>}
         {note.images.length > 0 && <Photos images={note.images} preview />}
-        {(note.labels.length > 0 || note.reminder) && (
-          <div className="cn-ios-tags">
-            {note.reminder && <button data-overdue={isReminderOverdue(note.reminder)} onClick={open}>
-              <span><Bell size={14} />{formatReminderDisplay(note.reminder)}</span>
+        {(note.labels.length > 0 || canExpand) && (
+          <div className="cn-ios-card-footer">
+            <div className="cn-ios-tags">
+              {note.labels.map((label) => (
+                <button key={label} onClick={() => note.trashed ? open() : vault.setRoute({ kind: 'label', label })}>
+                  <span>#{highlight(label, searchQuery)}</span>
+                </button>
+              ))}
+            </div>
+            {canExpand && <button className="cn-ios-more" aria-expanded={expanded} onClick={toggleExpanded}
+              aria-label={expanded ? '收起' : tasks.length > 4 ? `展开剩余 ${tasks.length - 4} 项` : '展开'}>
+              {expanded ? <ChevronUp size={18} /> : <ChevronDown size={18} />}
             </button>}
-            {note.labels.map((label) => (
-              <button key={label} onClick={() => note.trashed ? open() : vault.setRoute({ kind: 'label', label })}>
-                <span>#{highlight(label, searchQuery)}</span>
-              </button>
-            ))}
           </div>
         )}
       </div>
       {vault.selecting && <button className="cn-ios-select-note" aria-pressed={selected}
-        aria-label={`选择 ${(note.title || plain || '图片记事').slice(0, 60)}`}
+        aria-label={`选择 ${(note.title || plain || '图片笔记').slice(0, 60)}`}
         onClick={() => vault.toggleSelectNote(note.id)}>
         {selected ? <CircleCheck size={23} /> : <Circle size={23} />}
       </button>}

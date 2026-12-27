@@ -4,20 +4,12 @@ import {
   ArchiveRestore,
   ArrowDownWideNarrow,
   Check,
-  Cloud,
-  CloudAlert,
   Columns3,
-  FolderOpen,
   Funnel,
-  Keyboard,
   LayoutGrid,
-  Moon,
   Palette,
   Pin,
-  RefreshCw,
   Search,
-  Settings,
-  Sun,
   Tag,
   Trash2,
   X,
@@ -26,7 +18,7 @@ import { useEffect, useRef } from 'react'
 import { usePopover } from '../hooks/usePopover'
 import type { WorkspaceView } from '../hooks/useNoteVault'
 import { routeTitle } from '../lib/notes'
-import type { AppRoute, SearchTypeFilter, ThemeMode } from '../types/note'
+import type { AppRoute, SearchTypeFilter } from '../types/note'
 import { ColorPalettePopover, LabelPickerPopover } from './NotePopovers'
 import { SearchExploreView } from './SearchExploreView'
 import { Button } from './ui/button'
@@ -46,7 +38,7 @@ const sortOptions = [
 ] as const
 
 type SortMode = (typeof sortOptions)[number][0]
-type HeaderMenu = 'settings' | 'filters' | 'sort' | 'color' | 'label'
+type HeaderMenu = 'filters' | 'sort' | 'color' | 'label'
 
 interface AppHeaderProps {
   sort: SortMode
@@ -65,14 +57,6 @@ interface AppHeaderProps {
   onExitSearch: () => void
   viewMode: WorkspaceView
   onViewChange: (view: WorkspaceView) => void
-  theme: ThemeMode
-  onToggleTheme: () => void
-  syncing: boolean
-  onRefresh: () => void
-  cloudError: string
-  onOpenCloud: () => void
-  onOpenVault: () => void
-  onOpenShortcuts: () => void
   onLeaveHeader: (target: EventTarget | null) => void
   onToggleWindowFullscreen: () => void
   selectedCount: number
@@ -107,14 +91,6 @@ export function AppHeader({
   onExitSearch,
   viewMode,
   onViewChange,
-  theme,
-  onToggleTheme,
-  syncing,
-  onRefresh,
-  cloudError,
-  onOpenCloud,
-  onOpenVault,
-  onOpenShortcuts,
   onLeaveHeader,
   onToggleWindowFullscreen,
   selectedCount,
@@ -192,7 +168,7 @@ export function AppHeader({
               variant="ghost"
               size="icon-lg"
               onClick={() => toggleMenu('color')}
-              title="背景选项"
+              title="背景色"
               aria-expanded={menu === 'color'}
             >
               <Palette size={19} />
@@ -212,7 +188,7 @@ export function AppHeader({
               variant="ghost"
               size="icon-lg"
               onClick={() => toggleMenu('label')}
-              title="添加标签"
+              title="标签"
               aria-expanded={menu === 'label'}
             >
               <Tag size={19} />
@@ -334,81 +310,6 @@ export function AppHeader({
               ))}
             </div>
           )}
-        </div>
-      </div>
-
-      <div className="cn-header-right">
-        <Button
-          variant="ghost"
-          size="icon-lg"
-          className={syncing ? 'is-spinning' : ''}
-          onClick={onRefresh}
-          disabled={syncing}
-          aria-busy={syncing}
-          title={syncing ? '正在刷新…' : '刷新'}
-          aria-label="刷新"
-        >
-          <RefreshCw size={19} />
-        </Button>
-
-        <div className="cn-popover-anchor" ref={menu === 'settings' ? menuAnchor : null}>
-          <Button
-            variant="ghost"
-            size="icon-lg"
-            onClick={() => toggleMenu('settings')}
-            title={cloudError ? '云同步待处理 · ' + cloudError : '设置'}
-            aria-label="设置"
-            aria-expanded={menu === 'settings'}
-          >
-            {cloudError ? <CloudAlert size={19} className="cn-cloud-error" /> : <Settings size={19} />}
-          </Button>
-          {menu === 'settings' ? (
-            <div className="cn-popover cn-settings-menu" role="menu">
-              <button
-                type="button"
-                className="cn-menu-item"
-                role="menuitem"
-                onClick={() => {
-                  onToggleTheme()
-                  setMenu(null)
-                }}
-              >
-                {theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />}
-                <span>{theme === 'dark' ? '停用深色主题' : '启用深色主题'}</span>
-              </button>
-              <button
-                type="button"
-                className="cn-menu-item"
-                role="menuitem"
-                onClick={() => {
-                  onOpenShortcuts()
-                  setMenu(null)
-                }}
-              >
-                <Keyboard size={15} />
-                <span>键盘快捷键</span>
-              </button>
-              <button type="button" role="menuitem" className="cn-menu-item" onClick={() => {
-                onOpenCloud()
-                setMenu(null)
-              }}>
-                <Cloud size={15} />
-                <span>{cloudError ? '云同步 · 待处理' : '云同步…'}</span>
-              </button>
-              <button
-                type="button"
-                className="cn-menu-item"
-                role="menuitem"
-                onClick={() => {
-                  onOpenVault()
-                  setMenu(null)
-                }}
-              >
-                <FolderOpen size={15} />
-                <span>切换本地笔记库目录…</span>
-              </button>
-            </div>
-          ) : null}
         </div>
       </div>
     </header>

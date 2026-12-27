@@ -4,12 +4,11 @@ import {
 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { NoteMilkdown, type EditorFormat, type NoteFormatAction } from '../components/NoteMilkdown'
-import { formatReminderDisplay, stripMarkdownSyntax } from '../lib/notes'
+import { stripMarkdownSyntax } from '../lib/notes'
 import { hasPrimaryModifier, isComposing } from '../lib/shortcuts'
 import { captureActions, type CaptureProps } from './captureActions'
 import { IconButton } from './Controls'
 import { feedback } from './device'
-import { listItemView } from './listItemView'
 import { Metadata } from './Metadata'
 import { Photos } from './Photos'
 import { useDraft } from './useDraft'
@@ -83,8 +82,8 @@ function QuickEditor({ vault, open, reset, hidden, setHidden }: QuickProps & {
           }
         }}>
         <div className="cn-ios-quick-corner">
-          {resume && <IconButton icon={Plus} label="新建记事" disabled={busy} onClick={() => create()} />}
-          <IconButton icon={Maximize2} label={resume ? '继续草稿' : '新建记事'} disabled={busy} onClick={extend} />
+          {resume && <IconButton icon={Plus} label="新建笔记" disabled={busy} onClick={() => create()} />}
+          <IconButton icon={Maximize2} label={resume ? '继续草稿' : '新建笔记'} disabled={busy} onClick={extend} />
           <IconButton icon={KeyboardOff} className="cn-ios-dismiss" label="收起速记键盘"
             onClick={() => (document.activeElement as HTMLElement)?.blur()} />
         </div>
@@ -96,18 +95,17 @@ function QuickEditor({ vault, open, reset, hidden, setHidden }: QuickProps & {
             }
           }}>
           {draft.title && <button className="cn-ios-quick-title" onClick={extend}>{draft.title}</button>}
-          <NoteMilkdown ref={editor} listItemView={listItemView} initialValue={draft.content} onFormatChange={setSelection}
+          <NoteMilkdown ref={editor} mobile initialValue={draft.content} onFormatChange={setSelection}
             onChange={content => change({ content })} placeholder="记录此刻的想法…" />
           {draft.images.length > 0 && (
             <Photos images={draft.images} remove={index =>
               change({ images: draft.images.filter((_, i) => i !== index) })} />
           )}
-          {(draft.labels.length > 0 || draft.reminder) && (
+          {draft.labels.length > 0 && (
             <div className="cn-ios-tags">
               {draft.labels.map(label => (
                 <button key={label} onClick={() => setLabels(true)}><span>#{label}</span></button>
               ))}
-              {draft.reminder && <button onClick={extend}><span>{formatReminderDisplay(draft.reminder)}</span></button>}
             </div>
           )}
         </div>

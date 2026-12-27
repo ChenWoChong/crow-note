@@ -1,10 +1,10 @@
 import { useInteractionFeedback } from './hooks/useInteractionFeedback'
 import { Button } from './components/ui/button'
 import { PaneEdge } from './components/PaneEdge'
-import { Archive, Bell, Search, Tag, Trash2, X } from 'lucide-react'
+import { Archive, Search, Tag, Trash2, X } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
-import { CloudDialog } from './components/CloudDialog'
-import { ConfirmDialog, ShortcutsModal } from './components/ConfirmDialog'
+import { SettingsDialog, type SettingsPage } from './components/SettingsDialog'
+import { ConfirmDialog } from './components/ConfirmDialog'
 import { EditLabelsModal } from './components/EditLabelsModal'
 import { NoteIndex } from './components/NoteIndex'
 import { DraftRail } from './components/DraftRail'
@@ -17,10 +17,10 @@ import { AppSidebar } from './components/AppSidebar'
 import { CardGrid } from './components/CardGrid'
 import { useCardMarquee } from './hooks/useCardMarquee'
 import { blankCard } from './hooks/useCardDrafts'
-import { hasCardContent, isReminderOverdue } from './lib/notes'
+import { hasCardContent } from './lib/notes'
 import { useNoteVault, type WorkspaceView } from './hooks/useNoteVault'
 import { APP_NAME } from './lib/brand'
-import { hasPrimaryModifier, isComposing, isEditableTarget } from './lib/shortcuts'
+import { hasPrimaryModifier, isComposing, isEditableTarget, settingsShortcut } from './lib/shortcuts'
 import type { Note } from './types/note'
 
 export function App() {
@@ -28,8 +28,7 @@ export function App() {
   const sidebar = useSidebar('sidebar')
   const indexPane = useSidebar('index', sidebar.occupied)
   const [editLabelsOpen, setEditLabelsOpen] = useState(false)
-  const [shortcutsOpen, setShortcutsOpen] = useState(false)
-  const [cloudOpen, setCloudOpen] = useState(false)
+  const [settings, setSettings] = useState<SettingsPage | null>(null)
   const [confirmEmptyTrash, setConfirmEmptyTrash] = useState<Note[] | null>(null)
   const [pendingDeleteForever, setPendingDeleteForever] = useState<Note | null>(null)
   const [focusedNoteId, setFocusedNoteId] = useState<string | null>(null)
@@ -44,6 +43,7 @@ export function App() {
     vaultPath,
     toggleWindowFullscreen,
     isDefaultVault,
+    canPickVaultFolder,
     visibleNotes,
     labels,
     route,
@@ -87,8 +87,6 @@ export function App() {
     restoreFromTrash,
     deleteForever,
     emptyTrash,
-    duplicateNote,
-    toggleNoteTask,
     addLabel,
     renameLabel,
     deleteLabel,
@@ -199,9 +197,9 @@ export function App() {
     ? selection[0].color : null
   const commonLabels = selection[0]?.labels.filter(label => selection.every(note => note.labels.includes(label))) ?? []
   const bulkPin = () => void bulkUpdate(() => ({ pinned: !allPinned, archived: false }),
-    allPinned ? '已取消置顶' : '已置顶选中记事', true)
+    allPinned ? '已取消置顶' : '已置顶', true)
   const bulkArchive = () => void bulkUpdate(() => ({ archived: !allArchived, pinned: false }),
-    allArchived ? '已取消归档' : '记事已归档', true)
+    allArchived ? '已取消归档' : '已归档', true)
   const bulkLabel = (label: string) => bulkUpdate(n => ({
     labels: commonLabels.includes(label)
       ? n.labels.filter(l => l !== label)
@@ -326,13 +324,13 @@ export function App() {
       const now = Date.now()
       const doc = {
         ...blankCard(target), id: crypto.randomUUID?.() ?? 'note-' + now, fileName: '', path: '',
-        isChecklist: checklist, createdAt: now, updatedAt: now,
+        content: checklist ? '- [ ] ' : '', createdAt: now, updatedAt: now,
       }
       if (!canCreate || route.kind === 'search') requestAnimationFrame(() => setNewDocument(doc))
       else setNewDocument(doc)
       clearSelection()
     } else if (checklist) {
-      drafts.activate({ ...blankCard(target), isChecklist: true })
+      drafts.activate({ ...blankCard(target), content: '- [ ] ' })
       startSession()
     } else if (inlineNote) {
       await saveCard(true, undefined, index)
@@ -345,7 +343,7 @@ export function App() {
   }
 
   useEffect(() => {
-    if (!showComposer || discard !== null || cloudOpen || editLabelsOpen || shortcutsOpen || pendingDeleteForever || confirmEmptyTrash) return
+    if (!showComposer || discard !== null || settings || editLabelsOpen || pendingDeleteForever || confirmEmptyTrash) return
     const handleSave = (event: KeyboardEvent) => {
       if (document.querySelector('dialog[open]')) return
       if (isComposing(event) || !hasPrimaryModifier(event) || event.shiftKey || event.altKey) return
@@ -409,24 +407,18 @@ export function App() {
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (isComposing(event) || event.defaultPrevented || discard !== null || cloudOpen || editLabelsOpen || confirmEmptyTrash || pendingDeleteForever ||
+      if (isComposing(event) || event.defaultPrevented || discard !== null || editLabelsOpen || confirmEmptyTrash || pendingDeleteForever ||
         document.querySelector('.cn-modal[aria-modal="true"]')) {
         return
       }
 
-      // ⌘ + / works globally to toggle Keyboard Shortcuts help
-      if (
-        hasPrimaryModifier(event) &&
-        !event.altKey &&
-        !event.shiftKey &&
-        (event.code === 'Slash' || event.key === '/')
-      ) {
+      if (settings) return
+      const page = settingsShortcut(event)
+      if (page) {
         event.preventDefault()
-        setShortcutsOpen((prev) => !prev)
+        if (!event.repeat) setSettings(page)
         return
       }
-
-      if (shortcutsOpen) return
       if (event.key === 'Escape' && showComposer) {
         if (fullscreen) {
           setFullscreen(false)
@@ -479,7 +471,7 @@ export function App() {
 
       if (key === '?') {
         event.preventDefault()
-        setShortcutsOpen(true)
+        setSettings('shortcuts')
         return
       }
 
@@ -613,7 +605,7 @@ export function App() {
         if (route.kind === 'trash') return
         event.preventDefault()
         if (selectedIds.length > 0) {
-          void bulkUpdate(() => ({ trashed: true, pinned: false }), '记事已移至回收站', true)
+          void bulkUpdate(() => ({ trashed: true, pinned: false }), '已移至回收站', true)
         } else if (focusedNoteId) {
           const target = orderedVisibleNotes.find((n) => n.id === focusedNoteId)
           if (target && !target.trashed) void moveToTrash(target)
@@ -633,7 +625,7 @@ export function App() {
     }
     try {
       await navigator.clipboard.writeText(text)
-      showToast('已复制记事内容')
+      showToast('已复制')
     } catch {
       showToast('复制失败，请检查剪贴板权限')
     }
@@ -657,21 +649,17 @@ export function App() {
             allLabels={labels}
             onSelectToggle={toggleSelectNote}
             onOpen={toggleCard}
-            overdue={isReminderOverdue(note.reminder)}
             onEdit={editCard}
             expanded={expandedPaths.has(note.path)}
             editing={drafts.editing.has(note.path)}
             onNavigateLabel={navigateLabel}
             onPatch={patchNote}
-            onToggleTask={toggleNoteTask}
             onToggleArchive={toggleArchive}
             onMoveToTrash={moveToTrash}
             onRestore={restoreFromTrash}
             onRequestDeleteForever={setPendingDeleteForever}
-            onDuplicate={duplicateNote}
             onCopyText={handleCopyNoteText}
             onCreateLabel={addLabel}
-            onAttachImage={attachImageFromFile}
           />
         )} />
       </section>
@@ -681,8 +669,6 @@ export function App() {
   const emptyIcon = () => {
     if (hasSearchCriteria) return <Search size={96} strokeWidth={1.1} />
     switch (route.kind) {
-      case 'reminders':
-        return <Bell size={96} strokeWidth={1.1} />
       case 'archive':
         return <Archive size={96} strokeWidth={1.1} />
       case 'trash':
@@ -697,16 +683,14 @@ export function App() {
   }
 
   const emptyText = () => {
-    if (hasSearchCriteria) return '没有匹配的记事'
+    if (hasSearchCriteria) return '没有匹配的笔记'
     switch (route.kind) {
-      case 'reminders':
-        return '带有即将到来提醒的记事会显示在这里'
       case 'archive':
-        return '您归档的记事会显示在这里'
+        return '暂无归档笔记'
       case 'trash':
-        return '回收站中没有任何记事'
+        return '回收站为空'
       case 'label':
-        return `尚无带有“${route.label}”标签的记事`
+        return `尚无带有“${route.label}”标签的笔记`
       default:
         if (split || compact) return '还没有笔记'
         return hasDraft ? '保存后，笔记会出现在这里' : '在上方写下第一篇笔记，点击「保存」'
@@ -721,7 +705,6 @@ export function App() {
         key={vaultPath + ':' + (inline ? 'inline' : session.id) + ':' + (draft.path ?? draft.id ?? '')}
         ref={inline ? undefined : composerRef}
         draft={draft}
-        readDraft={() => drafts.read(index)}
         draftPosition={draftPosition}
         places={drafts.places}
         drafts={others}
@@ -733,7 +716,6 @@ export function App() {
         }}
         onCloseInline={inline ? leaveInline : undefined}
         onDiscard={() => setDiscard(index)}
-        onOpenShortcuts={() => setShortcutsOpen(true)}
         onSave={(blank, archive) => saveCard(blank, archive, index)}
         pending={operation && (operation.index === index ? operation.type : 'blocked')}
         compact={!inline && compact && !hasDraft && operation?.type !== 'upload'}
@@ -792,17 +774,6 @@ export function App() {
         sort={sort}
         onSortChange={setSort}
         availableSearchColors={availableSearchColors}
-        theme={theme}
-        onToggleTheme={() => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))}
-        syncing={syncing}
-        cloudError={cloud.error}
-        onOpenCloud={() => setCloudOpen(true)}
-        onRefresh={async () => {
-          await refreshWorkspace()
-          setReaderVersion((version) => version + 1)
-        }}
-        onOpenVault={() => { if (!busy && !drafts.warning) void openVault() }}
-        onOpenShortcuts={() => setShortcutsOpen(true)}
         selectedCount={selectedIds.length}
         allPinned={allPinned}
         allArchived={allArchived}
@@ -818,7 +789,7 @@ export function App() {
         }}
         onBulkArchive={bulkArchive}
         onBulkTrash={() =>
-          void bulkUpdate(() => ({ trashed: true, pinned: false }), '记事已移至回收站', true)
+          void bulkUpdate(() => ({ trashed: true, pinned: false }), '已移至回收站', true)
         }
         allLabels={labels}
       />
@@ -830,11 +801,10 @@ export function App() {
             sidebar={sidebar}
             route={route}
             labels={labels}
-            vaultPath={vaultPath}
-            isDefaultVault={isDefaultVault}
+            cloudError={cloud.error}
             onNew={() => void createNote()}
             onSearch={enterSearchMode}
-            onOpenVault={() => { if (!busy && !drafts.warning) void openVault() }}
+            onOpenSettings={() => setSettings('general')}
             onNavigate={next => { if (!busy) setRoute(next) }}
             onOpenEditLabels={() => setEditLabelsOpen(true)}
           />
@@ -875,7 +845,7 @@ export function App() {
             }}>
             {route.kind === 'trash' ? (
               <div className="cn-trash-banner">
-                <span>回收站中的记事会在本地目录保留，可随时还原或彻底删除。</span>
+                <span>笔记保留在本地，可还原或永久删除。</span>
                 {visibleNotes.length > 0 ? (
                   <button
                     type="button"
@@ -890,7 +860,7 @@ export function App() {
 
             {loading ? (
               <div className="cn-empty-state">
-                <div className="cn-empty-text">正在加载记事…</div>
+                <div className="cn-empty-text">正在加载笔记…</div>
               </div>
             ) : readingNote ? (
               <NoteIndex
@@ -921,7 +891,7 @@ export function App() {
               </div>
             ) : searching ? (
               <div className="cn-notes-container">
-                {renderSection(otherNotes, archivedSearchNotes.length > 0 ? '记事' : undefined)}
+                {renderSection(otherNotes, archivedSearchNotes.length > 0 ? '笔记' : undefined)}
                 {renderSection(archivedSearchNotes, '归档')}
               </div>
             ) : (
@@ -940,7 +910,6 @@ export function App() {
         {editorNote ? (
           <NoteModal
             key={[vaultPath, editorNote.id, readerVersion, externalEdits.get(editorNote.id)].join(':')}
-            embedded
             onCreate={upsertNote}
             onRecover={(input, previous, keepToast) => {
               const backup = drafts.recover(input, previous)
@@ -956,18 +925,13 @@ export function App() {
               setReadingPath(prev => newDocument?.id === saved.id ? saved.path : prev)
             }}
             note={editorNote}
-            onOpenShortcuts={() => setShortcutsOpen(true)}
-            allLabels={labels}
             onClose={() => setNewDocument(null)}
             onPatch={patchNote}
-            onToggleArchive={toggleArchive}
-            onMoveToTrash={moveToTrash}
             onRestore={restoreFromTrash}
             onRequestDeleteForever={setPendingDeleteForever}
-            onDuplicate={duplicateNote}
             onCopyText={handleCopyNoteText}
-            onCreateLabel={addLabel}
             onAttachImage={attachImageFromFile}
+            onAttachFile={file => attachFile(file, editorNote.path)}
           />
         ) : null}
       </div>
@@ -988,16 +952,28 @@ export function App() {
         />
       ) : null}
 
-      {shortcutsOpen ? <ShortcutsModal onClose={() => setShortcutsOpen(false)} /> : null}
-
-      {cloudOpen && vaultPath && (
-        <CloudDialog key={vaultPath} vault={vaultPath} cloud={cloud} onClose={() => setCloudOpen(false)} />
+      {settings && (
+        <SettingsDialog
+          page={settings} onNavigate={setSettings} onClose={() => setSettings(null)}
+          vaultPath={vaultPath} isDefaultVault={isDefaultVault}
+          canPickVault={canPickVaultFolder} onOpenVault={openVault}
+          busy={busy || syncing || Boolean(drafts.warning)}
+          error={error || drafts.warning}
+          onRefresh={async () => {
+            const refreshed = await refreshWorkspace()
+            if (refreshed) setReaderVersion(version => version + 1)
+            return refreshed
+          }}
+          theme={theme} onTheme={setTheme}
+          sidebar={sidebar} indexPane={indexPane}
+          cloud={cloud}
+        />
       )}
 
       {confirmEmptyTrash ? (
         <ConfirmDialog
           title="要清空回收站吗？"
-          message={`将从本地磁盘永久删除这 ${confirmEmptyTrash.length} 篇记事。${cloud.url ? '同步后也会删除云端原文和历史版本。' : ''}此操作无法撤销。`}
+          message={`将从本地磁盘永久删除这 ${confirmEmptyTrash.length} 篇笔记。${cloud.url ? '同步后也会删除云端原文和历史版本。' : ''}此操作无法撤销。`}
           confirmLabel="清空回收站"
           destructive
           onCancel={() => setConfirmEmptyTrash(null)}
@@ -1010,7 +986,7 @@ export function App() {
 
       {pendingDeleteForever ? (
         <ConfirmDialog
-          title="要永久删除记事吗？"
+          title="要永久删除笔记吗？"
           message={`将从本地磁盘永久删除“${pendingDeleteForever.title || pendingDeleteForever.fileName}”。${cloud.url ? '同步后也会删除云端原文和历史版本。' : ''}此操作无法撤销。`}
           confirmLabel="删除"
           destructive

@@ -1,7 +1,7 @@
 import type { KeyboardEvent } from 'react'
 import { formatShortcut, isComposing } from '../lib/shortcuts'
 import { PaneEdge } from './PaneEdge'
-import { Archive, Bell, Pencil, FileText, Plus, Search, FolderOpen, Trash2 } from 'lucide-react'
+import { Archive, Pencil, FileText, Plus, Search, Settings, Trash2 } from 'lucide-react'
 import type { useSidebar } from '../hooks/useSidebar'
 import { APP_NAME } from '../lib/brand'
 import { Button } from './ui/button'
@@ -13,9 +13,8 @@ interface AppSidebarProps {
   onToggleWindowFullscreen: () => void
   route: AppRoute
   labels: string[]
-  vaultPath: string | null
-  isDefaultVault: boolean
-  onOpenVault: () => void
+  cloudError: string
+  onOpenSettings: () => void
   onNew: () => void
   onSearch: () => void
   onNavigate: (route: AppRoute) => void
@@ -27,9 +26,8 @@ export function AppSidebar({
   onToggleWindowFullscreen,
   route,
   labels,
-  vaultPath,
-  isDefaultVault,
-  onOpenVault,
+  cloudError,
+  onOpenSettings,
   onNew,
   onSearch,
   onNavigate,
@@ -37,7 +35,6 @@ export function AppSidebar({
 }: AppSidebarProps) {
   const { collapsed, preview } = sidebar
 
-  const vaultName = isDefaultVault ? '默认库' : vaultPath?.split(/[\\/]/).filter(Boolean).at(-1) ?? '笔记库'
   const isExpanded = !collapsed || preview
 
   const navItemProps = (target: AppRoute, divider = false) => {
@@ -98,7 +95,7 @@ export function AppSidebar({
           </button>
           <button
             type="button"
-            {...navItemProps({ kind: 'home' })}
+            {...navItemProps({ kind: 'home' }, true)}
             onClick={() => onNavigate({ kind: 'home' })}
             title="全部笔记"
           >
@@ -106,18 +103,6 @@ export function AppSidebar({
               <FileText size={20} />
             </span>
             <span className="cn-nav-label">全部笔记</span>
-          </button>
-
-          <button
-            type="button"
-            {...navItemProps({ kind: 'reminders' }, true)}
-            onClick={() => onNavigate({ kind: 'reminders' })}
-            title="提醒"
-          >
-            <span className="cn-nav-icon">
-              <Bell size={20} />
-            </span>
-            <span className="cn-nav-label">提醒</span>
           </button>
 
           <span className="cn-label-heading">标签</span>
@@ -173,8 +158,10 @@ export function AppSidebar({
           </button>
         </nav>
 
-        <Button variant="ghost" className="cn-sidebar-footer" title={vaultPath ?? '切换笔记库'} onClick={onOpenVault}>
-          <FolderOpen />{isExpanded && <span>{vaultName}</span>}
+        <Button variant="ghost" className="cn-sidebar-footer" aria-label="设置" aria-haspopup="dialog"
+          title={cloudError ? '云同步待处理 · ' + cloudError : formatShortcut('设置 (⌘,)')} onClick={onOpenSettings}>
+          <Settings />{isExpanded && <span>设置</span>}
+          {cloudError && <i className="cn-settings-alert" aria-label="云同步待处理" />}
         </Button>
       </aside>
       <PaneEdge pane={sidebar} />

@@ -35,7 +35,6 @@ export function parseHashRoute(hash: string): AppRoute {
   const clean = hash.replace(/^#\/?/, '').trim()
   if (!clean) return { kind: 'home' }
   if (clean === 'home' || clean === 'notes') return { kind: 'home' }
-  if (clean === 'reminders') return { kind: 'reminders' }
   if (clean === 'archive') return { kind: 'archive' }
   if (clean === 'trash') return { kind: 'trash' }
   if (clean === 'search') return { kind: 'search' }
@@ -53,10 +52,9 @@ export function parseHashRoute(hash: string): AppRoute {
 
 export function toHashRoute(route: AppRoute): string {
   switch (route.kind) {
+    case 'reminders':
     case 'home':
       return '#home'
-    case 'reminders':
-      return '#reminders'
     case 'archive':
       return '#archive'
     case 'trash':
@@ -70,10 +68,9 @@ export function toHashRoute(route: AppRoute): string {
 
 export function routeTitle(route: AppRoute): string {
   switch (route.kind) {
+    case 'reminders':
     case 'home':
       return APP_NAME
-    case 'reminders':
-      return '提醒'
     case 'archive':
       return '归档'
     case 'trash':
@@ -86,7 +83,7 @@ export function routeTitle(route: AppRoute): string {
 }
 
 export function hasCardContent(card: SaveNotePayload) {
-  const text = card.isChecklist ? card.content.replace(/^\s*[-*] \[[ xX]\]/gm, '') : card.content
+  const text = card.content.replace(/^[ \t]*[-*+] \[[ xX]\][ \t]*(?:<br \/>)?[ \t]*$/gm, '')
   return Boolean(card.path || card.title.trim() || text.trim() || card.images.length)
 }
 
@@ -207,128 +204,6 @@ export function formatEditedTime(timestamp: number): string {
     month: 'numeric',
     day: 'numeric',
   })}`
-}
-
-function pad2(n: number): string {
-  return String(n).padStart(2, '0')
-}
-
-export function formatReminderDateTime(date: Date): string {
-  return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())} ${pad2(date.getHours())}:${pad2(date.getMinutes())}`
-}
-
-export function parseReminderTimestamp(reminder: string | null, now = new Date()): number | null {
-  if (!reminder) return null
-  const text = reminder.trim()
-  if (!text) return null
-
-  const isoMatch = text.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})[ T](\d{1,2}):(\d{2})$/)
-  if (isoMatch) {
-    const [, y, m, d, hh, mm] = isoMatch
-    const parsed = new Date(Number(y), Number(m) - 1, Number(d), Number(hh), Number(mm), 0, 0)
-    return Number.isNaN(parsed.getTime()) ? null : parsed.getTime()
-  }
-
-  const cnDateMatch = text.match(/^(\d{1,2})月(\d{1,2})日\s*(\d{1,2}):(\d{2})$/)
-  if (cnDateMatch) {
-    const [, m, d, hh, mm] = cnDateMatch
-    const parsed = new Date(now.getFullYear(), Number(m) - 1, Number(d), Number(hh), Number(mm), 0, 0)
-    return Number.isNaN(parsed.getTime()) ? null : parsed.getTime()
-  }
-
-  const relMatch = text.match(/^(今天|明天)\s*(\d{1,2}):(\d{2})$/)
-  if (relMatch) {
-    const [, dayWord, hh, mm] = relMatch
-    const parsed = new Date(
-      now.getFullYear(),
-      now.getMonth(),
-      now.getDate() + (dayWord === '明天' ? 1 : 0),
-      Number(hh),
-      Number(mm),
-      0,
-      0,
-    )
-    return Number.isNaN(parsed.getTime()) ? null : parsed.getTime()
-  }
-
-  return null
-}
-
-export function isReminderOverdue(reminder: string | null, nowMs = Date.now()): boolean {
-  const ts = parseReminderTimestamp(reminder, new Date(nowMs))
-  return ts !== null && ts <= nowMs
-}
-
-export function formatReminderDisplay(reminder: string, now = new Date()): string {
-  const ts = parseReminderTimestamp(reminder, now)
-  if (ts === null) return reminder
-
-  const target = new Date(ts)
-  const hhmm = `${pad2(target.getHours())}:${pad2(target.getMinutes())}`
-  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
-  const startOfTarget = new Date(target.getFullYear(), target.getMonth(), target.getDate()).getTime()
-  const dayDiff = Math.round((startOfTarget - startOfToday) / 86_400_000)
-
-  if (dayDiff === 0) return `今天 ${hhmm}`
-  if (dayDiff === 1) return `明天 ${hhmm}`
-  if (dayDiff === -1) return `昨天 ${hhmm}`
-  if (target.getFullYear() === now.getFullYear()) {
-    return `${target.getMonth() + 1}月${target.getDate()}日 ${hhmm}`
-  }
-  return `${target.getFullYear()}年${target.getMonth() + 1}月${target.getDate()}日 ${hhmm}`
-}
-
-export function toDateTimeLocalValue(reminder: string | null, now = new Date()): string {
-  const ts = parseReminderTimestamp(reminder, now)
-  const date = ts !== null ? new Date(ts) : new Date(now.getTime() + 60 * 60 * 1000)
-  if (ts === null) {
-    date.setMinutes(0, 0, 0)
-  }
-  return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}T${pad2(date.getHours())}:${pad2(date.getMinutes())}`
-}
-
-export function getReminderPresets(now = new Date()): { label: string; time: string; value: string }[] {
-  const laterToday = new Date(now)
-  let laterLabel = '今天晚些时候'
-  if (now.getHours() < 20) {
-    laterToday.setHours(20, 0, 0, 0)
-  } else {
-    laterToday.setTime(now.getTime() + 60 * 60 * 1000)
-    laterToday.setSeconds(0, 0)
-    laterLabel = '1 小时后'
-  }
-
-  const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 8, 0, 0, 0)
-
-  const dayOfWeek = now.getDay()
-  const daysUntilNextMonday = ((8 - dayOfWeek) % 7) || 7
-  const nextMonday = new Date(
-    now.getFullYear(),
-    now.getMonth(),
-    now.getDate() + daysUntilNextMonday,
-    8,
-    0,
-    0,
-    0,
-  )
-
-  return [
-    {
-      label: laterLabel,
-      time: `${pad2(laterToday.getHours())}:${pad2(laterToday.getMinutes())}`,
-      value: formatReminderDateTime(laterToday),
-    },
-    {
-      label: '明天',
-      time: '08:00',
-      value: formatReminderDateTime(tomorrow),
-    },
-    {
-      label: '下周一',
-      time: '08:00',
-      value: formatReminderDateTime(nextMonday),
-    },
-  ]
 }
 
 // Only rewrite the rendered URL. The Markdown serializer keeps the original relative link.

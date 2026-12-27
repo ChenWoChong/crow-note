@@ -1,11 +1,11 @@
 import { isComposing } from '../lib/shortcuts'
 import {
-  Archive, ArchiveRestore, ArrowLeft, Bell, Check, CheckSquare, ChevronRight, Copy,
-  DropletOff, Files, Image as ImageIcon, Palette, Plus, Search, Tag, Trash2, X,
+  Archive, ArchiveRestore, ArrowLeft, Check, ChevronRight, Copy,
+  DropletOff, Palette, Plus, Search, Tag, Trash2,
 } from 'lucide-react'
 import type { Note, SaveNotePayload } from '../types/note'
-import { useMemo, useState } from 'react'
-import { getNoteSurface, getReminderPresets, NOTE_COLORS, toDateTimeLocalValue } from '../lib/notes'
+import { useState } from 'react'
+import { getNoteSurface, NOTE_COLORS } from '../lib/notes'
 import { Button } from './ui/button'
 import { Checkbox } from './ui/checkbox'
 
@@ -38,9 +38,9 @@ export function ColorPalettePopover({
       className="cn-popover cn-color-popover"
       onClick={(event) => event.stopPropagation()}
       role="dialog"
-      aria-label="背景选项"
+      aria-label="背景色"
     >
-      {onBack && <PanelHeading title="背景选项" onBack={onBack} />}
+      {onBack && <PanelHeading title="背景色" onBack={onBack} />}
       <div className="cn-color-grid">
         {NOTE_COLORS.map((swatch) => {
           const active = currentColor === swatch.id
@@ -118,15 +118,16 @@ export function LabelPickerPopover({
       className="cn-popover cn-label-popover"
       onClick={(event) => event.stopPropagation()}
       role="dialog"
-      aria-label="添加标签"
+      aria-label="修改标签"
     >
-      <PanelHeading title="为记事添加标签" onBack={onBack} />
+      <PanelHeading title="修改标签" onBack={onBack} />
 
       <div className="cn-label-search-row">
         <input
           type="text"
           className="cn-label-search-input"
-          placeholder="输入标签名称"
+          aria-label="标签名称"
+          placeholder="搜索或新建标签"
           value={query}
           autoFocus
           readOnly={creating}
@@ -179,105 +180,7 @@ export function LabelPickerPopover({
   )
 }
 
-interface ReminderPopoverProps {
-  onBack?: () => void
-  reminder: string | null
-  onChange: (nextReminder: string | null) => void
-  onClose: () => void
-}
-
-function requestBrowserNotificationPermission() {
-  if (typeof Notification !== 'undefined' && Notification.permission === 'default') {
-    void Notification.requestPermission().catch(() => {
-      // Ignore denied or unsupported notification permission requests
-    })
-  }
-}
-
-export function ReminderPopover({
-  onBack,
-  reminder,
-  onChange,
-  onClose,
-}: ReminderPopoverProps) {
-  const [customValue, setCustomValue] = useState(() => toDateTimeLocalValue(reminder))
-  const presets = useMemo(() => getReminderPresets(), [])
-
-  const applyReminder = (value: string) => {
-    requestBrowserNotificationPermission()
-    onChange(value)
-    onClose()
-  }
-
-  return (
-    <div
-      className="cn-popover cn-reminder-popover"
-      onClick={(event) => event.stopPropagation()}
-      role="dialog"
-      aria-label="提醒我"
-    >
-      <PanelHeading title="提醒" onBack={onBack} />
-      <div className="cn-reminder-list">
-        {presets.map((preset) => (
-          <button
-            key={preset.value}
-            type="button"
-            className="cn-menu-item cn-reminder-item"
-            onClick={() => applyReminder(preset.value)}
-          >
-            <span>{preset.label}</span>
-            <span className="cn-reminder-time">{preset.time}</span>
-          </button>
-        ))}
-      </div>
-
-      <div className="cn-reminder-custom">
-        <input
-          type="datetime-local"
-          className="cn-reminder-input"
-          aria-label="自定义提醒日期与时间"
-          value={customValue}
-          onChange={(event) => setCustomValue(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter' && !isComposing(event.nativeEvent) && customValue) {
-              event.preventDefault()
-              applyReminder(customValue.replace('T', ' '))
-            }
-          }}
-        />
-        <button
-          type="button"
-          className="cn-text-btn"
-          disabled={!customValue}
-          onClick={() => {
-            const clean = customValue.trim()
-            if (clean) {
-              applyReminder(clean.replace('T', ' '))
-            }
-          }}
-        >
-          保存
-        </button>
-      </div>
-
-      {reminder ? (
-        <button
-          type="button"
-          className="cn-menu-item cn-danger-text"
-          onClick={() => {
-            onChange(null)
-            onClose()
-          }}
-        >
-          <X size={14} />
-          <span>清除提醒</span>
-        </button>
-      ) : null}
-    </div>
-  )
-}
-
-export type NotePanel = 'more' | 'color' | 'reminder' | 'labels'
+export type NotePanel = 'more' | 'color' | 'labels'
 
 interface NoteMoreMenuProps {
   panel: NotePanel
@@ -287,16 +190,13 @@ interface NoteMoreMenuProps {
   onCreateLabel: (label: string) => Promise<void>
   onPatch: (note: Note, patch: Partial<SaveNotePayload>) => Promise<unknown>
   onDelete: () => void
-  onDuplicate: () => void
-  onToggleChecklist: () => void
   onCopyText: () => void
-  onAddImage: () => void
   onToggleArchive: () => void
 }
 
 export function NoteMoreMenu({
   panel, onPanel, note, allLabels, onCreateLabel, onPatch,
-  onDelete, onDuplicate, onToggleChecklist, onCopyText, onAddImage, onToggleArchive,
+  onDelete, onCopyText, onToggleArchive,
 }: NoteMoreMenuProps) {
   const back = () => onPanel('more')
   const close = () => onPanel(null)
@@ -305,10 +205,6 @@ export function NoteMoreMenu({
       void onPatch(note, { color })
       close()
     }} />
-  }
-  if (panel === 'reminder') {
-    return <ReminderPopover reminder={note.reminder} onBack={back} onClose={close}
-      onChange={reminder => void onPatch(note, { reminder })} />
   }
   if (panel === 'labels') {
     return (
@@ -330,7 +226,7 @@ export function NoteMoreMenu({
     )
   }
 
-  const action = (label: string, Icon: typeof Bell, run: () => void) => (
+  const action = (label: string, Icon: typeof Tag, run: () => void) => (
     <button type="button" className="cn-menu-item" role="menuitem" onClick={() => {
       close()
       run()
@@ -338,7 +234,7 @@ export function NoteMoreMenu({
       <Icon size={15} />{label}
     </button>
   )
-  const submenu = (label: string, Icon: typeof Bell, next: NotePanel) => (
+  const submenu = (label: string, Icon: typeof Tag, next: NotePanel) => (
     <button type="button" className="cn-menu-item" role="menuitem" aria-haspopup="dialog"
       onClick={() => onPanel(next)}>
       <Icon size={15} />{label}<ChevronRight size={13} />
@@ -346,16 +242,12 @@ export function NoteMoreMenu({
   )
   return (
     <div className="cn-popover cn-more-menu" onClick={event => event.stopPropagation()} role="menu">
-      {submenu('提醒我', Bell, 'reminder')}
-      {submenu('背景选项', Palette, 'color')}
-      {submenu('添加标签', Tag, 'labels')}
-      {action('添加图片', ImageIcon, onAddImage)}
-      {action(note.isChecklist ? '隐藏复选框' : '显示复选框', CheckSquare, onToggleChecklist)}
+      {submenu('背景色', Palette, 'color')}
+      {submenu('标签', Tag, 'labels')}
+      {action('复制', Copy, onCopyText)}
       <hr />
-      {action('复制 Markdown 文本', Copy, onCopyText)}
-      {note.path && action('制作副本', Files, onDuplicate)}
-      {note.path && action(note.archived ? '取消归档' : '归档', note.archived ? ArchiveRestore : Archive, onToggleArchive)}
-      {note.path && action('删除记事', Trash2, onDelete)}
+      {action(note.archived ? '取消归档' : '归档', note.archived ? ArchiveRestore : Archive, onToggleArchive)}
+      {action('删除', Trash2, onDelete)}
     </div>
   )
 }

@@ -37,8 +37,8 @@
         <string>UIInterfaceOrientationLandscapeRight</string>
     </array>
     <key>NSCameraUsageDescription</key>
-    <string>拍摄照片并添加到当前记事。</string>
+    <string>拍摄照片并添加到当前笔记。</string>
     <key>NSPhotoLibraryUsageDescription</key>
-    <string>选择要添加到当前记事的照片。</string>
+    <string>选择要添加到当前笔记的照片。</string>
 </dict>
 </plist>

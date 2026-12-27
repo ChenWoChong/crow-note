@@ -166,11 +166,11 @@ final class CrowNoteUITests: XCTestCase {
         XCTAssertTrue(row.waitForExistence(timeout: 6))
         XCTAssertEqual(row.label.split(whereSeparator: \.isWhitespace).joined(separator: " "), expected)
         point(0.5, 0.78).press(forDuration: 0.05, thenDragTo: point(0.5, 0.24))
-        XCTAssertTrue(app.buttons["新建记事"].waitForExistence(timeout: 5))
-        XCTAssertLessThan(app.buttons["新建记事"].frame.maxY, app.frame.height)
-        XCTAssertGreaterThan(app.buttons["新建记事"].frame.minY, app.frame.height * 0.7)
+        XCTAssertTrue(app.buttons["新建笔记"].waitForExistence(timeout: 5))
+        XCTAssertLessThan(app.buttons["新建笔记"].frame.maxY, app.frame.height)
+        XCTAssertGreaterThan(app.buttons["新建笔记"].frame.minY, app.frame.height * 0.7)
         capture("ScrolledCapture")
-        tap("新建记事")
+        tap("新建笔记")
         _ = keyboard()
         tap("返回列表")
         XCTAssertTrue(app.buttons["打开导航"].waitForExistence(timeout: 5))
@@ -215,7 +215,7 @@ final class CrowNoteUITests: XCTestCase {
 
     func testNewDraftAndSave() {
         let text = "River" + String(Int.random(in: 10000...99999))
-        tap("新建记事")
+        tap("新建笔记")
         XCTAssertTrue(app.buttons["返回列表"].waitForExistence(timeout: 5))
         capture("New")
         _ = keyboard()
@@ -248,7 +248,7 @@ final class CrowNoteUITests: XCTestCase {
         app.terminate()
         app.launch()
         XCTAssertTrue(app.staticTexts["记下第一个想法"].waitForExistence(timeout: 15))
-        tap("新建记事")
+        tap("新建笔记")
         _ = keyboard()
         app.typeText(text)
         tap("保存")
@@ -261,7 +261,7 @@ final class CrowNoteUITests: XCTestCase {
         XCTAssertEqual(control("深色").value as? String, "1")
         capture("ReopenedSettings")
         tap("演示库")
-        XCTAssertTrue(app.buttons["新建记事"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["新建笔记"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons[text].exists)
         capture("DarkHome")
         settings()
@@ -279,7 +279,7 @@ final class CrowNoteUITests: XCTestCase {
         tap("选择 周六去山里走走")
         XCTAssertTrue(app.staticTexts["已选 2 条笔记"].waitForExistence(timeout: 4))
         capture("Batch")
-        for label in ["置顶", "标签", "颜色", "归档", "回收站"] {
+        for label in ["置顶", "标签", "背景色", "归档", "回收站"] {
             let frame = control(label).frame
             XCTAssertGreaterThanOrEqual(min(frame.width, frame.height), 44, label)
             XCTAssertLessThanOrEqual(frame.maxY, bottomLimit + 1, label)
@@ -300,7 +300,7 @@ final class CrowNoteUITests: XCTestCase {
         tap("取消全选")
         XCTAssertFalse(control("归档").isEnabled)
         tap("选择 周六去山里走走")
-        tap("颜色")
+        tap("背景色")
         tap("薄荷绿")
         tap("撤销")
         XCTAssertTrue(app.buttons["打开导航"].waitForExistence(timeout: 5))
@@ -337,7 +337,7 @@ final class CrowNoteUITests: XCTestCase {
         tap("回收站，排序与操作")
         XCTAssertFalse(control("多选笔记").exists)
         tap("关闭")
-        tap("返回全部记事")
+        tap("返回全部笔记")
     }
 
     // Portrait fixtures are either a Home-button SE or an edge-to-edge Pro.
@@ -354,7 +354,7 @@ final class CrowNoteUITests: XCTestCase {
             app.swipeUp(velocity: .fast)
         }
         XCTAssertTrue(tag.isHittable)
-        let create = app.buttons["新建记事"]
+        let create = app.buttons["新建笔记"]
         XCTAssertTrue(create.isHittable)
         XCTAssertLessThanOrEqual(create.frame.maxY, bottomLimit + 1)
         XCTAssertLessThanOrEqual(tag.frame.maxY, create.frame.minY)
@@ -366,7 +366,7 @@ final class CrowNoteUITests: XCTestCase {
         XCTAssertTrue(app.buttons["打开导航"].waitForExistence(timeout: 5))
         XCTAssertTrue(tag.isHittable)
         XCTAssertEqual(last.frame.minY, before, accuracy: 3)
-        tap("新建记事")
+        tap("新建笔记")
         let keys = keyboard()
         tap("返回列表")
         XCTAssertTrue(app.buttons["打开导航"].waitForExistence(timeout: 5))
@@ -410,15 +410,17 @@ final class CrowNoteUITests: XCTestCase {
         tap("收起")
         pinned().press(forDuration: 0.7)
         XCTAssertTrue(control("编辑").waitForExistence(timeout: 5))
-        XCTAssertFalse(app.staticTexts["已复制 Markdown"].exists)
+        XCTAssertFalse(app.staticTexts["已复制"].exists)
         tap("编辑")
         XCTAssertTrue(app.buttons["返回列表"].waitForExistence(timeout: 5))
         _ = keyboard()
         capture("MenuEdit")
         tap("完成")
         pinned().press(forDuration: 0.7)
-        tap("设置提醒")
-        XCTAssertTrue(control("明天 08:00").waitForExistence(timeout: 4))
+        XCTAssertTrue(control("标签").waitForExistence(timeout: 4))
+        XCTAssertFalse(control("设置提醒").exists)
+        tap("标签")
+        XCTAssertTrue(app.textFields["标签名称"].waitForExistence(timeout: 4))
         tap("关闭")
         tap("完成")
         tap("搜索")
@@ -437,7 +439,7 @@ final class CrowNoteUITests: XCTestCase {
         tap("#设计")
         tap("查看 1 条结果")
         tap("预览图片 1")
-        XCTAssertTrue(app.images["记事图片"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.images["笔记图片"].waitForExistence(timeout: 5))
         XCTAssertFalse(control("移除图片").exists)
         tap("放大图片")
         capture("GalleryZoom")
@@ -515,7 +517,8 @@ final class CrowNoteUITests: XCTestCase {
 
     func testListGesturesAndUndo() {
         pinned().press(forDuration: 0.7)
-        XCTAssertTrue(app.buttons["制作副本"].waitForExistence(timeout: 4))
+        XCTAssertTrue(app.buttons["复制"].waitForExistence(timeout: 4))
+        XCTAssertFalse(app.buttons["制作副本"].exists)
         capture("Actions")
         tap("关闭")
         pinned(0.9).press(forDuration: 0.05, thenDragTo: pinned(0.2))
@@ -528,6 +531,7 @@ final class CrowNoteUITests: XCTestCase {
         tap("移至回收站")
         tap("撤销")
         XCTAssertTrue(app.buttons["打开导航"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS '晨跑'")).firstMatch.waitForExistence(timeout: 5))
     }
 
     func testTrashProtection() {
@@ -544,7 +548,7 @@ final class CrowNoteUITests: XCTestCase {
         XCTAssertTrue(app.buttons["还原"].waitForExistence(timeout: 4))
         XCTAssertFalse(app.buttons["完成"].exists)
         XCTAssertFalse(control("格式").exists)
-        XCTAssertFalse(app.textViews["记事标题"].exists)
+        XCTAssertFalse(app.textViews["笔记标题"].exists)
         capture("ReadOnly")
         tap("永久删除")
         XCTAssertTrue(app.buttons["取消"].waitForExistence(timeout: 4))
@@ -555,13 +559,13 @@ final class CrowNoteUITests: XCTestCase {
         trash.tap()
         tap("还原")
         XCTAssertTrue(app.staticTexts["回收站是空的"].waitForExistence(timeout: 5))
-        tap("返回全部记事")
+        tap("返回全部笔记")
         XCTAssertTrue(trash.waitForExistence(timeout: 5))
     }
 
     func testChecklistConversion() {
         let first = "Hazel" + String(Int.random(in: 10000...99999))
-        tap("新建记事")
+        tap("新建笔记")
         _ = keyboard()
         app.typeText(first)
         tap("保存")
@@ -659,10 +663,8 @@ final class CrowNoteUITests: XCTestCase {
         tap("周末计划")
         capture("LabelPicker")
         tap("完成")
-        tap("提醒")
-        capture("Reminder")
-        tap("明天 08:00")
-        tap("颜色")
+        XCTAssertFalse(control("提醒").exists)
+        tap("背景色")
         capture("Palette")
         tap("薄荷绿")
         capture("ChecklistReady")
@@ -687,9 +689,9 @@ final class CrowNoteUITests: XCTestCase {
 
     func testRetainedDraftAfterDiscard() {
         let first = "Orchard" + String(Int.random(in: 10000...99999))
-        XCTAssertTrue(app.buttons["新建记事"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["新建笔记"].waitForExistence(timeout: 10))
         let hadDraft = app.buttons["继续草稿"].exists
-        tap("新建记事")
+        tap("新建笔记")
         _ = keyboard()
         app.typeText(first)
         tap("返回列表")
@@ -732,8 +734,8 @@ final class CrowNoteUITests: XCTestCase {
         XCTAssertTrue(added.waitForExistence(timeout: 15))
         capture("PhotoAdded")
         tap("继续草稿")
-        XCTAssertTrue(app.textViews["记事标题"].waitForExistence(timeout: 5))
-        app.textViews["记事标题"].tap()
+        XCTAssertTrue(app.textViews["笔记标题"].waitForExistence(timeout: 5))
+        app.textViews["笔记标题"].tap()
         _ = keyboard()
         app.typeText(name)
         tap("保存")
@@ -744,7 +746,7 @@ final class CrowNoteUITests: XCTestCase {
         XCTAssertTrue(card.waitForExistence(timeout: 15))
         card.tap()
         tap("查看图片 1")
-        XCTAssertTrue(app.images["记事图片"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.images["笔记图片"].waitForExistence(timeout: 5))
         capture("PhotoRestored")
         tap("关闭")
         tap("完成")
@@ -766,19 +768,19 @@ final class CrowNoteUITests: XCTestCase {
         tap("返回首页")
         tap("打开导航")
         tap(name)
-        XCTAssertTrue(app.staticTexts["这个标签下还没有记事"].waitForExistence(timeout: 5))
-        tap("新建记事")
+        XCTAssertTrue(app.staticTexts["这个标签下还没有笔记"].waitForExistence(timeout: 5))
+        tap("新建笔记")
         _ = keyboard()
         app.typeText("Breakwater")
         XCTAssertTrue(app.buttons["#" + name].exists)
         tap("保存")
         XCTAssertTrue(app.buttons["Breakwater"].waitForExistence(timeout: 5))
         capture("Labeled")
-        tap("返回全部记事")
+        tap("返回全部笔记")
     }
 
     func testLandscapeTyping() {
-        tap("新建记事")
+        tap("新建笔记")
         let keys = keyboard()
         XCUIDevice.shared.orientation = .landscapeLeft
         defer { XCUIDevice.shared.orientation = .portrait }
@@ -799,7 +801,7 @@ final class CrowNoteUITests: XCTestCase {
     }
 
     func testLongTitleAndCaret() {
-        tap("新建记事")
+        tap("新建笔记")
         _ = keyboard()
         app.typeText((1...18).map { "Row\($0)" }.joined(separator: "\n") + "\nFinalLine")
         tap("格式")
@@ -810,7 +812,7 @@ final class CrowNoteUITests: XCTestCase {
         XCTAssertGreaterThan(line.frame.minY, app.buttons["返回列表"].frame.maxY)
         tap("收起键盘")
         app.swipeDown()
-        let title = app.textViews["记事标题"]
+        let title = app.textViews["笔记标题"]
         title.tap()
         app.typeText("Start " + String(repeating: "Title 12345 ", count: 20) + "FinalWord")
         waitForKeyboardLayout(app.buttons["收起键盘"])
@@ -826,10 +828,10 @@ final class CrowNoteUITests: XCTestCase {
     func testChineseCapture() {
         let title = "雨后的车站" + String(Int.random(in: 1000...9999))
         let body = "最后一班车还没来，积水里倒映着路灯。"
-        tap("新建记事")
+        tap("新建笔记")
         _ = keyboard()
         app.typeText(body)
-        app.textViews["记事标题"].tap()
+        app.textViews["笔记标题"].tap()
         app.typeText(title)
         waitForKeyboardLayout(app.buttons["收起键盘"])
         capture("ChineseNote")
@@ -867,9 +869,9 @@ final class CrowNoteUITests: XCTestCase {
     }
 
     func testEditorKeyboard() throws {
-        XCTAssertTrue(app.buttons["新建记事"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["新建笔记"].waitForExistence(timeout: 10))
         let headerY = app.buttons["打开导航"].frame.midY
-        for label in ["打开导航", "打开筛选", "搜索", "新建记事", "新建清单", "从图片新建"] {
+        for label in ["打开导航", "打开筛选", "搜索", "新建笔记", "新建清单", "从图片新建"] {
             let frame = app.buttons[label].frame
             XCTAssertGreaterThanOrEqual(min(frame.width, frame.height), 44, label)
         }
@@ -881,7 +883,7 @@ final class CrowNoteUITests: XCTestCase {
         let keys = keyboard()
         let bar = app.descendants(matching: .any)["格式"].firstMatch
         XCTAssertTrue(bar.isHittable)
-        for label in ["标签", "添加图片", "转为清单", "格式", "提醒", "颜色", "收起键盘"] {
+        for label in ["标签", "添加图片", "转为清单", "格式", "背景色", "收起键盘"] {
             let frame = control(label).frame
             XCTAssertGreaterThanOrEqual(min(frame.width, frame.height), 44, label)
             XCTAssertLessThanOrEqual(frame.maxY, keys.frame.minY + 1, label)
@@ -901,7 +903,7 @@ final class CrowNoteUITests: XCTestCase {
     func testEditSwipeAndRelaunch() {
         let marker = String(Int.random(in: 1000...9999))
         pinned().tap()
-        let title = app.textViews["记事标题"]
+        let title = app.textViews["笔记标题"]
         XCTAssertTrue(title.waitForExistence(timeout: 5))
         title.tap()
         _ = keyboard()

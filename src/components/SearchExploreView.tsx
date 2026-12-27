@@ -1,4 +1,4 @@
-import { Bell, CheckSquare, Image as ImageIcon, Link2, Tag } from 'lucide-react'
+import { CheckSquare, Image as ImageIcon, Link2, Tag } from 'lucide-react'
 import { getNoteSurface, NOTE_COLORS } from '../lib/notes'
 import type { SearchTypeFilter } from '../types/note'
 
@@ -13,9 +13,8 @@ interface SearchExploreViewProps {
   onSelectColor: (colorId: string | null) => void
 }
 
-const TYPE_ITEMS: { id: SearchTypeFilter; label: string; icon: typeof Bell }[] = [
-  { id: 'reminders', label: '提醒', icon: Bell },
-  { id: 'lists', label: '列表', icon: CheckSquare },
+const TYPE_ITEMS: { id: SearchTypeFilter; label: string; icon: typeof CheckSquare }[] = [
+  { id: 'lists', label: '清单', icon: CheckSquare },
   { id: 'images', label: '图片', icon: ImageIcon },
   { id: 'urls', label: '网址', icon: Link2 },
 ]
@@ -38,7 +37,7 @@ export function SearchExploreView({
     <div className="cn-popover cn-search-explore" role="group" aria-label="筛选条件">
       <section className="cn-search-section">
         <div className="cn-search-section-header">类型</div>
-        <div className="cn-search-tile-grid">
+        <div className="cn-search-tile-grid cn-search-types">
           {TYPE_ITEMS.map(({ id, label, icon: Icon }) => (
             <button
               key={id}

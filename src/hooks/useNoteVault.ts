@@ -2,13 +2,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useCloudSync } from './useCloudSync'
 import { useCardDrafts } from './useCardDrafts'
 import { APP_SLUG } from '../lib/brand'
+import { noteContainsTasks } from '../lib/markdownIndex'
 import { inDateRange, type DateFilter } from '../lib/noteDate'
 import {
-  formatReminderDisplay,
   noteContainsUrl,
   parseHashRoute,
-  parseReminderTimestamp,
-  stripMarkdownSyntax,
   toHashRoute,
   toggleChecklistMarkdown,
 } from '../lib/notes'
@@ -41,27 +39,6 @@ import type {
 const LAST_VAULT_KEY = `${APP_SLUG}:last-vault`
 const THEME_KEY = `${APP_SLUG}:theme`
 const VIEW_KEY = `${APP_SLUG}:view`
-const NOTIFIED_REMINDERS_KEY = `${APP_SLUG}:notified-reminders`
-
-function readNotifiedReminders(): Set<string> {
-  try {
-    const raw = localStorage.getItem(NOTIFIED_REMINDERS_KEY)
-    if (!raw) return new Set()
-    const parsed = JSON.parse(raw)
-    return Array.isArray(parsed) ? new Set(parsed.filter((v): v is string => typeof v === 'string')) : new Set()
-  } catch {
-    return new Set()
-  }
-}
-
-function writeNotifiedReminders(keys: Set<string>) {
-  try {
-    localStorage.setItem(NOTIFIED_REMINDERS_KEY, JSON.stringify(Array.from(keys)))
-  } catch {
-    // Ignore storage quota errors
-  }
-}
-
 function loadInitialTheme(): ThemeMode {
   const stored = localStorage.getItem(THEME_KEY)
   if (stored === 'light' || stored === 'dark') return stored
@@ -111,12 +88,10 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
   const [syncing, setSyncing] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [toast, setToast] = useState<AppToast | null>(null)
-  const [, setReminderTick] = useState(0)
 
   const toastTimerRef = useRef<number | null>(null)
   const vaultRef = useRef(vaultPath)
   const notesRef = useRef<Note[]>(notes)
-  const notifiedRemindersRef = useRef<Set<string>>(readNotifiedReminders())
 
   useEffect(() => {
     notesRef.current = notes
@@ -214,59 +189,6 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
     localStorage.setItem(VIEW_KEY, viewMode)
   }, [viewMode])
 
-  useEffect(() => {
-    const activeReminders = notes.filter((n) => !n.trashed && Boolean(n.reminder))
-    const activeKeys = new Set(activeReminders.map((n) => `${n.id}::${n.reminder}`))
-
-    let pruned = false
-    for (const existing of Array.from(notifiedRemindersRef.current)) {
-      if (!activeKeys.has(existing)) {
-        notifiedRemindersRef.current.delete(existing)
-        pruned = true
-      }
-    }
-    if (pruned) {
-      writeNotifiedReminders(notifiedRemindersRef.current)
-    }
-
-    if (activeReminders.length === 0) return
-
-    const checkDueReminders = () => {
-      const now = Date.now()
-      let firedAny = false
-      for (const note of notesRef.current) {
-        if (note.trashed || !note.reminder) continue
-        const dueAt = parseReminderTimestamp(note.reminder, new Date(now))
-        if (dueAt === null || dueAt > now) continue
-        const key = `${note.id}::${note.reminder}`
-        if (notifiedRemindersRef.current.has(key)) continue
-
-        notifiedRemindersRef.current.add(key)
-        firedAny = true
-        const displayTime = formatReminderDisplay(note.reminder, new Date(now))
-        const title = note.title.trim() || '无标题记事'
-        showToast(`提醒到期：${title}（${displayTime}）`)
-        if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
-          try {
-            new Notification(title, {
-              body: stripMarkdownSyntax(note.content).slice(0, 120) || displayTime,
-            })
-          } catch {
-            // Ignore Notification constructor errors in restricted WebViews
-          }
-        }
-      }
-      if (firedAny) {
-        writeNotifiedReminders(notifiedRemindersRef.current)
-        setReminderTick((tick) => tick + 1)
-      }
-    }
-
-    checkDueReminders()
-    const timer = window.setInterval(checkDueReminders, 15_000)
-    return () => window.clearInterval(timer)
-  }, [notes, showToast])
-
   const loadWorkspace = useCallback(async (targetVault: string) => {
     setSyncing(true)
     setError(null)
@@ -345,8 +267,10 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
   }, [loadWorkspace, phoneLibrary])
 
   const refreshWorkspace = useCallback(async () => {
-    if (!vaultPath) return
-    if (await loadWorkspace(vaultPath) && phoneLibrary) showToast('已刷新')
+    if (!vaultPath) return false
+    const refreshed = await loadWorkspace(vaultPath)
+    if (refreshed && phoneLibrary) showToast('已刷新')
+    return refreshed
   }, [loadWorkspace, phoneLibrary, showToast, vaultPath])
 
   const openVault = useCallback(async () => {
@@ -420,7 +344,7 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
         trashed: patch.trashed ?? note.trashed,
         isChecklist: patch.isChecklist ?? note.isChecklist,
         labels: patch.labels ?? note.labels,
-        reminder: patch.reminder !== undefined ? patch.reminder : note.reminder,
+        reminder: note.reminder,
         images: patch.images ?? note.images,
         order: patch.order !== undefined ? patch.order : note.order ?? null,
         createdAt: note.createdAt,
@@ -464,7 +388,7 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
         trashed: false,
       })
       if (!saved) return null
-      showToast(nextArchived ? '记事已归档' : '已取消归档记事', () => {
+      showToast(nextArchived ? '已归档' : '已取消归档', () => {
         const latest = notesRef.current.find((item) => item.id === note.id) ?? note
         void patchNote(latest, prevState)
       })
@@ -478,7 +402,7 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
       const prevPinned = note.pinned
       const saved = await patchNote(note, { trashed: true, pinned: false })
       if (!saved) return null
-      showToast('记事已移至回收站', () => {
+      showToast('已移至回收站', () => {
         const latest = notesRef.current.find((item) => item.id === note.id) ?? note
         void patchNote(latest, { trashed: false, pinned: prevPinned })
       })
@@ -490,7 +414,7 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
   const restoreFromTrash = useCallback(
     async (note: Note) => {
       const saved = await patchNote(note, { trashed: false })
-      if (saved) showToast('已还原记事')
+      if (saved) showToast('已还原')
     },
     [patchNote, showToast],
   )
@@ -501,7 +425,7 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
       try {
         await deleteNoteForever(vaultPath, note)
         setNotes((prev) => prev.filter((n) => n.id !== note.id))
-        showToast('已永久删除记事')
+        showToast('已永久删除')
       } catch (err) {
         console.error(err)
         setError(String(err))
@@ -522,25 +446,6 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
       await reloadNotes(vaultPath).catch(() => {})
     }
   }, [reloadNotes, showToast, vaultPath])
-
-  const duplicateNote = useCallback(
-    async (note: Note) => {
-      const created = await upsertNote({
-        title: note.title ? `${note.title}（副本）` : '',
-        content: note.content,
-        color: note.color,
-        pinned: false,
-        archived: false,
-        trashed: false,
-        isChecklist: note.isChecklist,
-        labels: [...note.labels],
-        reminder: note.reminder,
-        images: [...note.images],
-      })
-      if (created) showToast('已创建记事副本')
-    },
-    [showToast, upsertNote],
-  )
 
   const toggleNoteTask = useCallback(
     async (note: Note, index: number) => {
@@ -645,7 +550,6 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
         if ('trashed' in patch) revertPatch.trashed = n.trashed
         if ('color' in patch) revertPatch.color = n.color
         if ('labels' in patch) revertPatch.labels = [...n.labels]
-        if ('reminder' in patch) revertPatch.reminder = n.reminder
         return { id: n.id, fallback: n, patch, revertPatch }
       })
       const results = await Promise.all(snapshots.map(({ fallback, patch }) => patchNote(fallback, patch)))
@@ -685,8 +589,6 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
         if (!note.trashed) return false
       } else if (route.kind === 'archive') {
         if (note.trashed || !note.archived) return false
-      } else if (route.kind === 'reminders') {
-        if (note.trashed || !note.reminder) return false
       } else if (route.kind === 'label') {
         if (note.trashed || !note.labels.includes(route.label)) return false
       } else {
@@ -696,8 +598,7 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
       if (dateFilter && !inDateRange(note.createdAt, dateFilter)) return false
       if (colorFilter && note.color !== colorFilter) return false
       if (labelFilter && !note.labels.includes(labelFilter)) return false
-      if (typeFilter === 'reminders' && !note.reminder) return false
-      if (typeFilter === 'lists' && !note.isChecklist) return false
+      if (typeFilter === 'lists' && !noteContainsTasks(note)) return false
       if (typeFilter === 'images' && note.images.length === 0) return false
       if (typeFilter === 'urls' && !noteContainsUrl(note)) return false
 
@@ -741,6 +642,7 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
     cloud, externalEdits, drafts, sort, setSort, toastAction, attachFile,
     oldestFirst, setOldestFirst, dateFilter, setDateFilter,
     vaultPath,
+    canPickVaultFolder,
     isDefaultVault: vaultPath !== null && vaultPath.replace(/[\\/]+$/, '') === defaultVaultPath,
     notes,
     visibleNotes,
@@ -785,7 +687,6 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
     restoreFromTrash,
     deleteForever,
     emptyTrash,
-    duplicateNote,
     toggleNoteTask,
     addLabel,
     renameLabel,

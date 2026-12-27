@@ -60,14 +60,14 @@ export function Settings({ vault, preferences, close }: {
             <Row icon={Folder} aria-label="本机库" aria-pressed={!demo} disabled={vault.syncing}
               trailing={check('device')} onClick={() => switchLibrary('device')}>本机库</Row>
           </div>
-          <p>{demo ? '演示记事仅在模拟器中显示。切换到本机库后，演示内容和草稿会留在这里。'
+          <p>{demo ? '演示笔记仅在模拟器中显示。切换到本机库后，演示内容和草稿会留在这里。'
             : '笔记以 Markdown 文件保存在本机，可在「文件」的「我的 iPhone」中打开 Crow Note。'}</p>
           <h2 className="cn-ios-section">当前笔记库</h2>
           <div className="cn-ios-group">
             <Row icon={Tags} aria-label="管理标签" disabled={!vault.vaultPath || vault.syncing}
               trailing={<>{vault.labels.length}<ChevronRight size={17} /></>} onClick={() => setLabels(true)}>管理标签</Row>
           </div>
-          <p>{vault.notes.filter(note => !note.trashed).length} 条记事，含归档。回收站内的记事单独保留。</p>
+          <p>{vault.notes.filter(note => !note.trashed).length} 条笔记，含归档。回收站内的笔记单独保留。</p>
         </div>
       </div>
       {labels && <EditLabelsModal labels={vault.labels} onClose={() => setLabels(false)}

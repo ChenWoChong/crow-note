@@ -1,5 +1,5 @@
 import {
-  ArrowDownAZ, Bell, CalendarPlus, Check, ChevronDown, ChevronLeft, CircleCheck, Clock, Image, Link,
+  ArrowDownAZ, CalendarPlus, Check, ChevronDown, ChevronLeft, CircleCheck, Clock, Image, Link,
   ListChecks, ListFilter, Menu, PanelsTopLeft, RefreshCw, Search, SlidersHorizontal, X, type LucideIcon,
 } from 'lucide-react'
 import { useRef, useState } from 'react'
@@ -10,7 +10,7 @@ import { IconButton, Row, Sheet } from './Controls'
 import type { Vault } from './device'
 
 const kinds: [SearchTypeFilter, string, LucideIcon][] = [
-  ['reminders', '提醒', Bell], ['lists', '清单', ListChecks],
+  ['lists', '清单', ListChecks],
   ['images', '图片', Image], ['urls', '网址', Link],
 ]
 
@@ -39,7 +39,7 @@ export function FeedHeader({ vault, navigate }: { vault: Vault; navigate: () => 
       <header className="cn-ios-header cn-ios-timeline">
         {home
           ? <IconButton label="打开导航" icon={Menu} onClick={navigate} />
-          : <IconButton label="返回全部记事" icon={ChevronLeft} onClick={() => vault.setRoute({ kind: 'home' })} />}
+          : <IconButton label="返回全部笔记" icon={ChevronLeft} onClick={() => vault.setRoute({ kind: 'home' })} />}
         <h1>
           <button aria-label={`${title}，排序与操作`} aria-expanded={panel === 'sort'}
             onClick={() => setPanel('sort')}>
@@ -83,7 +83,7 @@ export function SearchHeader({ vault }: { vault: Vault }) {
       <IconButton label="返回" icon={ChevronLeft} onClick={vault.exitSearchMode} />
       <div className="cn-ios-query">
         <Search size={18} aria-hidden />
-        <input ref={ref} aria-label="搜索记事" placeholder="搜索记事和标签" enterKeyHint="search"
+        <input ref={ref} aria-label="搜索笔记" placeholder="搜索笔记和标签" enterKeyHint="search"
           autoFocus value={vault.searchQuery} onChange={(event) => vault.setSearchQuery(event.target.value)}
           onKeyDown={(event) => {
             if (event.nativeEvent.isComposing) return
@@ -160,7 +160,7 @@ function Filters({ vault }: { vault: Vault }) {
       )}
       {vault.availableSearchColors.length > 0 && (
         <>
-          <h2 className="cn-ios-section">按颜色</h2>
+          <h2 className="cn-ios-section">按背景色</h2>
           <div className="cn-ios-swatches">
             {vault.availableSearchColors.map((color) => (
               <button key={color} aria-label={getColorLabel(color)} aria-pressed={vault.colorFilter === color}
@@ -185,7 +185,7 @@ function FilterSheet({ vault, close }: { vault: Vault; close: () => void }) {
     vault.setColorFilter(null)
   }
   return (
-    <Sheet title="筛选记事" close={close} action={
+    <Sheet title="筛选笔记" close={close} action={
       <button onClick={clear} disabled={!vault.dateFilter && !vault.typeFilter && !vault.labelFilter && !vault.colorFilter}>重置</button>
     }>
       <Filters vault={vault} />

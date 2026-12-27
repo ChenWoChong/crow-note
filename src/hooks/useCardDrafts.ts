@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useSyncExternalStore } from 'react'
 import { APP_SLUG } from '../lib/brand'
-import { getReminderPresets, hasCardContent } from '../lib/notes'
+import { hasCardContent } from '../lib/notes'
 import type { AppRoute, Note, SaveNotePayload } from '../types/note'
 
 type Draft = SaveNotePayload & { updatedAt?: number, draftPosition?: number }
@@ -8,8 +8,6 @@ type Draft = SaveNotePayload & { updatedAt?: number, draftPosition?: number }
 export interface DraftPlace {
   scroll: number
   selection?: { anchor: number, head: number }
-  row?: number
-  completedOpen?: boolean
 }
 
 function draftPlaces(vaultPath: string | null) {
@@ -51,7 +49,7 @@ export function blankCard(route: AppRoute): Draft {
     title: '', content: '', color: 'default', pinned: false, archived: false,
     trashed: false, isChecklist: false, images: [],
     labels: route.kind === 'label' ? [route.label] : [],
-    reminder: route.kind === 'reminders' ? getReminderPresets()[0].value : null,
+    reminder: null,
   }
 }
 
@@ -185,7 +183,7 @@ export function useCardDrafts(vaultPath: string | null, route: AppRoute) {
       // be removed then, but keep custom labels, paper and checklist choices.
       if (remaining.length === 1 && !top.path && (reserved.has(top) ||
         (!hasCardContent(top) && !top.isChecklist && !top.pinned && top.color === 'default' &&
-          !top.reminder && !top.labels.length))) return []
+          !top.labels.length))) return []
       if (!nextBlank) return remaining
       const pending = remaining.filter(hasCardContent)
       return pending.length ? [blankCard(route), ...pending] : []

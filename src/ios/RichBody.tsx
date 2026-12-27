@@ -1,10 +1,9 @@
-import { remarkCtx } from '@milkdown/kit/core'
+import { markdownParser as parser } from '../lib/markdownIndex'
 import { Fragment, memo, useMemo, type ReactNode } from 'react'
 import { highlight } from './highlight'
 
 // Reuse Milkdown's CommonMark parser without mounting another editor per card.
 // Render only known nodes. HTML and URLs never become executable markup.
-const parser = remarkCtx.create(new Map()).get()()
 type Block = ReturnType<typeof parser.parse>['children'][number]
 
 function render(nodes: Block[], query: string): ReactNode {

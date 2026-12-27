@@ -1,6 +1,6 @@
-import { BellOff, Check, Clock, Hash, Plus } from 'lucide-react'
+import { Check, Hash, Plus } from 'lucide-react'
 import { useState } from 'react'
-import { getNoteSurface, getReminderPresets, NOTE_COLORS, toDateTimeLocalValue } from '../lib/notes'
+import { getNoteSurface, NOTE_COLORS } from '../lib/notes'
 import { Row, Sheet } from './Controls'
 import type { Vault } from './device'
 import type { Draft } from './useDraft'
@@ -36,7 +36,7 @@ function LabelPicker({ vault, draft, change, close }: Props) {
     }
   }
   return (
-    <Sheet title="添加标签" close={close}>
+    <Sheet title="修改标签" close={close}>
       <form className="cn-ios-label-form" onSubmit={(event) => { event.preventDefault(); void create() }}>
         <Hash size={18} />
         <input placeholder="查找或新建标签" aria-label="标签名称" value={input}
@@ -58,26 +58,8 @@ function LabelPicker({ vault, draft, change, close }: Props) {
   )
 }
 
-function ReminderPicker({ draft, change, close }: Props) {
-  const [custom, setCustom] = useState(() => toDateTimeLocalValue(draft.reminder))
-  const apply = (reminder: string | null) => { change({ reminder }); close() }
-  return (
-    <Sheet title="提醒时间" close={close}>
-      {getReminderPresets().map(({ label, time, value }) => (
-        <Row key={value} icon={Clock} aria-label={`${label} ${time}`} trailing={time} onClick={() => apply(value)}>{label}</Row>
-      ))}
-      <div className="cn-ios-date">
-        <input type="datetime-local" aria-label="自定义时间" value={custom} onChange={(event) => setCustom(event.target.value)} />
-        <button disabled={!custom} onClick={() => apply(custom.replace('T', ' '))}>确定</button>
-      </div>
-      {draft.reminder && <Row icon={BellOff} danger onClick={() => apply(null)}>移除提醒</Row>}
-    </Sheet>
-  )
-}
-
-export function Metadata({ panel, ...props }: Props & { panel: 'labels' | 'reminder' | 'color' }) {
+export function Metadata({ panel, ...props }: Props & { panel: 'labels' | 'color' }) {
   if (panel === 'labels') return <LabelPicker {...props} />
-  if (panel === 'reminder') return <ReminderPicker {...props} />
   return <ColorPicker color={props.draft.color} choose={color => props.change({ color })} close={props.close} />
 }
 
@@ -87,7 +69,7 @@ export function ColorPicker({ color, choose, close }: {
   close: () => void
 }) {
   return (
-    <Sheet title="记事颜色" close={close}>
+    <Sheet title="背景色" close={close}>
       <div className="cn-ios-swatches cn-ios-palette">
         {NOTE_COLORS.map(({ id, label }) => (
           <button key={id} aria-label={label} aria-pressed={color === id}

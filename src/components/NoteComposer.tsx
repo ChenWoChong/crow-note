@@ -7,9 +7,7 @@ import {
   Archive,
   ArchiveRestore,
   Baseline,
-  Bell,
   CheckSquare,
-  Clock,
   Ellipsis,
   Image as ImageIcon,
   Layers,
@@ -18,7 +16,6 @@ import {
   Palette,
   Paperclip,
   Pin,
-  Plus,
   Redo2,
   Tag,
   Undo2,
@@ -35,20 +32,15 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
 } from 'react'
 import {
-  checklistToMarkdown,
-  formatReminderDisplay,
   getNoteSurface,
   hasCardContent,
-  isReminderOverdue,
-  markdownToChecklist,
 } from '../lib/notes'
 import { useCardPopover } from '../hooks/usePopover'
-import { focusToolbarFirstButton, formatShortcut, hasPrimaryModifier, isComposing, isEditorMenuTarget } from '../lib/shortcuts'
+import { focusToolbarFirstButton, formatShortcut, hasPrimaryModifier, isComposing, isEditorMenuTarget, isTaskShortcut } from '../lib/shortcuts'
 import type { SaveNotePayload } from '../types/note'
-import { ChecklistEditor } from './ChecklistEditor'
 import { FormatBar } from './FormatBar'
 import { NoteMilkdown, type EditorFormat, type NoteEditorHandle } from './NoteMilkdown'
-import { ColorPalettePopover, LabelPickerPopover, ReminderPopover } from './NotePopovers'
+import { ColorPalettePopover, LabelPickerPopover } from './NotePopovers'
 import { Badge } from './ui/badge'
 import { Button } from './ui/button'
 
@@ -60,11 +52,9 @@ interface NoteComposerProps {
   draftPosition?: number
   places: ReturnType<typeof useCardDrafts>['places']
   draft: SaveNotePayload
-  readDraft: () => SaveNotePayload
   drafts: SaveNotePayload[]
   onChange: (patch: Partial<SaveNotePayload>) => void
   onSwitch: (index: number) => void
-  onOpenShortcuts: () => void
   onDiscard: () => void
   onCloseInline?: () => void
   onSave: (nextBlank?: boolean, archive?: boolean) => void
@@ -82,22 +72,21 @@ interface NoteComposerProps {
   onUploadChange: (uploading: boolean) => void
 }
 
-type Popover = 'color' | 'reminder' | 'more' | 'labels' | 'drafts'
+type Popover = 'color' | 'more' | 'labels' | 'drafts'
 
 export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
   function NoteComposer(
     {
-      draftPosition, places, draft, readDraft, drafts, onChange, onSwitch, onDiscard, onSave, pending,
-      onOpenShortcuts, onCloseInline, compact, onExpand, fullscreen, onFullscreen, listPage, autoFocus,
+      draftPosition, places, draft, drafts, onChange, onSwitch, onDiscard, onSave, pending,
+      onCloseInline, compact, onExpand, fullscreen, onFullscreen, listPage, autoFocus,
       allLabels, onCreateLabel, onAttachImage, onAttachFile, onUploadChange,
     },
     ref,
   ) {
-    const { title, content, color, pinned, isChecklist, reminder, labels, images } = draft
+    const { title, content, color, pinned, labels, images } = draft
     const page = fullscreen || listPage
     const inline = Boolean(onCloseInline)
     const hasDraft = hasCardContent(draft)
-    const draftCount = drafts.length + Number(hasDraft)
     const [format, setFormat] = useState<EditorFormat>()
     const [formatBarOpen, setFormatBarOpen] = useState(false)
     const busy = pending !== null
@@ -110,7 +99,6 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
     const editorRef = useRef<NoteEditorHandle>(null)
 
     const [resume] = useState(() => draftPosition == null ? undefined : places.read(draftPosition))
-    const row = useRef(resume?.row)
     const rememberPlace = useRef<() => void>(undefined)
     useLayoutEffect(() => {
       const editor = containerRef.current
@@ -135,14 +123,9 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
       const body = scroll.current
       if (!body || draftPosition == null) return
       const remember = () => {
-        const input = row.current == null ? null : body.querySelectorAll<HTMLInputElement>('.cn-checklist-input')[row.current]
-        const completed = body.querySelector('.cn-checklist-completed-toggle')
         places.save(draftPosition, {
           scroll: body.scrollTop,
-          selection: input ? { anchor: input.selectionStart ?? 0, head: input.selectionEnd ?? 0 }
-            : editorRef.current?.selection(),
-          row: input ? row.current : undefined,
-          completedOpen: completed?.getAttribute('aria-expanded') !== 'false',
+          selection: editorRef.current?.selection(),
         })
       }
       rememberPlace.current = remember
@@ -160,8 +143,6 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
       if (compact && !page) {
         setFocusOnMount(true)
         onExpand()
-      } else if (isChecklist) {
-        containerRef.current?.querySelector<HTMLInputElement>('.cn-checklist-add-row input')?.focus()
       } else {
         editorRef.current?.focus()
       }
@@ -177,15 +158,11 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
       }
     }, [compact, page, setPopover])
 
-    const toggleChecklist = () => queueMicrotask(() => {
-      const { content, isChecklist } = readDraft()
-      onChange({
-        content: isChecklist ? checklistToMarkdown(content) : markdownToChecklist(content),
-        isChecklist: !isChecklist,
-      })
-      setFocusOnMount(true)
-      setPopover(null)
-    })
+    const toggleTasks = () => {
+      editorRef.current?.exec('task')
+      editorRef.current?.focus()
+    }
+    const inTask = Boolean(format?.marks.includes('task'))
 
     const handleKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
       if (isComposing(event.nativeEvent) || isEditorMenuTarget(event.target)) return
@@ -208,10 +185,10 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
         return
       }
       const primary = hasPrimaryModifier(event.nativeEvent)
-      if (primary && event.shiftKey && !event.altKey && ['Digit8', 'Digit9'].includes(event.code)) {
+      if (isTaskShortcut(event.nativeEvent)) {
         event.preventDefault()
         event.stopPropagation()
-        toggleChecklist()
+        toggleTasks()
       }
       if ((event.altKey && event.code === 'F10') || (primary && event.altKey && event.code === 'KeyT')) {
         event.preventDefault()
@@ -236,12 +213,7 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
           const href = await onAttachFile(file)
           if (!href || !containerRef.current) return
           const name = file.name.replace(/[\r\n]/g, ' ')
-          if (isChecklist) {
-            const label = name.replace(/[\\[\]]/g, '\\$&')
-            onChange({ content: [content, `- [ ] [${label}](${href})`].filter(Boolean).join('\n') })
-          } else {
-            editorRef.current?.insertLink(name, href)
-          }
+          editorRef.current?.insertLink(name, href)
         }
       } finally {
         onUploadChange(false)
@@ -272,10 +244,10 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
 
     const labelPicker = (
       <div className="cn-popover-anchor">
-        <Button variant={page || inline ? 'ghost' : 'outline'} size={page || inline ? 'icon' : 'sm'} title="添加标签" aria-label="添加标签"
+        <Button variant="ghost" size="icon" title="标签" aria-label="标签"
           onClick={() => setPopover(popover === 'labels' ? null : 'labels')}
           aria-expanded={popover === 'labels'}>
-          {page || inline ? <Tag /> : <><Plus />添加标签</>}
+          <Tag />
         </Button>
         {popover === 'labels' && (
           <LabelPickerPopover
@@ -297,25 +269,17 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
       if (inline) containerRef.current?.focus({ preventScroll: true })
       onChange(patch)
     }
-    const chips = (reminder || labels.length > 0 || !page) && (
+    const chips = (labels.length > 0 || !page) && (
       <div className="cn-composer-chips">
-        {reminder && (
-          <Badge variant={isReminderOverdue(reminder) ? 'destructive' : 'warning'}
-            className="cn-chip cn-chip--reminder" title={reminder}>
-            <Clock size={12} />
-            <span>{formatReminderDisplay(reminder)}</span>
-            <button type="button" className="cn-chip-remove" onClick={() => removeFromCard({ reminder: null })} aria-label="移除提醒">
-              <X size={11} />
-            </button>
-          </Badge>
-        )}
         {labels.map((label) => (
           <Badge key={label} variant="secondary" className="cn-chip" title={label}>
             <span>{label}</span>
-            <button type="button" className="cn-chip-remove" aria-label={`移除标签 ${label}`}
-              onClick={() => removeFromCard({ labels: labels.filter((l) => l !== label) })}>
-              <X size={11} />
-            </button>
+            {!listPage && (
+              <button type="button" className="cn-chip-remove" aria-label={`移除标签 ${label}`}
+                onClick={() => removeFromCard({ labels: labels.filter((l) => l !== label) })}>
+                <X size={11} />
+              </button>
+            )}
           </Badge>
         ))}
       </div>
@@ -338,12 +302,12 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
         ))}
       </div>
     )
-    const draftPicker = draftCount > 0 && (
+    const draftPicker = drafts.length > 0 && (
       <div className="cn-popover-anchor cn-composer-drafts">
-        <Button variant="ghost" size={page ? 'icon' : 'sm'} aria-label={page ? '管理草稿' : undefined}
-          title={page ? '管理草稿' : undefined} onClick={() => setPopover(popover === 'drafts' ? null : 'drafts')}
+        <Button variant="ghost" size="icon" aria-label="切换草稿"
+          title="切换草稿" onClick={() => setPopover(popover === 'drafts' ? null : 'drafts')}
           aria-expanded={popover === 'drafts'}>
-          <Layers />{!page && draftCount + ' 张草稿'}
+          <Layers />
         </Button>
         {popover === 'drafts' && (
           <div className="cn-popover">
@@ -358,14 +322,6 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
                 <span>{item.title.trim() || item.content.trim() || '图片'}</span>
               </button>
             ))}
-            {hasDraft && (
-              <button type="button" className="cn-menu-item cn-danger-text" onClick={() => {
-                setPopover(null)
-                onDiscard()
-              }}>
-                放弃修改
-              </button>
-            )}
           </div>
         )}
       </div>
@@ -420,15 +376,15 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
           <div className={page ? 'cn-note-toolbar cn-document-header' : 'cn-note-toolbar cn-composer-tools'}>
             {page ? (
               <DocumentInfo name={title.trim() || draft.path?.split('/').pop() || ''} color={color}
-                path={draft.path} status={pending === 'save' ? '保存中…' : hasDraft ? '卡片草稿 · 需保存' : '卡片草稿'} />
+                path={draft.path} status={pending === 'save' ? '保存中…' : hasDraft ? '草稿 · 待保存' : '卡片草稿'} />
             ) : (
               <div className="cn-note-toolbar-actions">
                 <Button variant="ghost" size="icon" title="添加图片" aria-label="添加图片" onClick={() => imageInput.current?.click()}>
                   <ImageIcon />
                 </Button>
-                <Button variant="ghost" size="icon" title={isChecklist ? '隐藏复选框' : '显示复选框'}
-                  aria-label="切换清单" aria-pressed={isChecklist} className={isChecklist ? 'is-active' : ''}
-                  onClick={toggleChecklist}>
+                <Button variant="ghost" size="icon" title="任务列表" aria-label="任务列表"
+                  aria-pressed={inTask} className={inTask ? 'is-active' : ''} disabled={format?.inCode}
+                  onMouseDown={event => event.preventDefault()} onClick={toggleTasks}>
                   <CheckSquare />
                 </Button>
                 <Button variant="ghost" size="icon" title="添加附件" aria-label="添加附件" onClick={() => fileInput.current?.click()}>
@@ -443,10 +399,10 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
               </div>
             )}
             <div className={page ? 'cn-note-toolbar-actions cn-document-actions' : 'cn-note-toolbar-actions'}>
-              {page && (
+              {page && !listPage && (
                 <>
                   <Button variant="ghost" size="icon" className={pinned ? 'is-pinned' : ''} aria-pressed={pinned}
-                    title={pinned ? '取消置顶' : '置顶记事'} aria-label={pinned ? '取消置顶' : '置顶记事'}
+                    title={pinned ? '取消置顶' : '置顶'} aria-label={pinned ? '取消置顶' : '置顶'}
                     onClick={() => onChange({ pinned: !pinned, archived: false })}>
                     <Pin />
                   </Button>
@@ -454,74 +410,73 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
                   {draftPicker}
                 </>
               )}
-              <div className="cn-popover-anchor cn-composer-more">
-                <Button variant="ghost" size="icon" title="更多" aria-label="更多" aria-expanded={Boolean(popover && ['more', 'color', 'reminder'].includes(popover))}
-                  onClick={() => setPopover(popover === 'more' ? null : 'more')}>
-                  <Ellipsis />
-                </Button>
-                {popover === 'more' && (
-                  <div className="cn-popover">
-                    {!page && !isChecklist && (
-                      <>
-                        <div className="cn-composer-history">
-                          <Button variant="ghost" size="icon" title="撤销" aria-label="撤销" onClick={() => editorRef.current?.undo()}>
-                            <Undo2 />
-                          </Button>
-                          <Button variant="ghost" size="icon" title="重做" aria-label="重做" onClick={() => editorRef.current?.redo()}>
-                            <Redo2 />
-                          </Button>
-                        </div>
+              {listPage ? (
+                <Button variant="ghost" size="sm" disabled={busy} onClick={onDiscard}>放弃修改</Button>
+              ) : (
+                <div className="cn-popover-anchor cn-composer-more">
+                  <Button variant="ghost" size="icon" title="更多" aria-label="更多" aria-expanded={Boolean(popover && ['more', 'color'].includes(popover))}
+                    onClick={() => setPopover(popover === 'more' ? null : 'more')}>
+                    <Ellipsis />
+                  </Button>
+                  {popover === 'more' && (
+                    <div className="cn-popover">
+                      {!page && (
+                        <>
+                          <div className="cn-composer-history">
+                            <Button variant="ghost" size="icon" title="撤销" aria-label="撤销" disabled={!format?.canUndo} onClick={() => editorRef.current?.undo()}>
+                              <Undo2 />
+                            </Button>
+                            <Button variant="ghost" size="icon" title="重做" aria-label="重做" disabled={!format?.canRedo} onClick={() => editorRef.current?.redo()}>
+                              <Redo2 />
+                            </Button>
+                          </div>
+                          <button className="cn-menu-item" type="button" onClick={() => {
+                            setFormatBarOpen(!formatBarOpen)
+                            setPopover(null)
+                            focus()
+                          }}>
+                            <Baseline size={16} />{formatBarOpen ? '隐藏格式栏' : '显示格式栏'}
+                          </button>
+                        </>
+                      )}
+                      {!page && !pinned && (
                         <button className="cn-menu-item" type="button" onClick={() => {
-                          setFormatBarOpen(!formatBarOpen)
+                          onChange({ pinned: true, archived: false })
                           setPopover(null)
-                          focus()
                         }}>
-                          <Baseline size={16} />{formatBarOpen ? '隐藏格式栏' : '显示格式栏'}
+                          <Pin size={16} />置顶
                         </button>
-                      </>
-                    )}
-                    <button className="cn-menu-item" type="button" onClick={() => {
-                      onChange({ pinned: !pinned, archived: false })
+                      )}
+                      <button className="cn-menu-item" type="button" onClick={() => setPopover('color')}>
+                        <Palette size={16} />背景色
+                      </button>
+                      {hasDraft && (
+                        <>
+                          <button className="cn-menu-item" type="button" onClick={() => {
+                            setPopover(null)
+                            onSave(false, !draft.archived)
+                          }}>
+                            {draft.archived ? <ArchiveRestore size={16} /> : <Archive size={16} />}
+                            {draft.archived ? '保存并取消归档' : '保存并归档'}
+                          </button>
+                          <button className="cn-menu-item cn-danger-text" type="button" onClick={() => {
+                            setPopover(null)
+                            onDiscard()
+                          }}>
+                            <X size={16} />放弃修改
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  )}
+                  {popover === 'color' && (
+                    <ColorPalettePopover currentColor={color} onSelect={(next) => {
+                      onChange({ color: next })
                       setPopover(null)
-                    }}>
-                      <Pin size={16} />{pinned ? '取消置顶' : '置顶记事'}
-                    </button>
-                    <button className="cn-menu-item" type="button" onClick={() => setPopover('color')}>
-                      <Palette size={16} />背景选项
-                    </button>
-                    <button className="cn-menu-item" type="button" onClick={() => setPopover('reminder')}>
-                      <Bell size={16} />提醒我
-                    </button>
-                    {hasDraft && (
-                      <>
-                        <button className="cn-menu-item" type="button" onClick={() => {
-                          setPopover(null)
-                          onSave(false, !draft.archived)
-                        }}>
-                          {draft.archived ? <ArchiveRestore size={16} /> : <Archive size={16} />}
-                          {draft.archived ? '保存并取消归档' : '保存并归档'}
-                        </button>
-                        <button className="cn-menu-item cn-danger-text" type="button" onClick={() => {
-                          setPopover(null)
-                          onDiscard()
-                        }}>
-                          <X size={16} />放弃修改
-                        </button>
-                      </>
-                    )}
-                  </div>
-                )}
-                {popover === 'color' && (
-                  <ColorPalettePopover currentColor={color} onSelect={(next) => {
-                    onChange({ color: next })
-                    setPopover(null)
-                  }} />
-                )}
-                {popover === 'reminder' && (
-                  <ReminderPopover reminder={reminder} onChange={(value) => onChange({ reminder: value })}
-                    onClose={() => setPopover(null)} />
-                )}
-              </div>
+                    }} />
+                  )}
+                </div>
+              )}
               {!listPage && (
                 <Button variant="ghost" size="icon" title={fullscreen ? '缩小' : '放大'}
                   aria-label={fullscreen ? '缩小' : '放大'}
@@ -538,20 +493,17 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
           </div>
 
           {page ? (
-            <DocumentToolbar editor={editorRef} format={format} checklist={isChecklist}
-              onChecklist={toggleChecklist} onImage={() => imageInput.current?.click()} onFile={() => fileInput.current?.click()} />
-          ) : !isChecklist && formatBarOpen && (
+            <DocumentToolbar editor={editorRef} format={format}
+              onImage={() => imageInput.current?.click()} onFile={() => fileInput.current?.click()} />
+          ) : formatBarOpen && (
             <FormatBar inCode={format?.inCode} onAction={(action) => editorRef.current?.exec(action)} />
           )}
 
           <div className="cn-document">
-            {page && !isChecklist && <DocumentRail scroll={scroll} />}
+            {page && <DocumentRail scroll={scroll} />}
             <div ref={scroll} className="cn-composer-body"
               onFocusCapture={event => {
-                if (event.target.matches('.cn-checklist-input')) {
-                  row.current = Array.from(event.currentTarget.querySelectorAll('.cn-checklist-input')).indexOf(event.target)
-                }
-                if (inline && event.target.matches('.cn-note-title-input, .cn-checklist-input')) {
+                if (inline && event.target.matches('.cn-note-title-input')) {
                   event.target.scrollIntoView({ block: 'nearest' })
                 }
               }} onClick={(event) => {
@@ -562,23 +514,18 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
               )}
               {page && chips}
               {!inline && attachments}
-              {isChecklist ? (
-                <ChecklistEditor value={content} autoFocusNew={focusOnMount} resume={resume}
-                  onChange={(value) => onChange({ content: value })} />
-              ) : (
-                <NoteMilkdown
-                  ref={editorRef}
-                  onFormatChange={setFormat}
-                  notePath={draft.path}
-                  initialValue={content}
-                  placeholder="记录此刻的想法…"
-                  autoFocus={focusOnMount}
-                  resume={resume}
-                  onChange={(value) => onChange({ content: value })}
-                />
-              )}
+              <NoteMilkdown
+                ref={editorRef}
+                onFormatChange={setFormat}
+                notePath={draft.path}
+                initialValue={content}
+                placeholder="记录此刻的想法…"
+                autoFocus={focusOnMount}
+                resume={resume}
+                onChange={(value) => onChange({ content: value, isChecklist: false })}
+              />
             </div>
-            {page && <DocumentStatus content={content} onOpenShortcuts={onOpenShortcuts} />}
+            {page && <DocumentStatus content={content} />}
           </div>
           {inline && <CardLinks title={title} content={content} />}
           {!page && (

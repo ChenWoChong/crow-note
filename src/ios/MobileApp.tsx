@@ -61,7 +61,7 @@ function PhoneWorkspace({ preferences, editor }: { preferences: PhonePreferences
   const home = route.kind === 'home'
   const root = useViewport()
   const covered = Boolean(activeNote || creation || page)
-  const canCreate = !selecting && vault.vaultPath && (home || route.kind === 'label' || route.kind === 'reminders')
+  const canCreate = !selecting && vault.vaultPath && (home || route.kind === 'label')
   usePhoneAppearance(preferences.appearance, vault.setTheme)
 
   const closeCreation = (id?: string) => {
@@ -102,7 +102,7 @@ function PhoneWorkspace({ preferences, editor }: { preferences: PhonePreferences
       )}
       {activeNote && !Editor && (
         <div className="cn-ios-editor">
-          <Empty title={editor === null ? '无法打开记事' : '正在打开记事…'}>
+          <Empty title={editor === null ? '无法打开笔记' : '正在打开笔记…'}>
             <button onClick={() => setActiveNoteId(null)}>返回列表</button>
           </Empty>
         </div>

@@ -51,7 +51,6 @@ pub(crate) fn prepare(app_data: &Path) -> io::Result<()> {
         note.trashed = id == "draft";
         note.is_checklist = note.content.starts_with("- [");
         match id {
-            "weekend" => note.reminder = Some("明天 08:00".into()),
             "bookshop" => note.color = "sand".into(),
             "coffee" => note.color = "clay".into(),
             "logo" => {
@@ -94,7 +93,8 @@ mod tests {
         let notes = load_all_notes(&demo);
         assert!(notes.len() > 8 && notes[0].pinned);
         assert!(notes[0].content.contains("**声音地图**"));
-        assert!(notes.iter().any(|n| n.is_checklist && n.reminder.is_some()));
+        assert!(notes.iter().any(|n| n.is_checklist));
+        assert!(notes.iter().all(|n| n.reminder.is_none()));
         assert!(notes.iter().any(|n| n.archived));
         assert!(notes.iter().any(|n| n.trashed));
         assert!(notes

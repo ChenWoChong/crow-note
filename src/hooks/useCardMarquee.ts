@@ -7,7 +7,7 @@ const controls = [
   'button', 'a', 'input', 'textarea', 'select', 'img', '[role="checkbox"]', '[contenteditable="true"]',
   '.cn-chip', '.cn-popover', '.cn-composer-wrap', '.cn-card-action-rail', '.cn-card-links',
 ].join(',')
-const readableText = '.cn-card-title, .cn-card-body, .cn-card-check-text, .cn-milkdown-host'
+const readableText = '.cn-card-title, .cn-card-body, .cn-milkdown-host'
 const dragThreshold = 4
 const textHoldMs = 250
 

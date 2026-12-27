@@ -82,7 +82,7 @@ function PhotoViewer({ images, index, remove, close }: PhotoProps & { index: num
       </header>
       <div className="cn-ios-photo" onTouchStart={start} onTouchMove={move}
         onTouchEnd={end} onTouchCancel={() => { gesture.current = null }}>
-        <img ref={image} key={page} src={resolveImageSrc(images[page])} alt="记事图片" draggable={false}
+        <img ref={image} key={page} src={resolveImageSrc(images[page])} alt="笔记图片" draggable={false}
           style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.scale})` }} />
       </div>
       <footer>

@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url'
 const { chromium } = await import(process.env.CROW_PLAYWRIGHT || 'playwright')
 const dist = new URL('../dist/', import.meta.url)
 const origin = 'https://crow.test'
+const lineEnd = process.platform === 'darwin' ? 'Meta+ArrowRight' : 'End'
 const sample = [
   '## Prerequisites', '准备环境 **第一步**，见 [文档](https://example.org)。',
   '使用 `python3`', '- 安装组件\n- 选择环境', '> 提示\n>\n> ~~~js\n> const x = 42\n> ~~~',
@@ -20,7 +21,7 @@ before(async () => {
 })
 after(async () => { await browser?.close() })
 
-async function open(t, { content = sample, mode = 'split', theme = 'light', trash = false, extra = 0 } = {}) {
+async function open(t, { content = sample, mode = 'split', theme = 'light', trash = false, extra = 0, first = {} } = {}) {
   const page = await browser.newPage({ viewport: { width: 1400, height: 940 }, locale: 'zh-CN' })
   t.after(() => page.close())
   const errors = []
@@ -34,7 +35,7 @@ async function open(t, { content = sample, mode = 'split', theme = 'light', tras
     if (!path.href.startsWith(dist.href)) return route.abort()
     return route.fulfill({ path: fileURLToPath(path) })
   })
-  await page.addInitScript(({ content, mode, theme, trash, extra }) => {
+  await page.addInitScript(({ content, mode, theme, trash, extra, first }) => {
     const key = 'crow-note:browser-workspace-v1'
     if (localStorage.getItem(key)) return
     const vaultPath = '/local/Crow Note'
@@ -43,11 +44,12 @@ async function open(t, { content = sample, mode = 'split', theme = 'light', tras
       title: i ? '对照笔记' : '数据科学环境准备', content: text,
       pinned: false, archived: false, trashed: trash, isChecklist: false, color: 'default',
       labels: [], reminder: null, images: [], order: i, createdAt: 1, updatedAt: 1,
+      ...(!i && first),
     }))
-    localStorage.setItem(key, JSON.stringify({ vaultPath, notes, labels: [] }))
+    localStorage.setItem(key, JSON.stringify({ vaultPath, notes, labels: notes[0].labels }))
     localStorage.setItem('crow-note:view', mode)
     localStorage.setItem('crow-note:theme', theme)
-  }, { content, mode, theme, trash, extra })
+  }, { content, mode, theme, trash, extra, first })
   await page.goto(origin + (trash ? '/#trash' : '/#home'))
   await page.getByRole('heading', { name: 'Prerequisites' }).first().waitFor()
   return page
@@ -219,6 +221,9 @@ test('代码输入不被正文快捷键转换，中文选词回车不提交语�
   await code.click({ position: { x: 270, y: 9 } })
   await page.keyboard.press('ControlOrMeta+Alt+2')
   await page.keyboard.press('ControlOrMeta+Backslash')
+  await page.keyboard.press('ControlOrMeta+Shift+8')
+  await page.keyboard.press('ControlOrMeta+Shift+9')
+  assert.equal(await page.locator('.cm-content:focus').count(), 1)
   await page.keyboard.insertText('继续输入')
   assert.match(await code.innerText(), /继续输入/)
   assert.ok(await page.getByRole('button', { name: /^清除格式/ }).isDisabled())
@@ -273,4 +278,505 @@ test('长卡片按需加载，首次按 End 就能看到最后一张，Home 回�
   await page.keyboard.press('Home')
   await page.waitForFunction(() => document.activeElement?.dataset.noteId === '0' &&
     document.activeElement.querySelector('.ProseMirror') && document.querySelector('.cn-main').scrollTop === 0)
+})
+
+test('卡片标签排在链接下方，与无文字的收展箭头对齐', async t => {
+  const page = await open(t, { mode: 'grid', first: { labels: ['排版精选 10'] } })
+  const card = page.locator('article[data-note-id="0"]')
+  const label = card.getByRole('button', { name: '排版精选 10' })
+  const links = card.locator('.cn-card-links')
+  for (const name of ['展开笔记', '收起笔记']) {
+    const toggle = card.getByRole('button', { name })
+    await toggle.scrollIntoViewIfNeeded()
+    const [preview, chip, arrow] = await Promise.all([links, label, toggle].map(el => el.boundingBox()))
+    assert.ok(chip.y >= preview.y + preview.height)
+    assert.ok(Math.abs(chip.y + chip.height / 2 - arrow.y - arrow.height / 2) <= 1)
+    assert.equal(await toggle.innerText(), '')
+    await toggle.click()
+  }
+  await label.click()
+  assert.match(page.url(), /#label\//)
+})
+
+test('卡片菜单只保留五项，旧提醒不再触发，修改标签保留原字段', async t => {
+  const reminder = '2000-01-01 08:00'
+  const page = await open(t, { mode: 'grid', first: { reminder, labels: ['排版'] } })
+  assert.equal(await page.getByText(/提醒/).count(), 0)
+  const card = page.locator('article[data-note-id="0"]')
+  await card.hover()
+  await card.getByRole('button', { name: '更多' }).click()
+  assert.deepEqual(await card.getByRole('menuitem').allTextContents(), ['背景色', '标签', '复制', '归档', '删除'])
+  await card.getByRole('menuitem', { name: '标签' }).click()
+  const picker = page.getByRole('dialog', { name: '修改标签' })
+  await picker.getByRole('checkbox', { name: '排版' }).click()
+  await page.keyboard.press('Escape')
+  await picker.waitFor({ state: 'hidden' })
+  await page.waitForFunction(() =>
+    JSON.parse(localStorage.getItem('crow-note:browser-workspace-v1')).notes.find(n => n.id === '0').labels.length === 0)
+  assert.equal(await page.evaluate(() =>
+    JSON.parse(localStorage.getItem('crow-note:browser-workspace-v1')).notes.find(n => n.id === '0').reminder), reminder)
+})
+
+test('正文选中一行切换任务，回车续写，空任务退出后可继续写段落和代码', async t => {
+  const page = await open(t)
+  const doc = page.locator('.cn-reader')
+  const task = doc.getByRole('button', { name: '任务列表' })
+  await doc.getByText('正文段落').click()
+  await page.keyboard.press(lineEnd)
+  await task.click()
+  const boxes = doc.locator('.ProseMirror [role="checkbox"]')
+  assert.equal(await boxes.count(), 1)
+  assert.equal(await task.getAttribute('aria-pressed'), 'true')
+  assert.equal(await doc.locator('.cm-editor').count(), 2)
+  await page.keyboard.press('Enter')
+  await page.keyboard.insertText('交水电费')
+  assert.equal(await boxes.count(), 2)
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('Enter')
+  await page.keyboard.insertText('下面是普通段落')
+  await doc.locator('.ProseMirror > p').filter({ hasText: '下面是普通段落' }).waitFor()
+  assert.equal(await boxes.count(), 2)
+  await boxes.first().click()
+  assert.equal(await boxes.first().getAttribute('aria-checked'), 'true')
+  await page.getByText('对照笔记', { exact: true }).click()
+  await page.getByText('切换后的另一篇').waitFor()
+  const saved = await storedNote(page)
+  assert.equal(saved.isChecklist, false)
+  assert.match(saved.content, /[*+-] \[x\] 正文段落/)
+  assert.match(saved.content, /[*+-] \[ \] 交水电费/)
+  assert.match(saved.content, /\n\n下面是普通段落/)
+  await page.locator('.cn-entry-content').first().click()
+  await boxes.nth(1).waitFor()
+  await doc.locator('.cm-editor').nth(1).waitFor({ state: 'attached' })
+  assert.equal(await boxes.first().getAttribute('aria-checked'), 'true')
+  assert.equal(await doc.locator('.cm-editor').count(), 2)
+})
+
+async function storedNote(page) {
+  return page.evaluate(() => JSON.parse(localStorage.getItem('crow-note:browser-workspace-v1')).notes.find(n => n.id === '0'))
+}
+
+test('在卡片中勾选任务只改变对应标记，跳过代码示例，保留嵌套、空格和换行', async t => {
+  const content = '## Prerequisites\r\n\r\n~~~md\r\n- [ ] 示例\r\n~~~\r\n\r\n- [x] 已完成\r\n  - [ ] **水电费**\r\n\r\n> 1. [ ] 收据\r\n\r\n普通段落'
+  const page = await open(t, { mode: 'grid', content })
+  const card = page.locator('article[data-note-id="0"]')
+  const boxes = card.getByRole('checkbox')
+  assert.equal(await boxes.count(), 3)
+  await boxes.nth(1).click()
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('crow-note:browser-workspace-v1')).notes
+    .find(n => n.id === '0').content.includes('[x] **水电费**'))
+  assert.equal((await storedNote(page)).content, content.replace('[ ] **', '[x] **'))
+  assert.equal(await card.getAttribute('data-expanded'), 'false')
+  await card.locator('.cn-md-task > [aria-checked="true"]').nth(1).waitFor()
+  await boxes.nth(2).click()
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('crow-note:browser-workspace-v1')).notes
+    .find(n => n.id === '0').content.includes('[x] 收据'))
+  assert.equal((await storedNote(page)).content, content.replace('[ ] **', '[x] **').replace('[ ] 收据', '[x] 收据'))
+})
+
+test('旧清单原地编辑和卡片放大共用任务项，保留已完成项原序，允许退出接着写', async t => {
+  const content = '## Prerequisites\n\n- [x] 水电费\n- [ ] 第三方'
+  const page = await open(t, { mode: 'grid', content, first: { isChecklist: true } })
+  const card = page.locator('article[data-note-id="0"]')
+  assert.deepEqual(await card.locator('.cn-md-task p').allTextContents(), ['水电费', '第三方'])
+  await card.hover()
+  await card.getByRole('button', { name: '编辑笔记' }).click()
+  const draft = page.locator('.is-inline')
+  await draft.getByText('水电费').click()
+  await page.keyboard.press(lineEnd)
+  await page.keyboard.press('Enter')
+  await page.keyboard.insertText('待缴')
+  assert.equal(await draft.getByRole('checkbox').nth(1).getAttribute('aria-checked'), 'false')
+  await draft.getByText('第三方').click()
+  await page.keyboard.press(lineEnd)
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('Enter')
+  await page.keyboard.insertText('保留普通段落')
+  await draft.getByRole('button', { name: '放大' }).click()
+  const enlarged = page.locator('.cn-composer-wrap.is-page')
+  await enlarged.getByText('保留普通段落').waitFor()
+  assert.equal(await enlarged.getByRole('checkbox').count(), 3)
+  await enlarged.getByRole('button', { name: '保存', exact: true }).click()
+  await card.getByText('保留普通段落').waitFor()
+  const saved = await storedNote(page)
+  assert.equal(saved.isChecklist, false)
+  assert.match(saved.content, /\n\n保留普通段落/)
+})
+
+test('快捷键 L 新建空任务，输入后勾选、撤销、回车退出并继续写', async t => {
+  const page = await open(t, { mode: 'grid' })
+  await page.locator('article[data-note-id="0"]').focus()
+  await page.keyboard.press('l')
+  const draft = page.locator('.cn-composer-wrap').first()
+  const checkbox = draft.getByRole('checkbox')
+  await checkbox.waitFor()
+  assert.equal(await draft.getByRole('button', { name: '保存', exact: true }).isDisabled(), true)
+  await page.keyboard.insertText('第一项')
+  await draft.locator('li').getByText('第一项').waitFor()
+  await checkbox.click()
+  assert.equal(await checkbox.getAttribute('aria-checked'), 'true')
+  await page.keyboard.press('Meta+z')
+  await draft.locator('[role="checkbox"][aria-checked=false]').waitFor()
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('Enter')
+  await page.keyboard.insertText('后续内容')
+  await draft.locator('.ProseMirror > p').filter({ hasText: '后续内容' }).waitFor()
+  assert.equal(await draft.getByRole('checkbox').count(), 1)
+})
+
+test('任务支持多行粘贴、键盘换行与排序、拖动和撤销', async t => {
+  const page = await open(t, { content: '## Prerequisites\n\n上文\n\n- [ ] 甲\n- [ ] 乙\n\n下文' })
+  const doc = page.locator('.cn-reader .ProseMirror')
+  const tasks = doc.locator('.cn-md-task')
+  const names = () => tasks.locator('p').allTextContents()
+  await doc.getByText('甲').click()
+  await page.keyboard.press('Meta+o')
+  await page.keyboard.press(lineEnd)
+  await page.keyboard.insertText('二')
+  assert.deepEqual(await names(), ['甲', '乙二'])
+  await page.keyboard.press('Meta+Shift+p')
+  assert.deepEqual(await names(), ['乙二', '甲'])
+  await tasks.first().getByRole('checkbox').dragTo(tasks.last())
+  assert.deepEqual(await names(), ['甲', '乙二'])
+  await page.keyboard.press('Meta+z')
+  assert.deepEqual(await names(), ['乙二', '甲'])
+  await doc.getByText('甲').click()
+  await page.keyboard.press(lineEnd)
+  await page.keyboard.press('Enter')
+  await doc.evaluate(el => {
+    const clipboardData = new DataTransfer()
+    clipboardData.setData('text/plain', '买菜\n- [x] 写作\n读书')
+    el.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }))
+  })
+  assert.deepEqual(await names(), ['乙二', '甲', '买菜', '写作', '读书'])
+  assert.equal(await tasks.nth(3).getByRole('checkbox').getAttribute('aria-checked'), 'true')
+  assert.deepEqual(await doc.locator(':scope > p').allTextContents(), ['上文', '下文'])
+})
+
+test('选区转换为多行任务后仍能切回普通段落，保留行内格式', async t => {
+  const page = await open(t, { content: '## Prerequisites\n\n第一行 **粗体**\n\n第二行\n\n第三行' })
+  const root = page.locator('.cn-reader .ProseMirror')
+  await root.evaluate(el => {
+    const [start, end] = el.querySelectorAll('p')
+    el.focus()
+    window.getSelection().setBaseAndExtent(start.firstChild, 0, end.firstChild, end.firstChild.length)
+  })
+  await page.getByRole('button', { name: '任务列表' }).click()
+  assert.deepEqual(await root.locator('li p').allTextContents(), ['第一行 粗体', '第二行'])
+  await page.keyboard.press('Meta+Shift+8')
+  assert.equal(await root.getByRole('checkbox').count(), 0)
+  assert.deepEqual(await root.locator(':scope > p').allTextContents(), ['第一行 粗体', '第二行', '第三行'])
+  assert.equal(await root.locator('strong').innerText(), '粗体')
+})
+
+test('清单筛选包含混排任务，不把代码示例当成待办', async t => {
+  const page = await open(t, { mode: 'grid', content: '## Prerequisites\n\n一段话\n\n> - [x] 归档' })
+  await page.getByRole('button', { name: '筛选', exact: true }).click()
+  await page.getByRole('button', { name: '清单', exact: true }).click()
+  await page.locator('article[data-note-id="1"]').waitFor({ state: 'detached' })
+  assert.equal(await page.locator('article[data-note-id="0"]').count(), 1)
+  const code = await open(t, { mode: 'grid', content: '## Prerequisites\n\n~~~md\n- [ ] 仅示例\n~~~' })
+  await code.getByRole('button', { name: '筛选', exact: true }).click()
+  await code.getByRole('button', { name: '清单', exact: true }).click()
+  await code.locator('article[data-note-id]').first().waitFor({ state: 'detached' })
+})
+
+test('回收站的任务在卡片和列表中都不能改动', async t => {
+  const content = '## Prerequisites\n\n- [x] 已确认'
+  const page = await open(t, { mode: 'grid', content, trash: true })
+  const checkbox = page.locator('.cn-md-task > button')
+  assert.equal(await checkbox.isDisabled(), true)
+  await page.getByRole('button', { name: '列表视图' }).click()
+  await page.locator('.cn-reader .cn-md-task').waitFor()
+  assert.equal(await page.locator('.cn-reader .cn-md-task > button').isDisabled(), true)
+  assert.equal((await storedNote(page)).content, content)
+})
+
+const chapterNote = [
+  '## Prerequisites', '第一章文字\n\n'.repeat(18),
+  '## 4. 给多少资源', '配置说明\n\n'.repeat(10),
+  '### 4.1 本机实测', '实测记录\n\n'.repeat(18),
+  '### 4.2 当前模板', '模板细节\n\n'.repeat(18),
+  '## 5. 怎么测', '测试步骤\n\n'.repeat(28),
+].join('\n\n')
+
+test('列表编辑只保留必要的文档操作，左侧刻度悬停展开，折叠、跳转与滚动高亮同步', async t => {
+  const page = await open(t, { content: chapterNote })
+  const reader = page.locator('.cn-reader')
+  assert.deepEqual(await reader.locator('.cn-document-header button').evaluateAll(nodes =>
+    nodes.map(el => el.getAttribute('aria-label'))), ['复制'])
+  assert.equal(await reader.locator('.cn-document-status button').count(), 0)
+  const rail = reader.getByRole('navigation', { name: '文内导航' })
+  const trigger = rail.getByRole('button', { name: '章节目录' })
+  await reader.locator('h2').first().hover()
+  const marks = await trigger.boundingBox()
+  const body = await reader.locator('.cn-modal-scroll').boundingBox()
+  assert.ok(marks.x > body.x && marks.x + marks.width <= body.x + 38)
+  assert.ok(Math.abs(marks.y + marks.height / 2 - body.y - body.height / 2) < 3)
+  assert.equal(await trigger.getAttribute('aria-expanded'), 'false')
+  const left = await reader.locator('h2').first().boundingBox()
+  await trigger.hover()
+  const chapter = rail.getByRole('button', { name: '4. 给多少资源', exact: true })
+  const section = rail.getByRole('button', { name: '4.1 本机实测', exact: true })
+  await section.waitFor()
+  assert.ok((await section.boundingBox()).x > (await chapter.boundingBox()).x)
+  assert.deepEqual(await reader.locator('h2').first().boundingBox(), left)
+  await rail.getByRole('button', { name: '收起 4. 给多少资源' }).click()
+  assert.equal(await section.isVisible(), false)
+  await rail.getByRole('button', { name: '展开 4. 给多少资源' }).click()
+  await section.click()
+  await page.waitForFunction(() => Math.abs(document.querySelector('h3').getBoundingClientRect().top -
+    document.querySelector('.cn-modal-scroll').getBoundingClientRect().top - 16) < 2)
+  assert.equal(await section.getAttribute('aria-current'), 'location')
+  await page.mouse.move(1200, 330)
+  await section.waitFor({ state: 'hidden' })
+  await trigger.focus()
+  await page.keyboard.press('End')
+  await page.keyboard.press('Enter')
+  await page.waitForFunction(() => document.querySelector('.cn-outline [aria-current="location"]')?.innerText.includes('怎么测'))
+  await page.keyboard.press('Escape')
+  assert.equal(await trigger.getAttribute('aria-expanded'), 'false')
+  await reader.locator('.cn-modal-scroll').evaluate(el => { el.scrollTop = 0 })
+  await trigger.hover()
+  await rail.getByRole('button', { name: '数据科学环境准备', exact: true }).waitFor()
+  assert.equal(await rail.locator('[aria-current="location"]').innerText(), '数据科学环境准备')
+})
+
+test('长文只有一个正文标题也展示真实章节，修改标题立即更新，没有标题时不生成进度', async t => {
+  const page = await open(t, { content: '## Prerequisites\n\n' + '继续阅读\n\n'.repeat(90) })
+  const rail = page.locator('.cn-outline')
+  const trigger = rail.getByRole('button', { name: '章节目录' })
+  await trigger.hover()
+  assert.doesNotMatch(await rail.innerText(), /\d+%/)
+  await rail.getByRole('button', { name: 'Prerequisites', exact: true }).waitFor()
+  await page.getByRole('heading', { name: 'Prerequisites' }).click()
+  await page.keyboard.press(lineEnd)
+  await page.keyboard.insertText(' 修改')
+  await trigger.hover()
+  await rail.getByRole('button', { name: 'Prerequisites 修改', exact: true }).waitFor()
+  await page.getByRole('heading', { name: 'Prerequisites 修改' }).click()
+  await page.keyboard.press('Meta+Alt+0')
+  await rail.waitFor({ state: 'detached' })
+})
+
+test('左下角只有一个设置入口，搜索切换分类、修改外观并恢复，Esc 返回原按钮', async t => {
+  const page = await open(t, { mode: 'grid' })
+  const footer = page.locator('.cn-sidebar-footer')
+  assert.equal(await page.locator('.cn-header').getByRole('button', { name: /刷新|设置/ }).count(), 0)
+  assert.equal(await page.getByRole('button', { name: '设置', exact: true }).count(), 1)
+  assert.equal(await footer.innerText(), '设置')
+  await footer.click()
+  const dialog = page.getByRole('dialog', { name: '设置', exact: true })
+  await dialog.getByText('/local/Crow Note', { exact: true }).waitFor()
+  await dialog.getByRole('button', { name: '刷新笔记库' }).click()
+  await dialog.getByText('已刷新', { exact: true }).waitFor()
+  const search = dialog.getByRole('searchbox', { name: '搜索设置' })
+  await search.fill('深色')
+  const toggle = dialog.getByRole('switch', { name: '深色模式' })
+  await toggle.click()
+  await page.waitForFunction(() => document.documentElement.dataset.theme === 'dark')
+  await page.keyboard.press('Escape')
+  assert.equal(await search.inputValue(), '')
+  await dialog.getByRole('heading', { name: '外观', exact: true }).waitFor()
+  assert.equal(await toggle.getAttribute('aria-checked'), 'true')
+  await dialog.getByRole('switch', { name: '显示侧栏' }).click()
+  assert.equal(await page.locator('.cn-app').getAttribute('data-sidebar-collapsed'), 'true')
+  await dialog.getByRole('button', { name: '恢复默认外观' }).click()
+  await page.waitForFunction(() => document.documentElement.dataset.theme === 'light')
+  assert.equal(await page.locator('.cn-app').getAttribute('data-sidebar-collapsed'), 'false')
+  await dialog.getByRole('button', { name: '云同步', exact: true }).click()
+  await dialog.getByText(/浏览器预览/).waitFor()
+  await page.keyboard.press('/')
+  await page.keyboard.insertText('不存在的选项')
+  await dialog.getByText('没有匹配的设置').waitFor()
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('Escape')
+  await dialog.waitFor({ state: 'hidden' })
+  assert.ok(await footer.evaluate(el => el === document.activeElement))
+})
+
+test('设置与快捷键使用同一个窗口，打开时不触发全局操作，关闭恢复编辑点', async t => {
+  const page = await open(t)
+  await page.getByText('正文段落').click()
+  await page.keyboard.press(lineEnd)
+  await page.keyboard.press('Meta+Comma')
+  const dialog = page.getByRole('dialog', { name: '设置', exact: true })
+  await dialog.waitFor()
+  await page.keyboard.press('Meta+Slash')
+  await dialog.getByText('切换任务列表').waitFor()
+  assert.equal(await page.getByRole('dialog').count(), 1)
+  await page.keyboard.press('Meta+g')
+  assert.equal(await page.locator('.cn-app').getAttribute('data-split'), 'true')
+  await page.keyboard.press('Meta+Slash')
+  await dialog.waitFor({ state: 'hidden' })
+  await page.keyboard.insertText('继续写')
+  await page.getByText('正文段落继续写').waitFor()
+})
+
+test('设置关闭时保留反向文本选择和代码光标', async t => {
+  const page = await open(t)
+  await page.getByText('正文段落').click()
+  await page.keyboard.press(lineEnd)
+  await page.keyboard.press('Shift+ArrowLeft')
+  await page.keyboard.press('Shift+ArrowLeft')
+  await page.keyboard.press('Meta+Comma')
+  await page.keyboard.press('Escape')
+  assert.deepEqual(await page.evaluate(() => {
+    const selection = getSelection()
+    return [selection.toString(), selection.anchorOffset > selection.focusOffset]
+  }), ['段落', true])
+  const code = page.locator('.cm-line').first()
+  await code.click()
+  await page.keyboard.press(lineEnd)
+  await page.keyboard.press('Meta+Comma')
+  await page.getByRole('searchbox', { name: '搜索设置' }).fill('主题')
+  await page.keyboard.press('Meta+Slash')
+  await page.getByText('切换任务列表', { exact: true }).waitFor()
+  await page.keyboard.press('Escape')
+  await page.keyboard.insertText(' // done')
+  assert.equal(await code.textContent(), 'const x = 42 // done')
+})
+
+test('目录可从短刻度斜移到标题，移出或 Esc 收起，末屏跳转能区分相邻章节', async t => {
+  const page = await open(t, { content: chapterNote + '\n\n### 附录甲\n\n一行\n\n### 附录乙\n\n另一行' })
+  const rail = page.locator('.cn-outline')
+  const trigger = rail.locator('.cn-outline-trigger')
+  await page.getByRole('heading', { name: 'Prerequisites' }).click()
+  await trigger.hover()
+  const panel = rail.locator('.cn-outline-panel')
+  await panel.waitFor()
+  await page.keyboard.press('Escape')
+  await panel.waitFor({ state: 'hidden' })
+  assert.equal(await page.locator('.ProseMirror:focus').count(), 1)
+  await trigger.click()
+  const appendix = rail.getByRole('button', { name: '附录甲', exact: true })
+  const before = await trigger.boundingBox()
+  const after = await appendix.boundingBox()
+  await page.mouse.move(before.x + before.width - 2, after.y + 8)
+  await page.mouse.move(after.x + 10, after.y + 8)
+  await appendix.click()
+  await page.waitForFunction(() => {
+    const el = document.querySelector('.cn-modal-scroll')
+    return Math.abs(el.scrollTop + el.clientHeight - el.scrollHeight) < 2
+  })
+  assert.equal(await appendix.getAttribute('aria-current'), 'location')
+  await rail.getByRole('button', { name: '附录乙', exact: true }).click()
+  await page.waitForFunction(() => document.querySelector('.cn-outline [aria-current]')?.innerText === '附录乙')
+  await page.mouse.move(1200, 330)
+  await panel.waitFor({ state: 'hidden' })
+})
+
+test('卡片末尾的任务列表和短段落到标签间距一致，不留编辑用空行', async t => {
+  const page = await open(t, { mode: 'grid', content: '## Prerequisites\n\n- [ ] 交水电费', first: { labels: ['生活'] } })
+  const card = page.locator('article[data-note-id="0"]')
+  const gap = root => root.evaluate(el => {
+    const content = el.querySelector('.cn-md-task') || el.querySelector('.ProseMirror p')
+    return el.querySelector('.cn-card-toggle').getBoundingClientRect().top - content.getBoundingClientRect().bottom
+  })
+  const other = page.locator('article[data-note-id="1"]')
+  await other.locator('.ProseMirror p').waitFor()
+  for (const state of ['展开笔记', '收起笔记']) {
+    const distance = await gap(card)
+    assert.ok(distance >= 6 && distance <= 16, '任务与底栏的间距 ' + distance)
+    assert.ok(Math.abs(distance - await gap(other)) <= 1)
+    await card.getByRole('button', { name: state }).click()
+  }
+})
+
+test('在窗口下沿进入长卡片编辑，正文开头和光标留有可写空间', async t => {
+  const page = await open(t, { mode: 'grid', content: chapterNote, extra: 12 })
+  await page.setViewportSize({ width: 1340, height: 860 })
+  const card = page.locator('article[data-note-id="6"]')
+  await card.locator('.cn-card-title').evaluate(el => el.scrollIntoView({ block: 'end' }))
+  await card.locator('.ProseMirror').waitFor()
+  await card.evaluate(el => {
+    const main = el.closest('.cn-main')
+    main.scrollTop += el.getBoundingClientRect().top - main.getBoundingClientRect().bottom + 148
+  })
+  const initial = await card.boundingBox()
+  assert.ok(initial.y > 560, '卡片距下沿 ' + (860 - initial.y))
+  await page.mouse.move(initial.x + 40, initial.y + 26)
+  // WebKit doesn't focus a button before its click (which would reveal the entire card).
+  await card.getByRole('button', { name: '编辑笔记' }).evaluate(button => button.click())
+  const inline = page.locator('.is-inline')
+  await inline.locator('.ProseMirror:focus').waitFor()
+  await page.waitForFunction(() => {
+    const text = document.querySelector('.is-inline .ProseMirror').getBoundingClientRect()
+    const footer = document.querySelector('.is-inline .cn-composer-footer').getBoundingClientRect()
+    return footer.top - text.top > 120 && text.top >= document.querySelector('.cn-main').getBoundingClientRect().top
+  })
+  await page.keyboard.insertText('首行编辑')
+  assert.match(await inline.locator('h2').first().innerText(), /首行编辑/)
+})
+
+test('手输任务语法可用，空项退格回到正文，后续任务的完成状态独立', async t => {
+  const page = await open(t, { mode: 'grid' })
+  const root = page.locator('.cn-composer-frame .ProseMirror')
+  await root.click()
+  await page.keyboard.type('- [ ] ')
+  await page.keyboard.insertText('交水电费')
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('Backspace')
+  await page.keyboard.insertText('这是正文')
+  assert.equal(await root.locator(':scope > p').first().innerText(), '这是正文')
+  await page.keyboard.press('Enter')
+  await page.keyboard.type('- [x] ')
+  await page.keyboard.insertText('确认')
+  const boxes = root.getByRole('checkbox')
+  assert.deepEqual(await boxes.evaluateAll(nodes => nodes.map(el => el.ariaChecked)), ['false', 'true'])
+  await page.keyboard.press('Enter')
+  await page.keyboard.insertText('下一项')
+  assert.equal(await boxes.last().getAttribute('aria-checked'), 'false')
+})
+
+test('嵌套任务切换为普通列表时保留层级和行内样式', async t => {
+  const page = await open(t, { content: '## Prerequisites\n\n- [x] 父项\n  - [ ] **子项**\n  - [ ] 另一项' })
+  const editor = page.locator('.cn-reader .ProseMirror')
+  await editor.getByText('子项', { exact: true }).click()
+  const task = page.getByRole('button', { name: '任务列表', exact: true })
+  await task.click()
+  assert.equal(await editor.locator('ul ul > li:not(.cn-md-task) strong').count(), 1)
+  assert.equal(await editor.getByRole('checkbox').count(), 2)
+  await task.click()
+  assert.equal(await editor.locator('ul ul > li.cn-md-task').count(), 2)
+  assert.equal(await editor.getByRole('checkbox').first().getAttribute('aria-checked'), 'true')
+})
+
+test('连续勾选同一张卡片的多个任务，重新打开后保留每一次切换', async t => {
+  const content = '## Prerequisites\n\n- [ ] 开门\n- [x] 拿快递\n- [ ] 关门'
+  const page = await open(t, { mode: 'grid', content })
+  const boxes = page.locator('article[data-note-id="0"] .cn-md-task > button')
+  await boxes.nth(2).waitFor()
+  // Issue the clicks before the first write resolves, as with a busy native vault.
+  await boxes.evaluateAll(nodes => {
+    for (const index of [0, 1, 2, 1]) nodes[index].click()
+  })
+  await page.waitForFunction(() => {
+    const workspace = JSON.parse(localStorage.getItem('crow-note:browser-workspace-v1'))
+    const body = workspace.notes.find(n => n.id === '0').content
+    return (body.match(/\[x\]/g) || []).length === 3
+  })
+  await page.reload()
+  await boxes.nth(2).waitFor()
+  assert.deepEqual(await boxes.evaluateAll(nodes => nodes.map(el => el.ariaChecked)), ['true', 'true', 'true'])
+  assert.equal((await storedNote(page)).content, content.replaceAll('[ ]', '[x]'))
+})
+
+test('卡片空格勾选原位更新，保留当前焦点、后续 Tab 顺序和代码块', async t => {
+  const content = '## Prerequisites\n\n- [ ] 一\n- [ ] 二\n\n~~~js\nconst done = true\n~~~'
+  const page = await open(t, { mode: 'grid', content })
+  const card = page.locator('article[data-note-id="0"]')
+  const boxes = card.getByRole('checkbox')
+  const code = await card.locator('.cm-editor').elementHandle()
+  await boxes.first().focus()
+  await page.keyboard.press('Space')
+  await card.locator('.cn-md-task > [aria-checked="true"]').waitFor()
+  assert.ok(await boxes.first().evaluate(el => el === document.activeElement))
+  await page.keyboard.press('Tab')
+  assert.ok(await boxes.nth(1).evaluate(el => el === document.activeElement))
+  await page.keyboard.press('Space')
+  await card.locator('.cn-md-task > [aria-checked="true"]').nth(1).waitFor()
+  assert.ok(await code.evaluate(el => el.isConnected))
+  assert.equal(await card.getAttribute('data-expanded'), 'false')
+  assert.equal((await storedNote(page)).content, content.replaceAll('[ ]', '[x]'))
 })

@@ -114,7 +114,7 @@ export function SelectionBar({ vault }: { vault: Vault }) {
             {pinned ? <PinOff size={21} /> : <Pin size={21} />}{pinned ? '取消置顶' : '置顶'}
           </button>
           <button disabled={disabled} onClick={() => setPanel('labels')}><Hash size={21} />标签</button>
-          <button disabled={disabled} onClick={() => setPanel('color')}><Palette size={21} />颜色</button>
+          <button disabled={disabled} onClick={() => setPanel('color')}><Palette size={21} />背景色</button>
           <button disabled={disabled} onClick={() => void update(() => ({ archived: !archived, pinned: false }),
             archived ? '已取消归档' : '已归档')}>
             {archived ? <ArchiveRestore size={21} /> : <Archive size={21} />}{archived ? '取消归档' : '归档'}
@@ -126,7 +126,7 @@ export function SelectionBar({ vault }: { vault: Vault }) {
       </div>
       {panel === 'labels' && <BatchLabels labels={vault.labels} selected={selected} close={close} apply={label} />}
       {panel === 'color' && <ColorPicker color={selected.every(n => n.color === color) ? color : undefined}
-        choose={color => void update(() => ({ color }), '已更新背景颜色')} close={close} />}
+        choose={color => void update(() => ({ color }), '已更新背景色')} close={close} />}
       {panel === 'trash' && <ConfirmDialog destructive title={`将 ${selected.length} 条笔记移至回收站？`}
         message="可以在回收站还原这些笔记。" confirmLabel="移至回收站" onCancel={close}
         onConfirm={() => void update(() => ({ trashed: true, pinned: false }), '已移至回收站')} />}

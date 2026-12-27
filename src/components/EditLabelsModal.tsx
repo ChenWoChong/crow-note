@@ -237,7 +237,7 @@ export function EditLabelsModal({
       {pendingDelete ? (
         <ConfirmDialog
           title="要删除标签吗？"
-          message={`我们将删除“${pendingDelete}”标签并从您的所有记事中移除该标签。系统不会删除您的记事。`}
+          message={`将从所有笔记中移除“${pendingDelete}”，笔记会保留。`}
           confirmLabel="删除"
           destructive
           onCancel={() => setPendingDelete(null)}

@@ -1,7 +1,5 @@
-import { X } from 'lucide-react'
 import { useRef } from 'react'
 import { useDialogFocus } from '../hooks/useDialogFocus'
-import { formatShortcut, SHORTCUT_GROUPS } from '../lib/shortcuts'
 import { Button } from './ui/button'
 
 interface ConfirmDialogProps {
@@ -59,73 +57,5 @@ export function ConfirmDialog({
         </div>
       </div>
     </div>
-  )
-}
-
-interface ShortcutsModalProps {
-  onClose: () => void
-}
-
-export function ShortcutsModal({ onClose }: ShortcutsModalProps) {
-  const dialog = useRef<HTMLDivElement>(null)
-  useDialogFocus(dialog, true, onClose)
-
-  return (
-    <div className="cn-modal-backdrop" onClick={onClose} role="presentation">
-      <div
-        ref={dialog}
-        className="cn-shortcuts-modal"
-        onClick={(event) => event.stopPropagation()}
-        role="dialog"
-        aria-modal="true"
-        aria-label="键盘快捷键"
-      >
-        <div className="cn-shortcuts-header">
-          <span>键盘快捷键</span>
-          <Button
-            variant="ghost"
-            size="icon"
-            onClick={onClose}
-            title="关闭"
-            aria-label="关闭"
-          >
-            <X size={18} />
-          </Button>
-        </div>
-        <div className="cn-shortcuts-scroll" tabIndex={0} role="region" aria-label="快捷键列表">
-          <table className="cn-shortcuts-table" aria-label="键盘快捷键一览表">
-            <tbody>
-              {SHORTCUT_GROUPS.map((group) => (
-                <ShortcutGroupRows key={group.title} title={group.title} items={group.items} />
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
-    </div>
-  )
-}
-
-function ShortcutGroupRows({
-  title,
-  items,
-}: {
-  title: string
-  items: { keys: string; desc: string }[]
-}) {
-  return (
-    <>
-      <tr className="cn-shortcut-group-row">
-        <th colSpan={2}>{title}</th>
-      </tr>
-      {items.map((item) => (
-        <tr key={`${title}-${item.keys}`} className="cn-shortcut-item-row">
-          <td className="cn-shortcut-desc">{item.desc}</td>
-          <td className="cn-shortcut-keys">
-            <kbd className="cn-shortcut-kbd">{formatShortcut(item.keys)}</kbd>
-          </td>
-        </tr>
-      ))}
-    </>
   )
 }

@@ -2,7 +2,7 @@ import { AlertCircle, X, type LucideIcon } from 'lucide-react'
 import { useRef, type ComponentProps, type ReactNode } from 'react'
 import { Button } from '../components/ui/button'
 import { useModalFocus } from '../hooks/useModalFocus'
-import { feedback, type Vault } from './device'
+import type { Vault } from './device'
 
 type ButtonProps = ComponentProps<typeof Button>
 
@@ -86,15 +86,33 @@ export function Sheet({ title, close, children, brand = false, action }: {
   )
 }
 
+// WKWebView can synthesize a second click on the card under a dismissed
+// notice. Cancel the gesture at its start, before WKWebView picks that target.
+// React's delegated touchstart listener is passive.
+function captureNoticeTap(notice: HTMLDivElement | null) {
+  if (!notice) return
+  const start = (event: TouchEvent) => {
+    if ((event.target as Element).closest('button')) event.preventDefault()
+  }
+  notice.addEventListener('touchstart', start, { passive: false })
+  return () => notice.removeEventListener('touchstart', start)
+}
+
 export function Notice({ vault }: { vault: Vault }) {
   const { toast, error, dismissToast, clearError } = vault
   if (!error && !toast) return null
   return (
-    <div className="cn-ios-notice" key={error || toast?.id} role={error ? 'alert' : 'status'}>
+    <div ref={captureNoticeTap} className="cn-ios-notice" key={error || toast?.id} role={error ? 'alert' : 'status'}
+      onTouchEnd={event => {
+        const button = (event.target as Element).closest('button')
+        if (!button || event.touches.length || event.changedTouches.length !== 1) return
+        const { clientX, clientY } = event.changedTouches[0]
+        if (button.contains(document.elementFromPoint(clientX, clientY))) button.click()
+      }}>
       {error && <AlertCircle size={20} />}
       <span>{error || toast?.message}</span>
       {!error && toast?.undo && (
-        <button onClick={() => { dismissToast(); feedback('tap'); toast.undo?.() }}>{vault.toastAction}</button>
+        <button onClick={() => { dismissToast(); toast.undo?.() }}>{vault.toastAction}</button>
       )}
       <IconButton label="关闭提示" icon={X} onClick={error ? clearError : dismissToast} />
     </div>

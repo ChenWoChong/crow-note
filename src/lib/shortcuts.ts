@@ -20,7 +20,7 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
     items: [
       { keys: '↑ / ↓ / Home / End', desc: '在侧栏、目录、卡片、草稿刻度或菜单中定位' },
       { keys: 'j / k', desc: '转到下一条或上一条笔记' },
-      { keys: 'Enter', desc: '展开或收起历史卡片，列表打开文档' },
+      { keys: 'Enter', desc: '展开或收起卡片，打开列表文档' },
       { keys: 'Shift + j / k', desc: '默认排序下调整分区内的笔记顺序' },
       { keys: '← / →', desc: '聚焦分隔线后调整侧栏或目录宽度' },
     ],
@@ -30,18 +30,19 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
     items: [
       { keys: 'c', desc: '聚焦输入卡片或新建文档' },
       { keys: '⌘ + n', desc: '保存当前卡片，开始新笔记' },
-      { keys: 'l', desc: '创建新清单' },
-      { keys: '/, ⌘ + k', desc: '搜索记事' },
-      { keys: '⌘ + a', desc: '全选或取消全选当前可操作的笔记' },
-      { keys: '?, ⌘ + /', desc: '打开键盘快捷键帮助' },
+      { keys: 'l', desc: '新建任务列表' },
+      { keys: '/, ⌘ + k', desc: '搜索笔记' },
+      { keys: '⌘ + a', desc: '全选或取消全选' },
+      { keys: '⌘ + ,', desc: '打开设置' },
+      { keys: '?, ⌘ + /', desc: '查看快捷键' },
     ],
   },
   {
     title: '操作',
     items: [
-      { keys: 'F2', desc: '原地编辑聚焦的卡片，与铅笔按钮相同' },
+      { keys: 'F2', desc: '编辑当前卡片' },
       { keys: 'e', desc: '归档或取消归档，支持多选' },
-      { keys: '#, Delete, Backspace', desc: '将记事移到回收站' },
+      { keys: '#, Delete, Backspace', desc: '移至回收站' },
       { keys: 'f', desc: '置顶或取消置顶，支持多选' },
       { keys: 'x', desc: '选中或取消选中当前笔记' },
       { keys: 'Shift + 拖动', desc: '保留已选卡片，继续框选' },
@@ -52,19 +53,20 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
   {
     title: '清单',
     items: [
-      { keys: '↑ / ↓', desc: '在可见清单项之间移动' },
-      { keys: 'Enter / Backspace', desc: '插入新项或删除当前空行' },
-      { keys: '⌘ + o / p', desc: '转到下一项或上一项' },
-      { keys: '⌘ + Shift + o / p', desc: '下移或上移未完成项' },
+      { keys: '空格', desc: '勾选或取消聚焦的任务' },
+      { keys: '↑ / ↓', desc: '在任务之间移动' },
+      { keys: 'Enter / Backspace', desc: '新建任务或退出空任务' },
+      { keys: '⌘ + o / p', desc: '下一项或上一项' },
+      { keys: '⌘ + Shift + o / p', desc: '下移或上移任务' },
     ],
   },
   {
     title: '编辑器',
     items: [
-      { keys: 'Esc', desc: '关闭菜单、缩小或退出输入，保留草稿' },
-      { keys: '⌘ + Enter / ⌘ + s', desc: '保存卡片并恢复上一张草稿，或保存列表文档' },
-      { keys: '⌘ + Shift + 8 / 9', desc: '切换复选框' },
-      { keys: '⌘ + ] / [', desc: '缩进/减少缩进列表项' },
+      { keys: 'Esc', desc: '关闭菜单或退出编辑，保留草稿' },
+      { keys: '⌘ + Enter / ⌘ + s', desc: '保存当前卡片或文档' },
+      { keys: '⌘ + Shift + 8 / 9', desc: '切换任务列表' },
+      { keys: '⌘ + ] / [', desc: '增加或减少列表缩进' },
       { keys: '⌘ + b', desc: '粗体' },
       { keys: '⌘ + i', desc: '斜体' },
       { keys: '⌘ + u', desc: '加下划线' },
@@ -90,6 +92,18 @@ export function isComposing(event: KeyboardEvent): boolean {
 
 export function hasPrimaryModifier(event: KeyboardEvent): boolean {
   return event.metaKey || event.ctrlKey
+}
+
+export function isTaskShortcut(event: KeyboardEvent) {
+  return hasPrimaryModifier(event) && event.shiftKey && !event.altKey
+    && (event.code === 'Digit8' || event.code === 'Digit9')
+    && !(event.target instanceof Element && event.target.closest('.cm-editor'))
+}
+
+export function settingsShortcut(event: KeyboardEvent) {
+  if (!hasPrimaryModifier(event) || event.altKey || event.shiftKey) return
+  if (event.code === 'Slash' || event.key === '/') return 'shortcuts'
+  if (event.code === 'Comma' || event.key === ',') return 'general'
 }
 
 export function isEditableTarget(target: EventTarget | null): boolean {

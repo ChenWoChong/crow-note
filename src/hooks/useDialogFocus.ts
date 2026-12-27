@@ -15,6 +15,10 @@ export function useDialogFocus(ref: RefObject<HTMLElement | null>, enabled = tru
     const dialog = ref.current
     if (!dialog || !enabled) return
     const previous = document.activeElement
+    // Focusing a contenteditable after a modal can put the caret at its start.
+    const selection = previous instanceof HTMLElement && previous.isContentEditable ? window.getSelection() : null
+    const range = selection?.rangeCount ? selection.getRangeAt(0).cloneRange() : null
+    const backwards = range && selection?.focusNode === range.startContainer && selection.focusOffset === range.startOffset
     const targets = () => Array.from(dialog.querySelectorAll<HTMLElement>(focusable))
       .filter(el => el.tabIndex >= 0 && !el.matches(':disabled') && !el.closest('[inert]') && el.getClientRects().length)
     const initial = dialog.querySelector<HTMLElement>('[data-initial-focus]') ?? targets()[0]
@@ -39,7 +43,13 @@ export function useDialogFocus(ref: RefObject<HTMLElement | null>, enabled = tru
     document.addEventListener('keydown', onKeyDown)
     return () => {
       document.removeEventListener('keydown', onKeyDown)
-      if (previous instanceof HTMLElement && previous.isConnected) previous.focus({ preventScroll: true })
+      if (!(previous instanceof HTMLElement) || !previous.isConnected) return
+      previous.focus({ preventScroll: true })
+      if (selection && range && previous.contains(range.commonAncestorContainer)) {
+        const { startContainer, startOffset, endContainer, endOffset } = range
+        if (backwards) selection.setBaseAndExtent(endContainer, endOffset, startContainer, startOffset)
+        else selection.setBaseAndExtent(startContainer, startOffset, endContainer, endOffset)
+      }
     }
   }, [ref, enabled])
 }

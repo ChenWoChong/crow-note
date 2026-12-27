@@ -1,5 +1,5 @@
 import {
-  Archive, ArchiveRestore, Bell, CircleCheck, Copy, CopyPlus, Hash, Palette, Pencil, Pin, PinOff, RotateCcw, Trash2,
+  Archive, ArchiveRestore, CircleCheck, Copy, Hash, Palette, Pencil, Pin, PinOff, RotateCcw, Trash2,
 } from 'lucide-react'
 import { useState } from 'react'
 import { ConfirmDialog } from '../components/ConfirmDialog'
@@ -15,10 +15,10 @@ export function TrashConfirmation({ vault, note, close }: {
 }) {
   const [targets] = useState(() => vault.notes.filter(item => item.trashed))
   return (
-    <ConfirmDialog destructive title={note ? '永久删除这条记事？' : '清空回收站？'}
+    <ConfirmDialog destructive title={note ? '永久删除这条笔记？' : '清空回收站？'}
       message={note
-        ? `「${note.title || note.content.slice(0, 40) || '无标题记事'}」的本地文件将被删除，无法恢复。`
-        : '将永久删除回收站中的所有记事和不再使用的图片，无法恢复。'}
+        ? `「${note.title || note.content.slice(0, 40) || '无标题笔记'}」的本地文件将被删除，无法恢复。`
+        : '将永久删除回收站中的所有笔记和不再使用的图片，无法恢复。'}
       confirmLabel={note ? '永久删除' : '清空回收站'} onCancel={close}
       onConfirm={() => {
         if (note?.trashed) void vault.deleteForever(note)
@@ -47,14 +47,14 @@ export function NoteActions({ vault, note, close, detail = false }: {
   const copy = async () => {
     try {
       await navigator.clipboard.writeText([note.title, note.content].filter(Boolean).join('\n\n'))
-      vault.showToast('已复制 Markdown')
+      vault.showToast('已复制')
     } catch {
       vault.showToast('复制失败，请检查剪贴板权限')
     }
   }
   return (
     <>
-      <Sheet title="记事操作" close={close}>
+      <Sheet title="笔记操作" close={close}>
         {note.trashed ? (
           <>
             <Row icon={RotateCcw} onClick={() => run(() => vault.restoreFromTrash(note))}>还原</Row>
@@ -64,8 +64,7 @@ export function NoteActions({ vault, note, close, detail = false }: {
           <>
             {!detail && <Row icon={Pencil} onClick={() => edit('edit')}>编辑</Row>}
             {!detail && <Row icon={CircleCheck} onClick={() => { close(); vault.beginSelection(note.id) }}>多选笔记</Row>}
-            <Row icon={Copy} onClick={() => run(copy)}>复制 Markdown</Row>
-            <Row icon={CopyPlus} onClick={() => run(() => vault.duplicateNote(note))}>制作副本</Row>
+            <Row icon={Copy} onClick={() => run(copy)}>复制</Row>
             {!detail && <Row icon={note.pinned ? PinOff : Pin}
               onClick={() => run(() => vault.patchNote(note, { pinned: !note.pinned, archived: false }))}>
               {note.pinned ? '取消置顶' : '置顶'}
@@ -76,9 +75,8 @@ export function NoteActions({ vault, note, close, detail = false }: {
               {note.archived ? '取消归档' : '归档'}
             </Row>
             {!detail && <>
-              <Row icon={Hash} onClick={() => edit('labels')}>添加标签</Row>
-              <Row icon={Bell} onClick={() => edit('reminder')}>设置提醒</Row>
-              <Row icon={Palette} onClick={() => edit('color')}>记事颜色</Row>
+              <Row icon={Hash} onClick={() => edit('labels')}>标签</Row>
+              <Row icon={Palette} onClick={() => edit('color')}>背景色</Row>
             </>}
             <Row icon={Trash2} danger onClick={() => run(async () => {
               if (await vault.moveToTrash(note) && detail) vault.setActiveNoteId(null)
