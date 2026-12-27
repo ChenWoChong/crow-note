@@ -56,7 +56,7 @@ export class Vault extends DurableObject {
     this.recent = new Set()
   }
 
-  wait(after, signal) {
+  wait(after, request) {
     if (!Number.isSafeInteger(after) || after < 0) return error(400)
     const reply = seq => new Response(null, { status: 204, headers: {
       'Cache-Control': 'no-store', 'Crow-Workspace': this.workspace, 'Crow-Head': String(seq),
@@ -66,7 +66,7 @@ export class Vault extends DurableObject {
     const { seq } = this.sql.exec('SELECT COALESCE(MAX(seq),0) AS seq FROM versions').one()
     if (after > seq) return error(409)
     if (after < seq) return reply(seq)
-    return this.subscribe(signal, 'versions', 20_000, head => reply(head ?? seq))
+    return this.subscribe(request, 'versions', 20_000, head => reply(head ?? seq))
   }
 
   // A separate object receives only opaque marker digests. Remember recent
@@ -83,25 +83,31 @@ export class Vault extends DurableObject {
     }
     if (request.method !== 'GET') return error(405)
     if (this.recent.has(key)) return signalReply('changed')
-    return this.subscribe(request.signal, key, 5000, changed => signalReply(changed ? 'changed' : 'timeout'))
+    return this.subscribe(request, key, 5000, changed => signalReply(changed ? 'changed' : 'timeout'))
   }
 
   wake(topic, value) {
-    for (const [send, key] of this.waiters) if (key === topic) send(value)
+    for (const waiter of this.waiters.values()) if (waiter.topic === topic) waiter.finish(value)
   }
 
-  subscribe(signal, topic, duration, reply) {
+  subscribe({ headers, signal }, topic, duration, reply) {
+    // Some proxies keep a request alive after the device goes offline.
+    // Retire only the previous wait from this client on this exact topic.
+    const listener = headers.get('Crow-Listener')
+    if (listener !== null && !hashPattern.test(listener)) return error(400)
+    const id = listener ? topic + '/' + listener : Symbol()
+    this.waiters.get(id)?.finish()
     if (this.waiters.size >= 64) return error(429)
     return new Promise(resolve => {
       const finish = head => {
-        this.waiters.delete(finish)
+        this.waiters.delete(id)
         clearTimeout(timer)
         signal.removeEventListener('abort', close)
         resolve(reply(head))
       }
       const close = () => finish()
       const timer = setTimeout(close, duration)
-      this.waiters.set(finish, topic)
+      this.waiters.set(id, { topic, finish })
       if (signal.aborted) close()
       else signal.addEventListener('abort', close, { once: true })
     })
@@ -121,7 +127,7 @@ export class Vault extends DurableObject {
     }
     if (headers.get('Crow-Workspace') !== this.workspace) return error(409)
     if (pathname === '/v1/wait' && method === 'GET') {
-      return this.wait(Number(searchParams.get('after') ?? 0), request.signal)
+      return this.wait(Number(searchParams.get('after') ?? 0), request)
     }
     if (pathname === '/v1/history' && method === 'GET') {
       const before = Number(searchParams.get('before') ?? Number.MAX_SAFE_INTEGER)

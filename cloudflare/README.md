@@ -36,6 +36,8 @@
 
 支持通知的客户端通过 `GET /v1/wait?after=N` 等待下一次提交。令牌和库标识校验通过后，已落后的客户端立即收到提示，其余请求最长等 20 秒。同一库最多同时等待 64 个请求。写入成功或永久删除后唤醒所有等待者，失败的写入和单独上传附件不触发。提示只含库标识与最新序号，客户端继续用 `/v1/changes` 补拉。自建旧服务不提供此接口时可返回 404。
 
+等待提交和等待直连通知均支持可选的 `Crow-Listener` 请求头。应用只在当前进程和当前主题内复用随机生成的监听标识。客户端重连时，即使代理没有及时关闭旧请求，也可替换自己的等待，不影响其他设备。未带标识的请求仍独立等待至提交、断开或超时。
+
 更新时沿用原 Worker 名称、绑定、令牌和 SQLite 存储。部署时包含 [wrangler.jsonc](wrangler.jsonc) 中的 [请求断开信号配置](https://developers.cloudflare.com/workers/runtime-apis/request/)。长轮询会产生请求，等待定时器也会影响 [Durable Object 休眠](https://developers.cloudflare.com/durable-objects/concepts/durable-object-lifecycle/)。请按前台在线时长评估用量。
 
 ## 自行部署

@@ -68,6 +68,8 @@ const server = createServer(async (req, res) => {
     }
     if (provider === 'broken') return reply(503)
     const id = url.pathname.split('/').at(-1)
+    const listener = req.headers['crow-listener']
+    if (req.method === 'GET' ? !/^[a-f0-9]{64}$/.test(listener) || listener === id : listener) return reply(400)
     if (req.method === 'HEAD') res.setHeader('Crow-Signal', 'v1')
     else {
       if (!/^[0-9a-f]{64}$/.test(id)) return reply(400)
@@ -78,6 +80,7 @@ const server = createServer(async (req, res) => {
   }
   if (url.pathname.endsWith('/v1/wait')) {
     if (provider === 'legacy') return reply(404)
+    if (!/^[a-f0-9]{64}$/.test(req.headers['crow-listener'])) return reply(400)
     if (provider === 'denied' || req.headers.authorization !== 'Bearer test' ||
       req.headers['crow-workspace'] !== 'space') return reply(401)
     res.setHeader('Crow-Head', '5')

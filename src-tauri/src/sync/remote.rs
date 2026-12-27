@@ -4,8 +4,17 @@ use reqwest::blocking::{Client, RequestBuilder, Response};
 use reqwest::{header, Method, StatusCode};
 use serde::{Deserialize, Serialize};
 use std::io::Read;
+use std::sync::OnceLock;
+use uuid::Uuid;
 
 pub const PAGE_LIMIT: usize = 100;
+
+// A reconnect can retire a lingering long poll even if the proxy swallowed
+// the disconnect. Never send a stable device ID or share IDs across topics.
+pub(super) fn listener(topic: &str) -> String {
+    static SESSION: OnceLock<Uuid> = OnceLock::new();
+    digest(format!("{}:{topic}", SESSION.get_or_init(Uuid::new_v4)))
+}
 
 #[derive(Deserialize)]
 pub struct Change {
@@ -145,6 +154,7 @@ impl Backend for Remote {
     fn wait(&self, after: i64) -> Result<Signal> {
         let response = self
             .request(Method::GET, &format!("wait?after={after}"))
+            .header("Crow-Listener", listener(&self.workspace))
             .send()?;
         match response.status() {
             StatusCode::NOT_FOUND

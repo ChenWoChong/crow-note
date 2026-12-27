@@ -2,7 +2,7 @@
 //! sees an opaque digest of one commit marker, never an object URL or key.
 use super::{
     digest,
-    remote::Signal,
+    remote::{listener, Signal},
     storage::{client, endpoint},
     Result,
 };
@@ -34,11 +34,17 @@ impl Relay {
             url.push('/');
             url.push_str(&digest(key));
         }
-        let timeout = if method == Method::GET { 8 } else { 4 };
-        let response = client()?
-            .request(method, url)
+        let request = match (method, key) {
+            (Method::GET, Some(topic)) => client()?
+                .get(url)
+                .header("Crow-Listener", listener(topic))
+                .timeout(Duration::from_secs(8)),
+            (method, _) => client()?
+                .request(method, url)
+                .timeout(Duration::from_secs(4)),
+        };
+        let response = request
             .bearer_auth(&self.token)
-            .timeout(Duration::from_secs(timeout))
             .send()
             .map_err(reqwest::Error::without_url)?;
         if response.status() != StatusCode::NO_CONTENT {

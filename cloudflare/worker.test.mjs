@@ -123,3 +123,55 @@ test('object notifications use separate authorization, opaque keys and bounded w
   assert.equal(timeout.status, 204)
   assert.equal(timeout.headers.get('Crow-Signal'), 'timeout')
 })
+
+test('a reconnect replaces the stale wait only for that listener and topic', {
+  skip: (!CROW_TEST_URL || !process.env.SIGNAL_TOKEN) && 'Set both tokens for isolated notification tests',
+}, async () => {
+  const root = CROW_TEST_URL + '/v1/'
+  const headers = { Authorization: 'Bearer ' + SYNC_TOKEN }
+  const { workspace, changes } = await (await fetch(root + 'changes', { headers })).json()
+  const after = changes.at(-1)?.seq ?? 0
+  const client = hash(randomUUID())
+  const wait = (topic, id = client) => {
+    const auth = topic.startsWith('signals/')
+      ? { Authorization: 'Bearer ' + process.env.SIGNAL_TOKEN }
+      : { ...headers, 'Crow-Workspace': workspace }
+    return fetch(root + topic, {
+      headers: { ...auth, 'Crow-Listener': id }, signal: AbortSignal.timeout(4000),
+    })
+  }
+  const delay = ms => new Promise(resolve => setTimeout(() => resolve('pending'), ms))
+  const topic = 'signals/' + hash(randomUUID())
+  const feed = 'wait?after=' + after
+  assert.equal((await wait(topic, 'invalid')).status, 400)
+  assert.equal((await wait(feed, 'invalid')).status, 400)
+  const oldFeed = wait(feed)
+  const oldTopic = wait(topic)
+  const peer = wait(topic, hash(randomUUID()))
+  const otherTopic = 'signals/' + hash(randomUUID())
+  const other = wait(otherTopic)
+  await delay(100)
+  const nextFeed = wait(feed)
+  const nextTopic = wait(topic)
+  const [first, second] = await Promise.all([oldFeed, oldTopic])
+  assert.equal(first.headers.get('Crow-Head'), String(after))
+  assert.equal(second.headers.get('Crow-Signal'), 'timeout')
+  assert.equal(await Promise.race([peer, other, nextTopic, nextFeed, delay(80)]), 'pending')
+  for (const key of [topic, otherTopic]) {
+    const response = await fetch(root + key, { method: 'POST',
+      headers: { Authorization: 'Bearer ' + process.env.SIGNAL_TOKEN } })
+    assert.equal(response.status, 204)
+  }
+  for (const response of await Promise.all([peer, other, nextTopic])) {
+    assert.equal(response.headers.get('Crow-Signal'), 'changed')
+  }
+  const item = root + 'items/' + hash(randomUUID())
+  const { seq } = await (await fetch(item, { method: 'PUT',
+    headers: { ...headers, 'Crow-Workspace': workspace, 'If-None-Match': '*' },
+    body: JSON.stringify({ path: 'wait.md', text: 'again', assets: {} }),
+  })).json()
+  assert.equal((await nextFeed).headers.get('Crow-Head'), String(seq))
+  assert.equal((await fetch(item, { method: 'DELETE',
+    headers: { ...headers, 'Crow-Workspace': workspace, 'If-Match': '"' + seq + '"' },
+  })).status, 200)
+})

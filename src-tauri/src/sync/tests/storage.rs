@@ -255,6 +255,10 @@ fn only_the_active_automatic_profile_can_start_a_listener() -> Result<()> {
 
 #[test]
 fn version_service_can_omit_notifications_without_breaking_sync() -> Result<()> {
+    let id = remote::listener("one");
+    assert!(is_hash(&id));
+    assert_eq!(id, remote::listener("one"));
+    assert_ne!(id, remote::listener("two"));
     let fixture = Fixture::start()?;
     let server = |name: &str| {
         Remote::new(

@@ -32,7 +32,7 @@ export function RelaySettings({ cloud }: { cloud: CloudSync }) {
           void cloud.relay({ kind: 'enable', url: String(data.get('relayUrl')), token: String(data.get('relayToken')) }, setUrl)
         }}>
           <fieldset disabled={cloud.busy}>
-            <p>选填。各端连接同一通知服务，提交后即可提醒其他设备。只发送提交标记的指纹，未配置时定时检查。</p>
+            <p>选填。各端连接同一通知服务，提交后即可提醒其他设备。不发送笔记内容或存储密钥。未配置时定时检查。</p>
             <label>通知服务地址
               <Input {...plain} type="url" name="relayUrl" required placeholder="https://…workers.dev" />
             </label>
