@@ -19,6 +19,9 @@
 - **富文本与图标**：`@milkdown/crepe ^7.23.0`（含 ProseMirror / remark）, `lucide-react ^1.72.0`
 - **样式**：融合版沿用 shadcn/ui Maia 基础组件源码（Base UI + Tailwind CSS 4），由 Vite 插件编译。应用布局、主题与编辑器样式保留在 `src/styles/app.css`。
 - **编辑器光标**。正文与代码块使用浏览器原生插入光标。在相邻内容块之间定位时，编辑器临时提供可输入的空段落。序列化和变更检测排除该空段落，草稿记录原文中的位置。已有空段落照常保留。
+- **列表 Markdown**。桌面列表的普通文档、已有草稿和只读文档沿用同一个 Milkdown 编辑视图。正文排版参照 T3 Code 的文件预览，代码块复用 Crepe 内置的 CodeMirror。换行和复制只作用于视图与剪贴板，工具放在正文模型之外。编辑、撤销与保存继续使用原来的 ProseMirror 文档。
+  - [ListMarkdownTools](src/components/ListMarkdownTools.tsx) 把操作按钮挂在代码块与表格的非正文区域。复制读取 CodeMirror 文本或 ProseMirror 表格节点，避免混入按钮和拖动控件。[markdownCode](src/lib/markdownCode.ts) 复用按需加载的语言解析器，切换主题只更新颜色变量。
+  - 排版和图标参照 T3 Code `bc0f04da94f6` 的 `FileMarkdownPreview`、`ChatMarkdown` 与 `index.css`。来源与许可见 [T3 Code](public/licenses/t3-code.txt)、[Pierre](public/licenses/pierre-trees.txt) 和 [Lucide](public/licenses/lucide.txt)。本机无需安装 T3 Code 或连接其服务。
 
 ### iOS 入口
 

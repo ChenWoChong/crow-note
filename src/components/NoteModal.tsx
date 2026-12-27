@@ -593,6 +593,7 @@ export function NoteModal({
                 />
               ) : (
                 <NoteMilkdown
+                  listPage={embedded}
                   ref={editorRef}
                   onFormatChange={setFormat}
                   initialValue={content}

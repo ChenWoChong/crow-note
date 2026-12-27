@@ -47,6 +47,37 @@
   --cn-text-secondary: #555e69;
   --cn-text-muted: #747d88;
   --cn-link: #0b68c9;
+  /* T3 Code's file preview, scoped to Markdown documents in the desktop list. */
+  --cn-md-font: -apple-system, BlinkMacSystemFont, 'Inter Variable', 'Segoe UI', system-ui, sans-serif;
+  --cn-md-mono: ui-monospace, 'SF Mono', 'SFMono-Regular', Menlo, Consolas, 'Liberation Mono', monospace;
+  --cn-md-ink: oklch(21% .006 285.885);
+  --cn-md-diagram-paper: var(--cn-bg);
+  --cn-md-muted: oklch(55.2% .016 285.938);
+  --cn-md-link: oklch(48.8% .243 264.376);
+  --cn-md-line: oklch(92% .004 286.32);
+  --cn-md-rule: var(--cn-md-line);
+  --cn-md-code-frame: color-mix(in oklab, var(--cn-md-line) 70%, transparent);
+  --cn-md-code-paper: oklch(98.5% 0 0);
+  --cn-md-code-ink: #0a0a0a;
+  --cn-md-keyword: #b12251;
+  --cn-md-name: #8f4e17;
+  --cn-md-function: #693acf;
+  --cn-md-type: #912ba7;
+  --cn-md-parameter: var(--cn-md-punctuation);
+  --cn-md-constant: #735b02;
+  --cn-md-number: #0b5267;
+  --cn-md-string: #106a2b;
+  --cn-md-operator: #006781;
+  --cn-md-punctuation: #4b4b4b;
+  --cn-md-comment: #5c5c5c;
+  --cn-md-icon-blue: #1a85d4;
+  --cn-md-icon-cyan: #1ca1c7;
+  --cn-md-icon-gold: #d5a910;
+  --cn-md-icon-green: #199f43;
+  --cn-md-icon-orange: #d47628;
+  --cn-md-icon-red: #d52c36;
+  --cn-md-icon-purple: #a631be;
+  --cn-md-icon-pink: #d32a61;
 
   --cn-primary: #00ae70;
   --cn-strong: #007f52;
@@ -139,6 +170,34 @@
   --cn-text-secondary: #b5bbb7;
   --cn-text-muted: #969e99;
   --cn-link: #82bfff;
+  --cn-md-ink: oklch(97% 0 0);
+  --cn-md-diagram-paper: var(--cn-md-ink);
+  --cn-md-muted: oklch(70.8% 0 0);
+  --cn-md-link: oklch(70.7% .165 254.624);
+  --cn-md-line: rgb(255 255 255 / 8%);
+  --cn-md-rule: var(--cn-md-muted);
+  --cn-md-code-frame: transparent;
+  --cn-md-code-paper: rgb(255 255 255 / 3.52%);
+  --cn-md-code-ink: #fafafa;
+  --cn-md-keyword: #ff678d;
+  --cn-md-name: #ffa359;
+  --cn-md-function: #9d6afb;
+  --cn-md-type: #d568ea;
+  --cn-md-parameter: #a3a3a3;
+  --cn-md-constant: #ffd452;
+  --cn-md-number: #68cdf2;
+  --cn-md-string: #5ecc71;
+  --cn-md-operator: #08c0ef;
+  --cn-md-punctuation: #636363;
+  --cn-md-comment: #737373;
+  --cn-md-icon-blue: #69b1ff;
+  --cn-md-icon-cyan: var(--cn-md-number);
+  --cn-md-icon-gold: var(--cn-md-constant);
+  --cn-md-icon-green: var(--cn-md-string);
+  --cn-md-icon-orange: var(--cn-md-name);
+  --cn-md-icon-red: #ff6762;
+  --cn-md-icon-purple: var(--cn-md-type);
+  --cn-md-icon-pink: var(--cn-md-keyword);
 
   --cn-primary: #40d89a;
   --cn-strong: #5adfa8;
@@ -3076,6 +3135,268 @@ body,
 .cn-editor-page .milkdown-code-block .cm-gutters { color: var(--cn-text-muted); }
 .cn-editor-page .milkdown-code-block .cm-scroller { font: 14px/24px var(--cn-mono); }
 
+/* Adapted from T3 Code bc0f04da94f6, apps/web/src/index.css (MIT).
+   FileMarkdownPreview uses a centered 56rem column with 1.5rem inset.
+   Leave the scrollbar, outline and toolbars at the edge of the window. */
+.cn-editor-page :is(.cn-modal-scroll, .cn-composer-body):has(.cn-list-markdown) {
+  --cn-md-inset: max(1.5rem, (100% - 53rem) / 2);
+  padding-inline: var(--cn-md-inset) max(68px, var(--cn-md-inset));
+}
+@container (max-width: 780px) {
+  .cn-editor-page :is(.cn-modal-scroll, .cn-composer-body):has(.cn-list-markdown) { padding-right: 50px; }
+}
+
+.cn-editor-page .cn-list-markdown .milkdown .ProseMirror {
+  font: 400 .875rem/1.625 var(--cn-md-font);
+  /* Use system glyph metrics for mixed CJK/Latin text. Keep the page's lang. */
+  -webkit-locale: auto;
+  color: color-mix(in oklab, var(--cn-md-ink) 90%, transparent);
+  padding: 0 !important;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+
+  :is(p, ul[data-spread], ol, blockquote, .milkdown-table-block, .milkdown-code-block, .milkdown-image-block) {
+    margin: .65rem 0;
+  }
+  :is(h1, h2, h3, h4, h5, h6) {
+    margin: 1.25rem 0 .5rem;
+    color: var(--cn-md-ink);
+    font: 600 .875rem/1.3 var(--cn-md-font);
+  }
+  h1 { font-size: 1.25rem; }
+  h2 { font-size: 1.125rem; }
+  h3 { font-size: 1rem; }
+  h6 { color: var(--cn-md-muted); }
+  strong { font-weight: 700; }
+  :not(pre) > code {
+    display: inline;
+    box-decoration-break: clone;
+    -webkit-box-decoration-break: clone;
+    background: color-mix(in srgb, var(--cn-md-ink) 10%, transparent);
+    color: var(--cn-md-ink);
+    border: 1px solid transparent;
+    border-radius: var(--cn-radius-tool);
+    padding: .1em .35em;
+    font: 400 .85em/1.625 var(--cn-md-mono);
+  }
+  a {
+    color: var(--cn-md-link);
+    text-decoration: none;
+  }
+  a:is([href^="https://" i], [href^="http://" i]):not(:has(img))::before {
+    content: "";
+    display: inline-block;
+    width: 14px;
+    height: 14px;
+    margin-inline: .25em .2em;
+    vertical-align: -.125em;
+    background: currentColor;
+    mask: url('/markdown/globe.svg') center / contain no-repeat;
+  }
+  a:is(:hover, :focus-visible):not(:has(img)) {
+    background: radial-gradient(circle, currentColor .75px, transparent 1px) 0 100% / 4px 2px repeat-x;
+  }
+  blockquote {
+    padding-inline-start: .8rem;
+    border-inline-start: 2px solid color-mix(in srgb, currentColor 35%, transparent);
+  }
+  blockquote::before { content: none; }
+  .milkdown-image-block > .image-wrapper {
+    margin-inline: 0;
+    min-width: 0;
+    max-width: 100%;
+    img { min-height: 0; object-fit: contain; }
+  }
+  /* Crepe paints the selection over the image after the first click. */
+  .milkdown-image-block.selected > .image-wrapper::before { pointer-events: none; }
+  img { max-width: min(100%, 30rem); max-height: 30rem; border-radius: 0; }
+  hr {
+    height: 1px;
+    margin: 0;
+    padding: 0;
+    background: var(--cn-md-rule);
+  }
+
+  /* Crepe uses a flex row for each list marker. Native markers keep nested
+     counters and wide ordinals aligned without putting labels in the text. */
+  :is(ul[data-spread], ol) { padding-inline-start: 1.25rem; }
+  ul[data-spread] { list-style-type: disc; }
+  ul ul[data-spread] { list-style-type: circle; }
+  ul ul ul[data-spread] { list-style-type: square; }
+  ol {
+    --cn-md-list-gutter: 1.25rem;
+    padding-inline-start: var(--cn-md-list-gutter);
+    list-style-type: decimal;
+  }
+  ol ol { list-style-type: lower-alpha; }
+  ol ol ol { list-style-type: lower-roman; }
+  .milkdown-list-item-block { display: list-item; }
+  .milkdown-list-item-block::marker { font-variant-numeric: tabular-nums; }
+  .milkdown-list-item-block + .milkdown-list-item-block { margin-top: .25rem; }
+  :is(ul, ol)[data-spread='true'] > .milkdown-list-item-block + .milkdown-list-item-block,
+  .milkdown-list-item-block:has(> li > .children > .content-dom > :is(ol, ul):last-child)
+    + .milkdown-list-item-block { margin-top: .65rem; }
+  li.list-item { display: block; position: relative; }
+  .label-wrapper { display: none; }
+  .milkdown-list-item-block:has(> li > .label-wrapper :is(.checked, .unchecked)) {
+    list-style: none;
+    padding-inline-start: 2px;
+    & > li > .label-wrapper {
+      display: flex;
+      position: absolute;
+      inset-inline-start: calc(-1.25rem - 2px);
+      width: 1rem;
+      height: 1.625em;
+    }
+  }
+  .label-wrapper .label { width: 1rem; height: 1rem; padding: 0; }
+  .label-wrapper svg { width: 1rem; height: 1rem; }
+  :is(ul, ol)[data-spread='false'] > .milkdown-list-item-block > li > .children > .content-dom > p {
+    margin: 0;
+  }
+  & > :first-child, .content-dom > :first-child { margin-top: 0; }
+  & > :last-child, .content-dom > :last-child { margin-bottom: 0; }
+
+  .milkdown-table-block {
+    .table-wrapper { max-width: 100%; overflow-x: auto; scrollbar-width: thin; }
+    table {
+      width: 100%;
+      table-layout: auto;
+      border-collapse: collapse;
+      word-break: normal;
+      overflow-wrap: normal;
+      font: inherit;
+    }
+    :is(th, td) {
+      max-width: 24rem;
+      min-width: 0;
+      border: 0;
+      border-bottom: 1px solid color-mix(in srgb, var(--cn-md-line) 60%, transparent);
+      background: transparent;
+      padding: .45rem .75rem;
+      text-wrap: pretty;
+      text-align: start;
+      vertical-align: top;
+      overflow-wrap: break-word;
+    }
+    th { padding-block: .55rem; font-weight: 600; }
+    :is(th, td):first-child { padding-inline-start: 0; }
+    :is(th, td):last-child { padding-inline-end: 0; }
+    :is(th, td) p { margin: 0; }
+  }
+}
+
+/* Black labels in transparent SVG diagrams need a light surface at any zoom. */
+:is(.cn-list-markdown .milkdown-image-block, .cn-app:has(.cn-list-markdown) + .cn-preview .cn-preview-frame)
+  img:is([src$='.svg' i], [src*='.svg?' i], [src*='.svg#' i], [src^='data:image/svg+xml' i]) {
+  background: var(--cn-md-diagram-paper);
+  border-radius: var(--cn-radius-panel);
+}
+
+.cn-editor-page .cn-list-markdown .milkdown .milkdown-code-block {
+  background: var(--cn-md-code-paper);
+  border: 1px solid var(--cn-md-code-frame);
+  border-radius: var(--cn-radius-panel);
+  padding: 0;
+  line-height: 1.375;
+  word-break: normal;
+  .tools {
+    position: relative;
+    inset: auto;
+    height: 30px;
+    padding: 6px 6px 0 12px;
+    color: color-mix(in srgb, var(--cn-md-ink) 72%, transparent);
+  }
+  .tools .language-button {
+    margin: 0;
+    opacity: 1;
+    padding: 0;
+    max-width: 65%;
+    background: transparent;
+    color: inherit;
+    font: 400 11px/16px var(--cn-md-mono);
+    gap: 2px;
+  }
+  .tools .language-button:has(.cn-language-icon):not(:hover, :focus-visible, [data-expanded='true']) {
+    font-size: 0;
+  }
+  .tools .language-button .cn-language-icon {
+    order: -1;
+    width: 14px;
+    height: 14px;
+    color: var(--cn-md-icon-blue);
+    &:is([data-language='go'], [data-language='react']) { color: var(--cn-md-icon-cyan); }
+    &[data-language='javascript'] { color: var(--cn-md-icon-gold); }
+    &:is([data-language='css'], [data-language='php']) { color: var(--cn-md-function); }
+    &:is([data-language='bash'], [data-language='vue'], [data-language='markdown']) { color: var(--cn-md-icon-green); }
+    &:is([data-language='rust'], [data-language='swift'], [data-language='html'], [data-language='json'],
+         [data-language='java'], [data-language='xml']) { color: var(--cn-md-icon-orange); }
+    &:is([data-language='ruby'], [data-language='yml'], [data-language='toml']) { color: var(--cn-md-icon-red); }
+    &:is([data-language='database'], [data-language='csharp']) { color: var(--cn-md-icon-purple); }
+    &:is([data-language='kotlin'], [data-language='sass']) { color: var(--cn-md-icon-pink); }
+  }
+  .expand-icon { opacity: 0; }
+  .language-button:is(:hover, :focus-visible, [data-expanded='true']) .expand-icon { opacity: 1; }
+  .language-picker { right: auto; padding-top: 4px; }
+  .tools .copy-button, .cm-gutters { display: none; }
+  .cm-editor, .cm-activeLine { background: transparent; }
+  .cm-editor, .milkdown-code-block-placeholder { color: var(--cn-md-code-ink); }
+  .cm-scroller, .milkdown-code-block-placeholder {
+    font: 400 13px/1.375 var(--cn-md-mono);
+    scrollbar-width: thin;
+  }
+  .cm-content { padding-block: .8rem; }
+  .cm-line { padding-inline: .9rem; }
+  .milkdown-code-block-placeholder {
+    padding: calc(.8rem + 30px) .9rem .8rem;
+    background: none;
+    code { font: inherit; background: none; color: inherit; }
+  }
+  &[data-nowrap] .milkdown-code-block-placeholder { white-space: pre; overflow-x: auto; }
+  .cn-syntax-keyword { color: var(--cn-md-keyword); }
+  .cn-syntax-name { color: var(--cn-md-name); }
+  .cn-syntax-function { color: var(--cn-md-function); }
+  .cn-syntax-type { color: var(--cn-md-type); }
+  .cn-syntax-parameter { color: var(--cn-md-parameter); }
+  .cn-syntax-constant { color: var(--cn-md-constant); }
+  .cn-syntax-number { color: var(--cn-md-number); }
+  .cn-syntax-string { color: var(--cn-md-string); }
+  .cn-syntax-operator { color: var(--cn-md-operator); }
+  .cn-syntax-punctuation { color: var(--cn-md-punctuation); }
+  .cn-syntax-comment { color: var(--cn-md-comment); }
+}
+
+.cn-editor-page .cn-list-markdown .milkdown .ProseMirror .cn-markdown-actions {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 2px;
+  user-select: none;
+  & > [data-slot='button'] {
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    border-radius: var(--cn-radius-panel);
+    opacity: 1;
+    color: var(--cn-md-muted);
+    background: transparent;
+    &[aria-pressed='true'] { color: var(--cn-md-ink); background: var(--cn-md-code-paper); }
+    &:is(:hover, :focus-visible, [aria-expanded='true']) {
+      color: var(--cn-md-ink);
+      background: var(--cn-hover);
+    }
+    &:focus-visible { outline: 1px solid var(--cn-primary); }
+    svg { width: 12px; height: 12px; fill: none; stroke: currentColor; }
+  }
+  .cn-popover {
+    inset: auto 0 calc(100% + 4px) auto;
+    white-space: normal;
+  }
+}
+
+.cn-list-markdown .milkdown-table-block > .cn-markdown-actions { margin: 2px -4px 0; }
+
 .cn-document-status {
   position: absolute;
   inset: auto 0 0;
@@ -3083,6 +3404,11 @@ body,
   pointer-events: none;
   font-size: 12px;
   color: var(--cn-text-muted);
+}
+/* Keep the word count below the scrollable text even in a narrow split. */
+.cn-document:has(.cn-list-markdown) > .cn-document-status {
+  position: relative;
+  flex: none;
 }
 .cn-document-status span {
   display: inline-block;
@@ -3121,7 +3447,7 @@ body,
   .cn-document-actions [data-slot='button'][data-size='icon'] { width: 30px; }
   .cn-document-actions [data-slot='button'][data-size='icon'] svg { width: 16px; height: 16px; }
   .cn-editor-page .cn-document-title { font-size: 26px; line-height: 38px; }
-  .cn-editor-page .cn-document:has(.cn-outline) > :is(.cn-modal-scroll, .cn-composer-body) { padding-right: 42px; }
+  .cn-editor-page .cn-document:has(.cn-outline) > :is(.cn-modal-scroll, .cn-composer-body):not(:has(.cn-list-markdown)) { padding-right: 42px; }
 }
 
 /* Keep the scroll gutter stable when feedback appears. */

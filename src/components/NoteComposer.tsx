@@ -568,6 +568,7 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
               ) : (
                 <NoteMilkdown
                   ref={editorRef}
+                  listPage={listPage}
                   onFormatChange={setFormat}
                   notePath={draft.path}
                   initialValue={content}
