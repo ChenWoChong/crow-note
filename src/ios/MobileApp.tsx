@@ -6,12 +6,12 @@ import { hasCardContent, stripMarkdownSyntax } from '../lib/notes'
 import type { Note } from '../types/note'
 import { Notice } from './Controls'
 import { feedback, openNoteLink, usePhoneAppearance } from './device'
+import { Editor } from './Editor'
 import { Feed } from './Feed'
 import { PhotoViewer } from './Photos'
 import type { Draft } from './useDraft'
 import { useViewport } from './useViewport'
 
-type EditorModule = typeof import('./Editor')
 type Writing = { note?: Note; initial: Draft }
 
 export function MobileApp() {
@@ -21,14 +21,7 @@ export function MobileApp() {
   const root = useViewport()
   const [writing, setWriting] = useState<Writing | null>(null)
   const [picture, setPicture] = useState('')
-  const [module, setModule] = useState<EditorModule | null>()
-  const Editor = module?.Editor
   usePhoneAppearance(appearance, vault.setTheme)
-
-  // WKWebView needs the editor ready within the gesture that starts a note.
-  useEffect(() => {
-    void import('./Editor').then(setModule, () => setModule(null))
-  }, [])
 
   // Ignore deep links left by the former category and search screens.
   // In particular, a hidden label must not be inherited by a new note.
@@ -73,18 +66,15 @@ export function MobileApp() {
           <h1>笔记</h1>
         </header>
         <Feed vault={vault} covered={!!writing} open={open} />
-        <div className="cn-ios-capture">
-          <button aria-label={draft ? '继续写' : '写笔记'} disabled={!vault.vaultPath || !Editor} onClick={start}>
+        {vault.vaultPath && <div className="cn-ios-capture">
+          <button aria-label={draft ? '继续写' : '写笔记'} onClick={start}>
             {draft && <strong>草稿</strong>}
             <span>{summary || '记下此刻的想法…'}</span>
             <i><SquarePen size={21} aria-hidden /></i>
           </button>
-        </div>
+        </div>}
       </div>
-      {module === null && <div className="cn-ios-notice" role="alert">
-        <span>编辑器载入失败</span><button onClick={() => window.location.reload()}>重新加载</button>
-      </div>}
-      {Editor && writing && <Editor {...writing} vault={vault} close={close} />}
+      {writing && <Editor {...writing} vault={vault} close={close} />}
       {picture && <PhotoViewer images={[picture]} index={0} resolved close={() => setPicture('')} />}
       <Notice vault={vault} />
     </div>

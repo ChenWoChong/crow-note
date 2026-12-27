@@ -1,12 +1,12 @@
 import { ChevronDown, ChevronUp, Pin } from 'lucide-react'
-import { lazy, memo, Suspense, useLayoutEffect, useRef, useState } from 'react'
+import { memo, useLayoutEffect, useRef, useState } from 'react'
+import { NoteMilkdown } from '../components/NoteMilkdown'
 import { clipPreviewControls, useMarkdownPreview } from '../hooks/useMarkdownPreview'
 import { dayKey } from '../lib/noteDate'
 import { getNoteSurface, stripMarkdownSyntax } from '../lib/notes'
 import type { Note } from '../types/note'
 import { Photos } from './Photos'
 
-const ReadOnlyMarkdown = lazy(() => import('../components/NoteMilkdown').then(module => ({ default: module.NoteMilkdown })))
 const maxPreview = 4096
 
 function noteTime(timestamp: number) {
@@ -78,12 +78,10 @@ export const NoteRow = memo(function NoteRow({ note, covered, open }: {
       {note.title && <h2 className="cn-ios-card-title">{note.title}</h2>}
       {hasBody && (
         <div className="cn-ios-brief" ref={bodyRef}>
-          {renderBody ? <div>
-            <Suspense fallback={<p>{plain}</p>}>
-              <ReadOnlyMarkdown key={note.path} mobile readOnly initialValue={markdown}
+          {renderBody
+            ? <NoteMilkdown key={note.path} mobile readOnly initialValue={markdown}
                 notePath={note.path} onChange={() => {}} />
-            </Suspense>
-          </div> : <p className="cn-ios-excerpt" aria-hidden>{plain}</p>}
+            : <p className="cn-ios-excerpt" aria-hidden>{plain}</p>}
         </div>
       )}
       {!note.title && !hasBody && !note.images.length && <p>{fallback}</p>}

@@ -201,6 +201,39 @@ final class CrowNoteUITests: XCTestCase {
         tap("返回笔记")
     }
 
+    func testFirstTouchAfterColdLaunch() {
+        for attempt in 0..<3 {
+            if attempt > 0 {
+                app.terminate()
+                launchWorkspace()
+            }
+            XCTAssertTrue(entry.isEnabled)
+            entry.tap()
+            let keys = keyboard()
+            XCTAssertTrue(app.textViews.firstMatch.exists)
+            tap("返回笔记")
+            XCTAssertTrue(entry.waitForExistence(timeout: 5))
+            XCTAssertTrue(keys.waitForNonExistence(timeout: 5))
+        }
+    }
+
+    func testLandscapeWriting() {
+        XCUIDevice.shared.orientation = .landscapeLeft
+        defer { XCUIDevice.shared.orientation = .portrait }
+        tap("写笔记")
+        let keys = keyboard()
+        app.typeText("沿着山路继续走")
+        waitForTypingLayout()
+        let line = app.staticTexts["沿着山路继续走"].firstMatch
+        XCTAssertTrue(line.waitForExistence(timeout: 5))
+        XCTAssertGreaterThanOrEqual(line.frame.minY, app.buttons["返回笔记"].frame.maxY - 1)
+        XCTAssertLessThanOrEqual(line.frame.maxY, keys.frame.minY + 1)
+        checkTarget(control("保存"))
+        capture("LandscapeWriting")
+        tap("保存")
+        XCTAssertTrue(entry.waitForExistence(timeout: 5))
+    }
+
     func testLongTextAndCaret() {
         tap("写笔记")
         let keys = keyboard()
