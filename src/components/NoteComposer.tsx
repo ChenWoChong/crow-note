@@ -43,7 +43,7 @@ import {
   markdownToChecklist,
 } from '../lib/notes'
 import { useCardPopover } from '../hooks/usePopover'
-import { focusToolbarFirstButton, formatShortcut, hasPrimaryModifier, isComposing } from '../lib/shortcuts'
+import { focusToolbarFirstButton, formatShortcut, hasPrimaryModifier, isComposing, isEditorMenuTarget } from '../lib/shortcuts'
 import type { SaveNotePayload } from '../types/note'
 import { ChecklistEditor } from './ChecklistEditor'
 import { FormatBar } from './FormatBar'
@@ -188,7 +188,7 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
     })
 
     const handleKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
-      if (isComposing(event.nativeEvent)) return
+      if (isComposing(event.nativeEvent) || isEditorMenuTarget(event.target)) return
       if (inline && event.currentTarget === event.target && (event.key === 'F2' || event.key === 'Enter')) {
         event.preventDefault()
         event.stopPropagation()
@@ -541,7 +541,7 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
             <DocumentToolbar editor={editorRef} format={format} checklist={isChecklist}
               onChecklist={toggleChecklist} onImage={() => imageInput.current?.click()} onFile={() => fileInput.current?.click()} />
           ) : !isChecklist && formatBarOpen && (
-            <FormatBar onAction={(action) => editorRef.current?.exec(action)} />
+            <FormatBar inCode={format?.inCode} onAction={(action) => editorRef.current?.exec(action)} />
           )}
 
           <div className="cn-document">
@@ -568,7 +568,6 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
               ) : (
                 <NoteMilkdown
                   ref={editorRef}
-                  listPage={listPage}
                   onFormatChange={setFormat}
                   notePath={draft.path}
                   initialValue={content}

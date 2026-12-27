@@ -30,7 +30,7 @@ import {
   isReminderOverdue,
   markdownToChecklist,
 } from '../lib/notes'
-import { focusToolbarFirstButton, formatShortcut, hasPrimaryModifier, isComposing } from '../lib/shortcuts'
+import { focusToolbarFirstButton, formatShortcut, hasPrimaryModifier, isComposing, isEditorMenuTarget } from '../lib/shortcuts'
 import type { Note, SaveNotePayload } from '../types/note'
 import { ChecklistEditor } from './ChecklistEditor'
 import { DocumentInfo, DocumentStatus, DocumentTitle, DocumentToolbar } from './DocumentToolbar'
@@ -289,7 +289,7 @@ export function NoteModal({
   }
 
   const handleModalKeyDownCapture = (event: ReactKeyboardEvent<HTMLDivElement>) => {
-    if (isComposing(event.nativeEvent) || (event.target as Element).closest('.cn-format-popover')) return
+    if (isComposing(event.nativeEvent) || isEditorMenuTarget(event.target)) return
     if (event.key === 'Escape' && !popover) {
       if (event.target instanceof Element && event.target.closest('.cn-outline')) return
       event.preventDefault()
@@ -593,7 +593,6 @@ export function NoteModal({
                 />
               ) : (
                 <NoteMilkdown
-                  listPage={embedded}
                   ref={editorRef}
                   onFormatChange={setFormat}
                   initialValue={content}

@@ -1,6 +1,6 @@
 import { HighlightStyle, LanguageDescription, LanguageSupport, LRLanguage, syntaxHighlighting } from '@codemirror/language'
 import { languages } from '@codemirror/language-data'
-import { Compartment } from '@codemirror/state'
+import { Compartment, EditorState } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'
 import { styleTags, Tag, tags } from '@lezer/highlight'
 
@@ -27,7 +27,7 @@ const roles = styleTags({
   'ParamList/VariableDefinition': parameter,
   'TypeAnnotation/":"': tags.keyword,
 })
-function listLanguage(description: LanguageDescription) {
+function markdownLanguage(description: LanguageDescription) {
   if (!['Go', 'JavaScript', 'JSX', 'TypeScript', 'TSX'].includes(description.name)) return description
   return LanguageDescription.of({
     name: description.name,
@@ -42,10 +42,15 @@ function listLanguage(description: LanguageDescription) {
 
 // A compartment is local to each EditorState. Never insert newlines to wrap code.
 const wrapping = new Compartment()
-export const listCodeConfig = {
-  languages: languages.map(listLanguage),
+export const markdownCodeConfig = {
+  languages: languages.map(markdownLanguage),
   theme: syntaxHighlighting(colors),
-  extensions: [wrapping.of(EditorView.lineWrapping)],
+  extensions: [
+    wrapping.of(EditorView.lineWrapping),
+    EditorView.editable.compute([EditorState.readOnly], state => !state.readOnly),
+    // Clicking read-only code must not hand Backspace to the underlying card.
+    EditorView.contentAttributes.of(view => view.state.readOnly ? { tabindex: '-1' } : null),
+  ],
 }
 
 export function codeView(block: HTMLElement) {

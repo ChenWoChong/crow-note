@@ -5,6 +5,7 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { isTextFormat } from '../lib/markdown'
 import { getColorLabel, getNoteSurface } from '../lib/notes'
 import { formatShortcut, hasPrimaryModifier, isComposing } from '../lib/shortcuts'
 import type { EditorFormat, NoteEditorHandle, NoteFormatAction } from './NoteMilkdown'
@@ -176,7 +177,7 @@ export function DocumentToolbar({ editor, format, checklist, onChecklist, onImag
     return (
       <Button key={action} size={inMenu ? 'sm' : 'icon'} variant="ghost"
         className={inMenu ? 'cn-menu-item' : 'cn-format-btn'} title={formatShortcut(title)} aria-label={formatShortcut(title)}
-        aria-pressed={active} disabled={disabled}
+        aria-pressed={active} disabled={disabled || (format?.inCode && isTextFormat(action))}
         onClick={event => {
           if (!inMenu) trigger.current = event.currentTarget
           run(action)

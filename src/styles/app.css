@@ -47,7 +47,7 @@
   --cn-text-secondary: #555e69;
   --cn-text-muted: #747d88;
   --cn-link: #0b68c9;
-  /* T3 Code's file preview, scoped to Markdown documents in the desktop list. */
+  /* T3 Code's Markdown palette for desktop cards and documents. */
   --cn-md-font: -apple-system, BlinkMacSystemFont, 'Inter Variable', 'Segoe UI', system-ui, sans-serif;
   --cn-md-mono: ui-monospace, 'SF Mono', 'SFMono-Regular', Menlo, Consolas, 'Liberation Mono', monospace;
   --cn-md-ink: oklch(21% .006 285.885);
@@ -310,6 +310,11 @@ body,
 
 .cn-app:has(.cn-sidebar-panel.is-hover-overlay) {
   --cn-sidebar-visible: var(--cn-sidebar-open);
+}
+
+.cn-app[data-split='false']:has(.cn-workspace[data-page='false']) {
+  .cn-header, .cn-workspace { background: var(--cn-card-canvas); }
+  .cn-view-switch { background: var(--cn-chip-bg); }
 }
 
 .cn-app[data-resizing='true'] {
@@ -805,10 +810,6 @@ body,
   min-height: 0;
 }
 
-.cn-app[data-split='false'] .cn-workspace[data-page='false'] {
-  background: var(--cn-card-canvas);
-}
-
 .cn-composer-frame {
   position: relative;
   padding: 16px 32px 22px;
@@ -1207,6 +1208,8 @@ body,
   padding: 0 1px;
 }
 
+::highlight(cn-search) { background-color: var(--cn-focus); }
+
 /* Composer */
 .cn-composer-wrap {
   flex: none;
@@ -1546,18 +1549,22 @@ body,
   color: var(--cn-text);
 }
 
-.cn-milkdown-host .milkdown-list-item-block {
+.cn-milkdown-host .milkdown-list-item-block,
+.cn-markdown .milkdown-toolbar {
   --crepe-color-outline: var(--cn-copy);
 }
 
 .cn-milkdown-host .milkdown .ProseMirror {
-  padding: 4px 0 8px !important;
   min-height: 44px;
   outline: none;
+  caret-color: auto;
+}
+
+:where(.cn-ios) .cn-milkdown-host .milkdown .ProseMirror {
+  padding: 4px 0 8px !important;
   font-size: 16px;
   line-height: 28px;
   color: var(--cn-text);
-  caret-color: auto;
 }
 
 /* Milkdown installs CodeMirror's drawSelection even without basicSetup.
@@ -1570,33 +1577,36 @@ body,
   display: none;
 }
 
-.cn-milkdown-host .milkdown .ProseMirror > *:first-child {
+:where(.cn-ios) .cn-milkdown-host .milkdown .ProseMirror > *:first-child {
   margin-top: 0;
 }
 
 .cn-milkdown-host .milkdown .ProseMirror p {
-  margin: 0 0 6px;
   padding: 0;
   font: inherit;
 }
 
-.cn-milkdown-host .milkdown .ProseMirror p:last-child {
+:where(.cn-ios) .cn-milkdown-host .milkdown .ProseMirror p {
+  margin: 0 0 6px;
+}
+
+:where(.cn-ios) .cn-milkdown-host .milkdown .ProseMirror p:last-child {
   margin-bottom: 0;
 }
 
-.cn-milkdown-host .milkdown .ProseMirror h1 {
+:where(.cn-ios) .cn-milkdown-host .milkdown .ProseMirror h1 {
   font-size: 20px;
   line-height: 1.35;
   margin: 6px 0;
 }
 
-.cn-milkdown-host .milkdown .ProseMirror h2 {
+:where(.cn-ios) .cn-milkdown-host .milkdown .ProseMirror h2 {
   font-size: 17px;
   line-height: 1.4;
   margin: 4px 0;
 }
 
-.cn-milkdown-host .milkdown .ProseMirror a {
+:where(.cn-ios) .cn-milkdown-host .milkdown .ProseMirror a {
   color: var(--cn-link);
 }
 
@@ -1787,10 +1797,6 @@ body,
   max-height: none;
 }
 
-:is(.cn-card, .is-inline) .cn-milkdown-host {
-  overflow-x: auto;
-}
-
 .cn-card-editing {
   color: var(--cn-strong);
   margin-bottom: 6px;
@@ -1937,25 +1943,25 @@ body,
   overflow: hidden;
 }
 
-.cn-card-body {
-  white-space: pre-wrap;
-  word-break: break-word;
+.cn-card[data-expanded='false'] .cn-card-body {
   max-height: 360px;
-  overflow: hidden;
-  line-break: strict;
+  overflow: clip;
+  &:empty { height: var(--cn-preview-height, 1.625rem); }
 }
 
-/* Reserve only the first line for the pin on untitled notes. */
-.cn-card-pin ~ .cn-card-inner > .cn-card-body:first-child::before {
+.cn-card-body .cn-markdown .milkdown .ProseMirror { min-height: 0; }
+.cn-card-body .cn-markdown-actions[inert] { visibility: hidden; }
+.cn-card-pin ~ .cn-card-inner > .cn-card-checklist:first-child > :first-child {
+  padding-right: 26px;
+}
+.cn-card-pin ~ .cn-card-inner > .cn-card-body:first-child .ProseMirror > :first-child:is(p,h1,h2,h3,h4,h5,h6)::before {
   content: '';
   float: right;
-  width: 28px;
+  width: 26px;
   height: 24px;
 }
-
-.cn-card-pin ~ .cn-card-inner > .cn-card-checklist:first-child > :first-child,
-.cn-card-pin ~ .cn-card-inner > .cn-milkdown-host:first-child {
-  padding-right: 26px;
+.cn-card-pin ~ .cn-card-inner > .cn-card-body:first-child .ProseMirror > :first-child:not(p,h1,h2,h3,h4,h5,h6) {
+  margin-right: 26px;
 }
 
 .cn-inline-link {
@@ -1979,7 +1985,6 @@ body,
   gap: 8px;
 }
 
-.cn-card-body,
 .cn-card-check-item {
   font-size: 14px;
   line-height: 24px;
@@ -2868,6 +2873,10 @@ body,
   color: var(--cn-text);
 }
 
+/* Keep Crepe's floating selection and link tools below the fixed menus. */
+.cn-editor-page .cn-document { isolation: isolate; }
+.cn-editor-page:has(.cn-format-popover) .milkdown-toolbar { visibility: hidden; }
+
 .cn-document-header,
 .cn-document-toolbar {
   position: relative;
@@ -3082,74 +3091,30 @@ body,
   border-radius: var(--cn-radius-pill);
 }
 
-.cn-editor-page .cn-milkdown-host .milkdown .ProseMirror {
+.cn-editor-page .cn-markdown .milkdown .ProseMirror {
   min-height: max(120px, 100vh - 390px);
-  font: 15px/26px var(--cn-font);
-  letter-spacing: normal;
-}
-
-.cn-editor-page .cn-milkdown-host .milkdown .ProseMirror p { margin-bottom: 10px; }
-.cn-editor-page .cn-milkdown-host .milkdown .ProseMirror :is(h1, h2, h3, h4, h5, h6) {
-  margin: 36px 0 8px;
-  padding: 0;
-  color: var(--cn-text);
-  font: 600 20px/1.55 var(--cn-font);
-}
-.cn-editor-page .cn-milkdown-host .milkdown .ProseMirror h1 { font-size: 26px; }
-.cn-editor-page .cn-milkdown-host .milkdown .ProseMirror h2 { font-size: 22px; }
-.cn-editor-page .cn-milkdown-host .milkdown .ProseMirror h4 { font-size: 18px; }
-.cn-editor-page .cn-milkdown-host .milkdown .ProseMirror :is(h5, h6) { font-size: 16px; }
-.cn-editor-page .cn-milkdown-host .milkdown .ProseMirror > :first-child { margin-top: 0; }
-.cn-editor-page .cn-milkdown-host .milkdown .ProseMirror :not(pre) > code {
-  color: var(--cn-text);
-  background: var(--cn-chip-bg);
-  border: 1px solid var(--cn-soft-line);
-  border-radius: var(--cn-radius-tool);
-  padding: 1px 4px;
-  font-family: var(--cn-mono);
 }
 .cn-editor-page .cn-milkdown-host .milkdown .crepe-placeholder::before {
   font-size: inherit;
   color: var(--cn-text-muted);
 }
 
-.cn-editor-page .milkdown .milkdown-code-block {
-  margin: 14px 0;
-  padding: 6px 10px 6px 4px;
-  background: var(--cn-bg);
-  border: 1px solid var(--cn-border);
-  border-radius: var(--cn-radius-tool);
-}
-.cn-editor-page .milkdown-code-block .tools {
-  position: absolute;
-  z-index: 1;
-  inset: 2px 6px auto auto;
-  gap: 6px;
-}
-.cn-editor-page .milkdown-code-block .language-picker { right: 0; }
-.cn-editor-page .milkdown-code-block .tools:focus-within button { opacity: 1; }
-.cn-editor-page .milkdown-code-block :is(.cm-editor, .cm-gutters, .cm-activeLine, .cm-activeLineGutter) {
-  background: var(--cn-bg);
-}
-.cn-editor-page .milkdown-code-block .cm-editor { color: var(--cn-text); }
-.cn-editor-page .milkdown-code-block .cm-gutters { color: var(--cn-text-muted); }
-.cn-editor-page .milkdown-code-block .cm-scroller { font: 14px/24px var(--cn-mono); }
-
 /* Adapted from T3 Code bc0f04da94f6, apps/web/src/index.css (MIT).
    FileMarkdownPreview uses a centered 56rem column with 1.5rem inset.
    Leave the scrollbar, outline and toolbars at the edge of the window. */
-.cn-editor-page :is(.cn-modal-scroll, .cn-composer-body):has(.cn-list-markdown) {
+.cn-editor-page :is(.cn-modal-scroll, .cn-composer-body):has(.cn-markdown) {
   --cn-md-inset: max(1.5rem, (100% - 53rem) / 2);
   padding-inline: var(--cn-md-inset) max(68px, var(--cn-md-inset));
 }
 @container (max-width: 780px) {
-  .cn-editor-page :is(.cn-modal-scroll, .cn-composer-body):has(.cn-list-markdown) { padding-right: 50px; }
+  .cn-editor-page :is(.cn-modal-scroll, .cn-composer-body):has(.cn-markdown) { padding-right: 50px; }
 }
 
-.cn-editor-page .cn-list-markdown .milkdown .ProseMirror {
+.cn-milkdown-host.cn-markdown .milkdown .ProseMirror {
   font: 400 .875rem/1.625 var(--cn-md-font);
   /* Use system glyph metrics for mixed CJK/Latin text. Keep the page's lang. */
   -webkit-locale: auto;
+  letter-spacing: normal;
   color: color-mix(in oklab, var(--cn-md-ink) 90%, transparent);
   padding: 0 !important;
   overflow-wrap: anywhere;
@@ -3160,6 +3125,7 @@ body,
   }
   :is(h1, h2, h3, h4, h5, h6) {
     margin: 1.25rem 0 .5rem;
+    padding: 0;
     color: var(--cn-md-ink);
     font: 600 .875rem/1.3 var(--cn-md-font);
   }
@@ -3284,16 +3250,17 @@ body,
     :is(th, td):last-child { padding-inline-end: 0; }
     :is(th, td) p { margin: 0; }
   }
+  &[contenteditable='false'] .milkdown-table-block .handle { display: none; }
 }
 
 /* Black labels in transparent SVG diagrams need a light surface at any zoom. */
-:is(.cn-list-markdown .milkdown-image-block, .cn-app:has(.cn-list-markdown) + .cn-preview .cn-preview-frame)
+:is(.cn-markdown .milkdown-image-block, .cn-app:has(.cn-markdown) + .cn-preview .cn-preview-frame)
   img:is([src$='.svg' i], [src*='.svg?' i], [src*='.svg#' i], [src^='data:image/svg+xml' i]) {
   background: var(--cn-md-diagram-paper);
   border-radius: var(--cn-radius-panel);
 }
 
-.cn-editor-page .cn-list-markdown .milkdown .milkdown-code-block {
+.cn-milkdown-host.cn-markdown .milkdown .milkdown-code-block {
   background: var(--cn-md-code-paper);
   border: 1px solid var(--cn-md-code-frame);
   border-radius: var(--cn-radius-panel);
@@ -3303,25 +3270,35 @@ body,
   .tools {
     position: relative;
     inset: auto;
+    gap: 4px;
     height: 30px;
     padding: 6px 6px 0 12px;
     color: color-mix(in srgb, var(--cn-md-ink) 72%, transparent);
   }
-  .tools .language-button {
+  .tools > :is(.language-button, .language-picker, .tools-button-group), .cm-gutters { display: none; }
+  .tools .cn-code-language {
+    display: flex;
+    align-items: center;
     margin: 0;
-    opacity: 1;
+    border: none;
     padding: 0;
-    max-width: 65%;
+    height: 24px;
+    min-width: 0;
+    max-width: calc(100% - 54px);
     background: transparent;
     color: inherit;
     font: 400 11px/16px var(--cn-md-mono);
     gap: 2px;
+    span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    svg { flex: none; }
+    &:focus-visible { outline: 1px solid var(--cn-primary); border-radius: var(--cn-radius-tool); }
+    &[aria-expanded='true'] > svg:last-child { transform: rotate(180deg); }
   }
-  .tools .language-button:has(.cn-language-icon):not(:hover, :focus-visible, [data-expanded='true']) {
-    font-size: 0;
+  button.cn-code-language { cursor: pointer; }
+  .cn-code-language:has(.cn-language-icon):not(:hover, :focus-visible, [aria-expanded='true']) {
+    & > span, & > svg:last-child { opacity: 0; }
   }
-  .tools .language-button .cn-language-icon {
-    order: -1;
+  .tools .cn-code-language .cn-language-icon {
     width: 14px;
     height: 14px;
     color: var(--cn-md-icon-blue);
@@ -3335,10 +3312,6 @@ body,
     &:is([data-language='database'], [data-language='csharp']) { color: var(--cn-md-icon-purple); }
     &:is([data-language='kotlin'], [data-language='sass']) { color: var(--cn-md-icon-pink); }
   }
-  .expand-icon { opacity: 0; }
-  .language-button:is(:hover, :focus-visible, [data-expanded='true']) .expand-icon { opacity: 1; }
-  .language-picker { right: auto; padding-top: 4px; }
-  .tools .copy-button, .cm-gutters { display: none; }
   .cm-editor, .cm-activeLine { background: transparent; }
   .cm-editor, .milkdown-code-block-placeholder { color: var(--cn-md-code-ink); }
   .cm-scroller, .milkdown-code-block-placeholder {
@@ -3366,7 +3339,7 @@ body,
   .cn-syntax-comment { color: var(--cn-md-comment); }
 }
 
-.cn-editor-page .cn-list-markdown .milkdown .ProseMirror .cn-markdown-actions {
+.cn-milkdown-host.cn-markdown .milkdown .ProseMirror .cn-markdown-actions {
   position: relative;
   display: flex;
   align-items: center;
@@ -3389,13 +3362,42 @@ body,
     &:focus-visible { outline: 1px solid var(--cn-primary); }
     svg { width: 12px; height: 12px; fill: none; stroke: currentColor; }
   }
-  .cn-popover {
-    inset: auto 0 calc(100% + 4px) auto;
-    white-space: normal;
-  }
 }
 
-.cn-list-markdown .milkdown-table-block > .cn-markdown-actions { margin: 2px -4px 0; }
+.cn-markdown .milkdown-table-block > .cn-markdown-actions { margin: 2px -4px 0; }
+
+.cn-markdown-positioner { z-index: 110; }
+.cn-markdown-positioner .cn-popover {
+  position: relative;
+  inset: auto;
+  max-height: min(340px, var(--available-height));
+  color: var(--cn-text);
+  font: 400 13px/1.4 var(--cn-font);
+  overflow: auto;
+  overscroll-behavior: contain;
+  .cn-menu-item[data-highlighted] { background: var(--cn-hover); outline: none; }
+}
+.cn-popover.cn-language-picker {
+  display: flex;
+  flex-direction: column;
+  width: min(240px, var(--available-width));
+  /* Keep the search box and first result still while filtering above a block. */
+  &[data-side='top'] { height: min(340px, var(--available-height)); }
+  input {
+    margin: 2px 8px 6px;
+    padding: 6px 9px;
+    border: 1px solid var(--cn-edge);
+    border-radius: var(--cn-radius-pill);
+    color: inherit;
+    background: var(--cn-bg);
+    font: inherit;
+    &:focus { outline: 1px solid var(--cn-primary); }
+  }
+  [role='listbox'] { overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+  [role='status']:not(:empty) { padding: 8px 12px; color: var(--cn-text-secondary); }
+  .cn-menu-item { justify-content: space-between; padding: 6px 10px; }
+  .cn-menu-item[data-selected] { color: var(--cn-strong); }
+}
 
 .cn-document-status {
   position: absolute;
@@ -3406,7 +3408,7 @@ body,
   color: var(--cn-text-muted);
 }
 /* Keep the word count below the scrollable text even in a narrow split. */
-.cn-document:has(.cn-list-markdown) > .cn-document-status {
+.cn-document:has(.cn-markdown) > .cn-document-status {
   position: relative;
   flex: none;
 }
@@ -3447,7 +3449,7 @@ body,
   .cn-document-actions [data-slot='button'][data-size='icon'] { width: 30px; }
   .cn-document-actions [data-slot='button'][data-size='icon'] svg { width: 16px; height: 16px; }
   .cn-editor-page .cn-document-title { font-size: 26px; line-height: 38px; }
-  .cn-editor-page .cn-document:has(.cn-outline) > :is(.cn-modal-scroll, .cn-composer-body):not(:has(.cn-list-markdown)) { padding-right: 42px; }
+  .cn-editor-page .cn-document:has(.cn-outline) > :is(.cn-modal-scroll, .cn-composer-body):not(:has(.cn-markdown)) { padding-right: 42px; }
 }
 
 /* Keep the scroll gutter stable when feedback appears. */

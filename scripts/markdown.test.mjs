@@ -5,8 +5,8 @@ import { highlightingFor, syntaxTree } from '@codemirror/language'
 import { EditorState } from '@codemirror/state'
 import { getStyleTags } from '@lezer/highlight'
 import { Schema } from '@milkdown/kit/prose/model'
-import { languageIcon, orderedListAttrs, tableCsv } from '../src/lib/listMarkdown.ts'
-import { listCodeConfig } from '../src/lib/markdownCode.ts'
+import { languageIcon, orderedListAttrs, tableCsv } from '../src/lib/markdown.ts'
+import { markdownCodeConfig } from '../src/lib/markdownCode.ts'
 
 test('numbered list gutters account for the starting ordinal and the longest marker', () => {
   const attrs = (order, childCount) => orderedListAttrs({ attrs: { order }, childCount })
@@ -46,8 +46,8 @@ test('code fence aliases select a bundled symbol and unknown languages keep the 
 
 test('editable code uses the language grammar to distinguish calls, parameters and types', async () => {
   async function tokens(alias, doc) {
-    const description = listCodeConfig.languages.find(language => language.alias.includes(alias))
-    const state = EditorState.create({ doc, extensions: [await description.load(), listCodeConfig.theme] })
+    const description = markdownCodeConfig.languages.find(language => language.alias.includes(alias))
+    const state = EditorState.create({ doc, extensions: [await description.load(), markdownCodeConfig.theme] })
     const result = new Map()
     syntaxTree(state).iterate({
       enter(node) {

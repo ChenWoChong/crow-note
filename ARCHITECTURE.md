@@ -19,8 +19,9 @@
 - **富文本与图标**：`@milkdown/crepe ^7.23.0`（含 ProseMirror / remark）, `lucide-react ^1.72.0`
 - **样式**：融合版沿用 shadcn/ui Maia 基础组件源码（Base UI + Tailwind CSS 4），由 Vite 插件编译。应用布局、主题与编辑器样式保留在 `src/styles/app.css`。
 - **编辑器光标**。正文与代码块使用浏览器原生插入光标。在相邻内容块之间定位时，编辑器临时提供可输入的空段落。序列化和变更检测排除该空段落，草稿记录原文中的位置。已有空段落照常保留。
-- **列表 Markdown**。桌面列表的普通文档、已有草稿和只读文档沿用同一个 Milkdown 编辑视图。正文排版参照 T3 Code 的文件预览，代码块复用 Crepe 内置的 CodeMirror。换行和复制只作用于视图与剪贴板，工具放在正文模型之外。编辑、撤销与保存继续使用原来的 ProseMirror 文档。
-  - [ListMarkdownTools](src/components/ListMarkdownTools.tsx) 把操作按钮挂在代码块与表格的非正文区域。复制读取 CodeMirror 文本或 ProseMirror 表格节点，避免混入按钮和拖动控件。[markdownCode](src/lib/markdownCode.ts) 复用按需加载的语言解析器，切换主题只更新颜色变量。
+- **桌面 Markdown**。卡片预览、展开阅读、原地编辑、输入草稿和全文共用 [NoteMilkdown](src/components/NoteMilkdown.tsx) 的 T3 Code 排版、列表、图片和 CodeMirror 配置。外层决定宽度、截断、工具栏和保存时机。只读与编辑沿用同一份 ProseMirror 文档结构，独立清单和 iPhone 保留各自的交互。
+  - [NoteCard](src/components/NoteCard.tsx) 只为展开卡和视口附近的折叠卡挂载正文。释放屏外预览前保留实测高度。搜索通过 CSS 高亮文本范围，保留原始文档和选区。只读视图拦截编辑事务，仍可选择文字和复制。
+  - [MarkdownTools](src/components/MarkdownTools.tsx) 把操作按钮挂在代码块与表格的非正文区域。语言与表格菜单用 Base UI 在滚动容器外定位。切换语言只修改目标代码块的语言属性，参与原有撤销与保存。换行和复制不改动笔记。复制读取 CodeMirror 文本或 ProseMirror 表格节点，避免混入按钮和拖动控件。[markdownCode](src/lib/markdownCode.ts) 复用按需加载的语言解析器，切换主题只更新颜色变量。
   - 排版和图标参照 T3 Code `bc0f04da94f6` 的 `FileMarkdownPreview`、`ChatMarkdown` 与 `index.css`。来源与许可见 [T3 Code](public/licenses/t3-code.txt)、[Pierre](public/licenses/pierre-trees.txt) 和 [Lucide](public/licenses/lucide.txt)。本机无需安装 T3 Code 或连接其服务。
 
 ### iOS 入口

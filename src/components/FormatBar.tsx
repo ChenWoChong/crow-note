@@ -1,3 +1,4 @@
+import { isTextFormat } from '../lib/markdown'
 import { formatShortcut } from '../lib/shortcuts'
 import {
   Bold,
@@ -17,6 +18,7 @@ import type { NoteFormatAction } from './NoteMilkdown'
 import { Button } from './ui/button'
 
 interface FormatBarProps {
+  inCode?: boolean
   onAction: (action: NoteFormatAction) => void
 }
 
@@ -35,7 +37,7 @@ const FORMAT_BUTTONS: { action: NoteFormatAction; title: string; icon: typeof Bo
   { action: 'clearFormat', title: '清除格式 (⌘\\)', icon: RemoveFormatting },
 ]
 
-export function FormatBar({ onAction }: FormatBarProps) {
+export function FormatBar({ inCode, onAction }: FormatBarProps) {
   return (
     <div
       className="cn-format-bar"
@@ -51,6 +53,7 @@ export function FormatBar({ onAction }: FormatBarProps) {
           className="cn-format-btn"
           title={formatShortcut(title)}
           aria-label={formatShortcut(title)}
+          disabled={inCode && isTextFormat(action)}
           onClick={() => onAction(action)}
         >
           <Icon size={15} />

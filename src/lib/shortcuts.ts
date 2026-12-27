@@ -77,6 +77,12 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
   },
 ]
 
+// A portalled menu can be visible for a frame before it receives focus.
+// During that frame Escape still belongs to it, not to the editor behind it.
+export function isEditorMenuTarget(target: EventTarget | null) {
+  return target instanceof Element && !!target.closest('.cn-popover, .cn-markdown [aria-expanded="true"]')
+}
+
 export function isComposing(event: KeyboardEvent): boolean {
   // WebKit can clear isComposing before the keydown that commits the candidate.
   return event.isComposing || event.keyCode === 229

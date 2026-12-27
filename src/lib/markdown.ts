@@ -16,6 +16,12 @@ export function languageIcon(language: string) {
   return icons.get(language.trim().toLowerCase())
 }
 
+// Both toolbars protect a code block from rich-text commands. Explicitly
+// picking a new block type in the paragraph menu is still allowed.
+export function isTextFormat(action: string) {
+  return ['bold', 'italic', 'underline', 'strike', 'code', 'link', 'clearFormat'].includes(action)
+}
+
 // ProseMirror's ordered list stores the start value and numbers consecutively.
 export function orderedListAttrs(node: Node) {
   const digits = String(Number(node.attrs.order) + node.childCount - 1).length

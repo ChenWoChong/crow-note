@@ -386,7 +386,25 @@ export function App() {
     const target = el.querySelector<HTMLElement>('.cn-entry-content') ?? el
     target.focus({ preventScroll: true })
     // The preview is still mounting. Scrolling its empty shell loses the reading position.
-    if (!returning) target.scrollIntoView({ block: 'nearest' })
+    if (returning) return
+    const reveal = () => target.scrollIntoView({ block: 'nearest' })
+    reveal()
+    // Home/End can jump past unmeasured previews. Follow only keyboard
+    // navigation while the card grid settles, never a user's next scroll.
+    const grid = target.closest('.cn-masonry')
+    if (!grid || !target.matches('.cn-card')) return
+    const resize = new ResizeObserver(reveal)
+    resize.observe(grid)
+    resize.observe(target)
+    const controller = new AbortController()
+    const stop = () => {
+      resize.disconnect()
+      controller.abort()
+    }
+    const options = { signal: controller.signal, capture: true, passive: true }
+    target.addEventListener('blur', stop, options)
+    for (const type of ['wheel', 'pointerdown', 'keydown']) window.addEventListener(type, stop, options)
+    return stop
   }, [focusedNoteId])
 
   useEffect(() => {

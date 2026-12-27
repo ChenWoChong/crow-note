@@ -21,7 +21,6 @@ import {
   getNoteSurface,
   markdownToChecklist,
   parseChecklist,
-  stripMarkdownSyntax,
 } from '../lib/notes'
 import type { Note, SaveNotePayload } from '../types/note'
 import { NoteMoreMenu, type NotePanel } from './NotePopovers'
@@ -57,11 +56,15 @@ interface NoteCardProps {
 
 const cardControls = 'a, button, input, img, [role="checkbox"], .cn-chip, .cn-popover, .cn-card-action-rail, .cn-card-links'
 
+function searchPattern(needle: string) {
+  const escaped = needle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  return new RegExp(`(${escaped})`, 'gi')
+}
+
 function highlightText(text: string, query: string): ReactNode {
   const needle = query.trim()
   if (!needle) return text
-  const escaped = needle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-  const parts = text.split(new RegExp(`(${escaped})`, 'gi'))
+  const parts = text.split(searchPattern(needle))
   return parts.map((part, idx) =>
     part.toLowerCase() === needle.toLowerCase() ? (
       <mark key={idx} className="cn-search-highlight">
@@ -73,7 +76,7 @@ function highlightText(text: string, query: string): ReactNode {
   )
 }
 
-function renderInlineTextWithLinks(text: string, query: string) {
+function renderChecklistText(text: string, query: string) {
   const parts = text.split(/(https?:\/\/[^\s)>"'\]`]+)/g)
   return parts.map((part, idx) => {
     if (/^https?:\/\//.test(part)) {
@@ -119,6 +122,107 @@ export const CardLinks = memo(function CardLinks({ title, content }: { title: st
   )
 })
 
+function useCardPreview(note: Note, expanded: boolean, editing: boolean, searchQuery: string) {
+  const [clipped, setClipped] = useState(false)
+  const [nearby, setNearby] = useState(false)
+
+  const cardRef = useRef<HTMLElement>(null)
+  const bodyRef = useRef<HTMLDivElement>(null)
+
+  const previousExpanded = useRef(expanded)
+  useEffect(() => {
+    if (previousExpanded.current !== expanded) {
+      // A card at the right edge can move to the next row to fit both columns.
+      cardRef.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+      previousExpanded.current = expanded
+    }
+  }, [expanded])
+
+  // Keep full editors off the scroll path for large vaults. Retain measured
+  // heights when releasing a preview so the masonry rows stay in place.
+  const hasBody = !note.isChecklist && Boolean(note.content)
+  useLayoutEffect(() => {
+    const body = bodyRef.current
+    if (!body) return
+    const observer = new IntersectionObserver(entries => {
+      const visible = entries.at(-1)?.isIntersecting ?? false
+      if (!visible && body.firstElementChild) {
+        if (body.matches(':focus-within') || window.getSelection()?.containsNode(body, true)) return
+        body.style.setProperty('--cn-preview-height', `${body.getBoundingClientRect().height}px`)
+      }
+      setNearby(visible)
+    }, { root: body.closest('.cn-main'), rootMargin: '600px 0px' })
+    observer.observe(body)
+    return () => observer.disconnect()
+  }, [hasBody])
+
+  // Highlight rendered text, including CodeMirror, without mutating either
+  // editor's DOM or putting a mark in the Markdown.
+  useEffect(() => {
+    const body = bodyRef.current
+    const needle = searchQuery.trim()
+    if (!body || !needle || !CSS.highlights || !(expanded || nearby)) return
+    const matches = CSS.highlights.get('cn-search') ?? new Highlight()
+    CSS.highlights.set('cn-search', matches)
+    const pattern = searchPattern(needle)
+    const ranges: Range[] = []
+    const clear = () => {
+      for (const range of ranges) matches.delete(range)
+      ranges.length = 0
+    }
+    const update = () => {
+      clear()
+      const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT)
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        if (node.parentElement?.closest('.tools, .cn-markdown-actions')) continue
+        for (const hit of (node.nodeValue ?? '').matchAll(pattern)) {
+          const range = new Range()
+          range.setStart(node, hit.index)
+          range.setEnd(node, hit.index + hit[0].length)
+          matches.add(range)
+          ranges.push(range)
+        }
+      }
+    }
+    const observer = new MutationObserver(update)
+    observer.observe(body, { childList: true, characterData: true, subtree: true })
+    update()
+    return () => {
+      observer.disconnect()
+      clear()
+    }
+  }, [searchQuery, hasBody, expanded, nearby])
+
+  useLayoutEffect(() => {
+    const card = cardRef.current
+    if (!card || expanded) return
+    const preview = Array.from(card.querySelectorAll<HTMLElement>('.cn-card-title, .cn-card-body'))
+    const body = bodyRef.current
+    const measure = () => {
+      setClipped(preview.some(el => el.scrollHeight > el.clientHeight))
+      if (!body) return
+      const bottom = body.getBoundingClientRect().bottom
+      for (const el of body.querySelectorAll<HTMLElement>('a, .cn-markdown-actions')) {
+        const rect = el.getBoundingClientRect()
+        el.inert = (el.matches('a') ? rect.top : rect.bottom) > bottom + 1
+      }
+    }
+    measure()
+    const observer = new ResizeObserver(measure)
+    preview.forEach(el => observer.observe(el))
+    // Once the preview hits the height cap, the wrapper stops resizing.
+    // Watch the actual content too, including delayed image and code layout.
+    const markdown = card.querySelector('.cn-milkdown-host')
+    if (markdown) observer.observe(markdown)
+    return () => {
+      observer.disconnect()
+      body?.querySelectorAll<HTMLElement>('a[inert], .cn-markdown-actions[inert]').forEach(el => { el.inert = false })
+    }
+  }, [expanded, note.title, note.isChecklist, note.content, editing, searchQuery, nearby])
+
+  return { cardRef, bodyRef, clipped, hasBody, renderBody: expanded || nearby }
+}
+
 export const NoteCard = memo(function NoteCard({
   overdue,
   note,
@@ -144,27 +248,16 @@ export const NoteCard = memo(function NoteCard({
   onAttachImage,
 }: NoteCardProps) {
   const [completedExpanded, setCompletedExpanded] = useState(true)
-  const [clipped, setClipped] = useState(false)
-
-  const cardRef = useRef<HTMLElement>(null)
+  const { cardRef, bodyRef, clipped, hasBody, renderBody } = useCardPreview(note, expanded, editing, searchQuery)
   const menuTrigger = useRef<HTMLElement>(null)
   const [popover, setPopover] = useCardPopover<NotePanel>(cardRef, menuTrigger)
   const fileInputRef = useRef<HTMLInputElement>(null)
-  const previousExpanded = useRef(expanded)
 
   const togglePopover = (trigger: HTMLElement, panel: NotePanel) => {
     const open = popover && menuTrigger.current === trigger
     menuTrigger.current = trigger
     setPopover(open ? null : panel)
   }
-
-  useEffect(() => {
-    if (previousExpanded.current !== expanded) {
-      // A card at the right edge can move to the next row to fit both columns.
-      cardRef.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
-      previousExpanded.current = expanded
-    }
-  }, [expanded])
 
   const checklistItems = useMemo(
     () => (note.isChecklist ? parseChecklist(note.content) : []),
@@ -184,19 +277,6 @@ export const NoteCard = memo(function NoteCard({
         .filter(({ item }) => item.checked),
     [checklistItems],
   )
-
-  const plainBody = useMemo(() => stripMarkdownSyntax(note.content), [note.content])
-
-  useLayoutEffect(() => {
-    const card = cardRef.current
-    if (!card || expanded) return
-    const preview = Array.from(card.querySelectorAll<HTMLElement>('.cn-card-title, .cn-card-body'))
-    const measure = () => setClipped(preview.some(el => el.scrollHeight > el.clientHeight))
-    measure()
-    const observer = new ResizeObserver(measure)
-    preview.forEach(el => observer.observe(el))
-    return () => observer.disconnect()
-  }, [expanded, note.title, note.isChecklist, plainBody, editing, searchQuery])
 
   const showToggleLabel = expanded || clipped || unchecked.length > 10 || (completedExpanded && checked.length > 6)
   const canModify = !note.trashed && !editing
@@ -359,7 +439,7 @@ export const NoteCard = memo(function NoteCard({
                   onCheckedChange={() => void onToggleTask(note, idx)}
                 />
                 <span className="cn-card-check-text">
-                  {renderInlineTextWithLinks(item.text, searchQuery)}
+                  {renderChecklistText(item.text, searchQuery)}
                 </span>
               </div>
             ))}
@@ -389,7 +469,7 @@ export const NoteCard = memo(function NoteCard({
                           onCheckedChange={() => void onToggleTask(note, idx)}
                         />
                         <span className="cn-card-check-text">
-                          {renderInlineTextWithLinks(item.text, searchQuery)}
+                          {renderChecklistText(item.text, searchQuery)}
                         </span>
                       </div>
                     ))
@@ -400,16 +480,16 @@ export const NoteCard = memo(function NoteCard({
               </div>
             ) : null}
           </div>
-        ) : expanded && note.content ? (
-          <NoteMilkdown
-            key={note.content}
-            initialValue={note.content}
-            notePath={note.path}
-            readOnly
-            onChange={() => {}}
-          />
-        ) : plainBody ? (
-          <div className="cn-card-body">{renderInlineTextWithLinks(plainBody, searchQuery)}</div>
+        ) : hasBody ? (
+          <div className="cn-card-body" ref={bodyRef}>
+            {renderBody && <NoteMilkdown
+              key={note.content}
+              initialValue={note.content}
+              notePath={note.path}
+              readOnly
+              onChange={() => {}}
+            />}
+          </div>
         ) : null}
 
         {note.reminder || note.labels.length > 0 ? (

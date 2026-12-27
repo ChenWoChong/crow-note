@@ -1,7 +1,7 @@
 import { PreviewImage } from './previewImageContext'
-import { ListMarkdownTools } from './ListMarkdownTools'
-import { orderedListAttrs } from '../lib/listMarkdown'
-import { listCodeConfig } from '../lib/markdownCode'
+import { MarkdownTools } from './MarkdownTools'
+import { orderedListAttrs } from '../lib/markdown'
+import { markdownCodeConfig } from '../lib/markdownCode'
 import type { DraftPlace } from '../hooks/useCardDrafts'
 import type { MilkdownPlugin } from '@milkdown/kit/ctx'
 import { imageBlockSchema } from '@milkdown/kit/component/image-block'
@@ -11,6 +11,7 @@ import '@milkdown/crepe/theme/common/style.css'
 import {
   EditorStatus,
   editorViewCtx,
+  editorViewOptionsCtx,
   serializerCtx,
   remarkStringifyOptionsCtx,
 } from '@milkdown/kit/core'
@@ -18,6 +19,7 @@ import { redoCommand, undoCommand } from '@milkdown/kit/plugin/history'
 import {
   createCodeBlockCommand,
   insertHrCommand,
+  linkAttr,
   liftListItemCommand,
   orderedListAttr,
   sinkListItemCommand,
@@ -35,6 +37,7 @@ import { toggleMark } from '@milkdown/kit/prose/commands'
 import { redoDepth, undoDepth } from '@milkdown/kit/prose/history'
 import { emptyGap, nativeCaret, noteDocument } from '../lib/nativeCaret'
 import { Plugin, Selection, TextSelection, type EditorState } from '@milkdown/kit/prose/state'
+import type { EditorView } from '@milkdown/kit/prose/view'
 import { resolveMarkdownImage } from '../lib/notes'
 import { $prose, $command, $markSchema, $remark, callCommand } from '@milkdown/kit/utils'
 import {
@@ -68,6 +71,7 @@ export type NoteFormatAction =
 
 export interface EditorFormat {
   block: string
+  inCode: boolean
   marks: string[]
   canUndo: boolean
   canRedo: boolean
@@ -83,6 +87,7 @@ function readFormat(state: EditorState): EditorFormat {
   return {
     block: $from.parent.attrs.level ? '标题 ' + $from.parent.attrs.level
       : $from.parent.type.name === 'code_block' ? '代码块' : '正文',
+    inCode: start.parent.type.name === 'code_block' && start.sameParent(state.selection.$to),
     marks,
     canUndo: undoDepth(state) > 0,
     canRedo: redoDepth(state) > 0,
@@ -100,7 +105,6 @@ export interface NoteEditorHandle {
 
 interface NoteMilkdownProps {
   listItemView?: MilkdownPlugin
-  listPage?: boolean
   notePath?: string
   resume?: DraftPlace
   initialValue: string
@@ -189,13 +193,15 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
       autoFocus = false,
       readOnly = false,
       listItemView,
-      listPage = false,
       onChange,
       onFormatChange,
     },
     ref,
   ) {
     const preview = useContext(PreviewImage)
+    // The iPhone entry supplies the touch list view. All desktop surfaces,
+    // including read-only cards, use one Markdown configuration.
+    const desktop = !listItemView
     const containerRef = useRef<HTMLDivElement>(null)
     const crepeRef = useRef<Crepe | null>(null)
     const onChangeRef = useRef(onChange)
@@ -319,7 +325,7 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
           [Crepe.Feature.CodeMirror]: {
             searchPlaceholder: '搜索语言',
             noResultText: '没有匹配的语言',
-            ...(listPage && listCodeConfig),
+            ...(desktop && markdownCodeConfig),
           },
           [Crepe.Feature.Toolbar]: {
             boldLabel: '粗体', italicLabel: '斜体', strikethroughLabel: '删除线',
@@ -340,7 +346,7 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
             proxyDomURL: (url) => resolveMarkdownImage(url, notePathRef.current),
             // T3 bounds Markdown media to 30rem on both axes. Crepe uses this
             // same intrinsic size for its resize handle and relative ratios.
-            ...(listPage && { maxWidth: 480, maxHeight: 480 }),
+            ...(desktop && { maxWidth: 480, maxHeight: 480 }),
           },
           [Crepe.Feature.Placeholder]: {
             text: placeholder,
@@ -351,7 +357,18 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
 
       crepe.editor
         .config((ctx) => {
-          if (listPage) ctx.set(orderedListAttr.key, orderedListAttrs)
+          if (desktop) ctx.set(orderedListAttr.key, orderedListAttrs)
+          if (desktop && readOnly) {
+            ctx.set(linkAttr.key, () => ({ target: '_blank', rel: 'noreferrer' }))
+            ctx.update(editorViewOptionsCtx, options => ({
+              ...options,
+              // Reject edits at the entry point, while allowing Crepe to add
+              // its own trailing paragraph to both reading and editing views.
+              dispatchTransaction(this: EditorView, tr) {
+                if (!tr.docChanged) this.updateState(this.state.apply(tr))
+              },
+            }))
+          }
           // Crepe stores its resize ratio in the Markdown alt field. Keep author text
           // separate so that editing a paragraph cannot replace it with "1.00".
           ctx.update(imageBlockSchema.key, (base) => (context) => {
@@ -432,7 +449,12 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
       // Keep the draft current even when the next index entry is clicked immediately.
       const syncFormat = (state: EditorState) => formatRef.current?.(readFormat(state))
       crepe.editor.use($prose((ctx) => new Plugin({
-        props: history ? { scrollThreshold: inset, scrollMargin: inset } : {},
+        props: {
+          ...(history && { scrollThreshold: inset, scrollMargin: inset }),
+          // Let the browser select read-only text. ProseMirror otherwise
+          // interprets the second card click as a word-selection gesture.
+          ...(readOnly && { handleDOMEvents: { mousedown: () => true } }),
+        },
         view: view => {
           if (!readOnly) syncFormat(view.state)
           return {
@@ -454,9 +476,17 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
           void crepe.destroy()
           return
         }
-        // The list palette follows CSS tokens. Other editors use Crepe's dark
-        // theme and CodeMirror's default light colors without remounting.
-        if (!listPage) {
+        if (desktop && readOnly) {
+          // Crepe normalizes the end of a document on the first transaction.
+          // A preview never receives the focus transaction an editor does.
+          crepe.editor.action(ctx => {
+            const view = ctx.get(editorViewCtx)
+            view.dispatch(view.state.tr.setMeta('addToHistory', false))
+          })
+          return
+        }
+        // Desktop syntax colors follow CSS tokens without remounting.
+        if (!desktop) {
           const darkTheme = crepe.editor.action(ctx =>
             ctx.get<Parameters<typeof setCodeMirrorTheme>[0], string>('CodeMirrorThemeCtx'))
           const syncTheme = () => {
@@ -514,7 +544,7 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
         crepeRef.current = null
         void crepe.destroy()
       }
-    }, [autoFocus, listItemView, listPage, placeholder, readOnly, runAction])
+    }, [autoFocus, desktop, listItemView, placeholder, readOnly, runAction])
 
     useImperativeHandle(ref, () => ({
       selection() {
@@ -576,6 +606,9 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
 
     const handleKeyDownCapture = (event: ReactKeyboardEvent<HTMLDivElement>) => {
       if (readOnly || isComposing(event.nativeEvent) || !hasPrimaryModifier(event.nativeEvent)) return
+      // CodeMirror owns its shortcuts. Applying a paragraph command here
+      // replaces the enclosing code block, including its language and spacing.
+      if ((event.target as Element).closest('.cm-editor')) return
 
       const code = event.code
       if (event.altKey && !event.shiftKey) {
@@ -620,7 +653,7 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
       <>
         <div
           ref={containerRef}
-          className={listPage ? 'cn-milkdown-host cn-list-markdown' : 'cn-milkdown-host'}
+          className={desktop ? 'cn-milkdown-host cn-markdown' : 'cn-milkdown-host'}
           onDoubleClick={event => {
             if (event.target instanceof HTMLImageElement && !event.target.closest('a')) {
               event.stopPropagation()
@@ -629,7 +662,7 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
           }}
           onKeyDownCapture={handleKeyDownCapture}
         />
-        {listPage && <ListMarkdownTools host={containerRef} editor={crepeRef} />}
+        {desktop && <MarkdownTools host={containerRef} editor={crepeRef} readOnly={readOnly} />}
       </>
     )
   },
