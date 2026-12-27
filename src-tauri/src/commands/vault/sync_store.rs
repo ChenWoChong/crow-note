@@ -17,7 +17,12 @@ pub struct Entry {
 pub fn database(data: &Path, vault: &Path) -> Result<PathBuf> {
     // An iOS app upgrade can change the container UUID. Keep the same journal and Keychain account.
     let root = vault.canonicalize()?;
-    let key = if cfg!(target_os = "ios") && root.ends_with("Documents/Crow Note") {
+    let key = if cfg!(target_os = "ios")
+        && root.ends_with(format!(
+            "Documents/{}",
+            crate::commands::vault::DEFAULT_VAULT_NAME
+        ))
+    {
         digest("ios-device")
     } else {
         digest(root.as_os_str().as_encoded_bytes())

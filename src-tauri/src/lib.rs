@@ -44,5 +44,5 @@ pub fn run() {
             sync::cloud_restore,
         ])
         .run(tauri::generate_context!())
-        .expect("error while running Crow Note");
+        .expect("error while running crow-test-note");
 }

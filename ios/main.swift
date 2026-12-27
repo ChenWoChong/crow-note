@@ -15,7 +15,7 @@ private final class AttachmentPreview: NSObject, QLPreviewControllerDataSource {
         switch library {
         case "device":
             base = .documentsDirectory
-            directory = "Crow Note"
+            directory = "crow-test-note"
         #if targetEnvironment(simulator)
         case "demo":
             guard let bundle = Bundle.main.bundleIdentifier else { return nil }

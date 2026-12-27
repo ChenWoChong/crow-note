@@ -46,6 +46,7 @@ pub(crate) mod ios_demo;
 mod ios_assets;
 
 const META_DIR: &str = ".crow-note";
+pub(crate) const DEFAULT_VAULT_NAME: &str = "crow-test-note";
 pub(crate) const LABELS_PATH: &str = ".crow-note/labels.json";
 pub(crate) const ASSETS_DIR: &str = ".crow-note/assets";
 const MARKDOWN_EXTS: &[&str] = &["md", "markdown", "mdown", "mkd", "mdx"];
@@ -188,7 +189,7 @@ fn ordered_workspace(mut workspace: NoteWorkspace) -> NoteWorkspace {
 }
 
 fn ensure_default_vault(base_dir: &Path) -> Result<PathBuf, String> {
-    let vault_dir = base_dir.join("Crow Note");
+    let vault_dir = base_dir.join(DEFAULT_VAULT_NAME);
     fs::create_dir_all(&vault_dir)
         .map_err(|e| format!("无法创建默认笔记目录 {}: {e}", vault_dir.display()))?;
     Ok(vault_dir)
@@ -198,8 +199,7 @@ fn ensure_default_vault(base_dir: &Path) -> Result<PathBuf, String> {
 pub fn get_default_vault(app: AppHandle) -> Result<String, String> {
     let base_dir = app
         .path()
-        .document_dir()
-        .or_else(|_| app.path().app_data_dir())
+        .app_data_dir()
         .map_err(|e| format!("无法定位默认笔记目录: {e}"))?;
 
     let vault_dir = ensure_default_vault(&base_dir)?;
@@ -509,7 +509,7 @@ mod tests {
         let base = std::env::temp_dir().join(format!("crow-note-new-{}", now_millis()));
         fs::create_dir(&base).unwrap();
         let vault = ensure_default_vault(&base).unwrap();
-        assert_eq!(vault, base.join("Crow Note"));
+        assert_eq!(vault, base.join(DEFAULT_VAULT_NAME));
         assert!(fs::read_dir(&vault).unwrap().next().is_none());
         assert_eq!(ensure_default_vault(&base).unwrap(), vault);
         fs::remove_dir_all(base).unwrap();
@@ -529,7 +529,7 @@ mod tests {
         let note = format!("---\nimages: [\"{image}\"]\n---\nHello");
         fs::write(custom.join("example.md"), &note).unwrap();
         let default = ensure_default_vault(&base).unwrap();
-        assert_eq!(default, base.join("Crow Note"));
+        assert_eq!(default, base.join(DEFAULT_VAULT_NAME));
         assert!(fs::read_dir(&default).unwrap().next().is_none());
         let ws = load_workspace(path).unwrap();
         assert_eq!(ws.notes.len(), 1);

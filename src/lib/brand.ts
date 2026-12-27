@@ -1,2 +1,2 @@
-export const APP_NAME = 'Crow Note'
-export const APP_SLUG = 'crow-note'
+export const APP_NAME = 'crow-test-note'
+export const APP_SLUG = 'crow-test-note'

@@ -1,10 +1,10 @@
 use super::{replica, ASSETS_DIR};
 use std::path::Path;
 
-const ROOTS: [&str; 2] = [
-    "Documents/Crow Note",
-    "Library/Application Support/com.wochong.crownote/Demo",
-];
+const DOCUMENT_ROOT: &str = concat!("Documents/", "crow-test-note");
+const APP_DATA_ROOT: &str =
+    "Library/Application Support/com.wochong.crownote.clone/Demo";
+const ROOTS: [&str; 2] = [DOCUMENT_ROOT, APP_DATA_ROOT];
 
 // App updates may move a data container, leaving otherwise valid attachments behind.
 // Only the UUID may differ. Never guess the owner of a file from its basename alone.

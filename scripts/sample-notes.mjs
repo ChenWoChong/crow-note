@@ -8,8 +8,8 @@ import { fileURLToPath } from 'node:url'
 
 const name = 'Crow-Note-10'
 const archive = fileURLToPath(new URL(`./fixtures/${name}.zip`, import.meta.url))
-const documents = join(homedir(), 'Documents')
-const vault = join(documents, 'Crow Note')
+const support = join(homedir(), 'Library', 'Application Support', 'com.wochong.crownote.clone')
+const vault = join(support, 'crow-test-note')
 const target = join(vault, name)
 const meta = join(vault, '.crow-note')
 const disabled = join(meta, `${name}.disabled`)
@@ -46,7 +46,7 @@ function main(action) {
   if (!['auto', 'import', 'delete'].includes(action) || process.argv.length !== 3) {
     throw new Error('用法  npm run samples -- import | delete | auto')
   }
-  hasDirectory(documents)
+  hasDirectory(support)
   hasDirectory(vault)
   hasDirectory(meta)
   const optedOut = hasDirectory(disabled)

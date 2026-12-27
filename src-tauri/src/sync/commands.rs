@@ -19,7 +19,7 @@ static WATCHER: Mutex<Option<RecommendedWatcher>> = Mutex::new(None);
 mod token {
     use super::Result;
     use security_framework::passwords::*;
-    const SERVICE: &str = "com.wochong.crownote.sync";
+    const SERVICE: &str = "com.wochong.crownote.clone.sync";
     pub fn get(account: &str) -> Result<String> {
         match get_generic_password(SERVICE, account) {
             Ok(bytes) => Ok(String::from_utf8(bytes)?),
@@ -83,7 +83,13 @@ fn check_root(_app: &AppHandle, root: &Path) -> Result<()> {
         return Err("本地笔记库不可用".into());
     }
     #[cfg(target_os = "ios")]
-    if root != _app.path().document_dir()?.join("Crow Note") || root.is_symlink() {
+    if root
+        != _app
+            .path()
+            .document_dir()?
+            .join(crate::commands::vault::DEFAULT_VAULT_NAME)
+        || root.is_symlink()
+    {
         return Err("只能同步本机笔记库".into());
     }
     Ok(())

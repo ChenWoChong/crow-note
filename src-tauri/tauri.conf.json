@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Crow Note",
+  "productName": "crow-test-note",
   "version": "0.2.0",
-  "identifier": "com.wochong.crownote",
+  "identifier": "com.wochong.crownote.clone",
   "build": {
     "beforeDevCommand": "npm run dev",
     "devUrl": "http://127.0.0.1:1420",
@@ -14,7 +14,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "Crow Note",
+        "title": "crow-test-note",
         "width": 1340,
         "height": 860,
         "minWidth": 820,

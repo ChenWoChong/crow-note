@@ -7,7 +7,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "Crow Note",
+        "title": "crow-test-note",
         "disableInputAccessoryView": true
       }
     ]

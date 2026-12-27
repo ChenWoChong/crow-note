@@ -11,10 +11,12 @@ import { test } from 'node:test'
 function sandbox(t) {
   const home = mkdtempSync(join(tmpdir(), 'Crow Note test-'))
   t.after(() => rmSync(home, { recursive: true, force: true }))
-  const vault = join(home, 'Documents', 'Crow Note')
+  const support = join(home, 'Library', 'Application Support', 'com.wochong.crownote.clone')
+  const vault = join(support, 'crow-test-note')
   const target = join(vault, 'Crow-Note-10')
   const trash = join(home, '.Trash')
   mkdirSync(trash)
+  mkdirSync(support, { recursive: true })
   const run = (action, status = 0) => {
     const result = spawnSync(process.execPath, [join(import.meta.dirname, 'sample-notes.mjs'), action], {
       env: { ...process.env, HOME: home }, encoding: 'utf8',
