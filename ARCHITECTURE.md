@@ -159,7 +159,7 @@
 | `browser-workspace-v1` | 仅浏览器，序列化的 `NoteWorkspace`，初始路径 `/local/Crow Note`。一次操作只提交一次修改，和内存工作区共用笔记替换与标签补齐规则。无磁盘指纹时，单篇和批量永久删除均比对确认时的记录 |
 | `ios-library`、`ios-appearance` | 保留旧版模拟器库选择和外观偏好，未设外观时跟随系统 |
 
-桌面 URL 与路由双向同步。`#home` 是首页，`#label/<encoded>` 是标签，`#archive` 和 `#trash` 分别为归档与回收站。`#search` 兼容旧搜索地址，`#notes`、`#reminders`、空地址和无法解码的标签回首页。切换路由清理筛选与选择，标签页将标题设为 `<标签> · Crow Note`，其他页为 `Crow Note`。[可见范围](FEATURES.md#13-在-mac-找回笔记)由 `visibleNotes` 计算。
+桌面 URL 与路由双向同步。`#home` 是首页，`#label/<encoded>` 是标签，`#archive` 和 `#trash` 分别为归档与回收站。`#search` 兼容旧搜索地址，`#notes`、`#reminders`、空地址和无法解码的标签回首页。切换路由清理筛选与选择，标签页将标题设为 `<标签> · Crow Note`，其他页为 `Crow Note`。[可见范围](FEATURES.md#13-在-mac-找回笔记)由 [noteQuery.ts](src/lib/noteQuery.ts) 计算。文本、类型、标签和颜色是同一份查询条件，显示排序独立保留。工作区发布时按默认顺序排列，查询时从同一遍筛选得到置顶、普通与搜索归档分区。卡片、目录、键盘导航和手机共用分区顺序拼成的 `visibleNotes`。
 
 ### 草稿与写入
 

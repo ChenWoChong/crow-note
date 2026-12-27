@@ -975,3 +975,37 @@ test('标签改名保留原地编辑占位，原件另改时不推进草稿版�
   await editing.getByRole('button', { name: '保存', exact: true }).click()
   await page.getByText('原笔记已更改或不存在，已保留草稿').waitFor()
 })
+
+test('旧搜索地址、归档分区、目录和键盘导航使用相同结果顺序', async t => {
+  const page = await open(t, { mode: 'grid', extra: 2 })
+  await page.evaluate(() => {
+    const key = 'crow-note:browser-workspace-v1'
+    const ws = JSON.parse(localStorage.getItem(key))
+    ws.notes.forEach((note, i) => {
+      note.title = '匹配' + i
+      note.pinned = i < 2
+      note.archived = i === 1
+      note.trashed = i === 3
+    })
+    localStorage.setItem(key, JSON.stringify(ws))
+    location.hash = '#search'
+  })
+  await page.reload()
+  const order = selector => page.locator(selector).evaluateAll(rows => rows.map(row => row.dataset.noteId))
+  await page.locator('article[data-note-id="2"]').waitFor()
+  assert.deepEqual(await order('article[data-note-id]'), ['0', '2'])
+  const search = page.getByRole('textbox', { name: '搜索全部笔记' })
+  await search.fill('匹配')
+  await page.locator('article[data-note-id="1"]').waitFor()
+  assert.deepEqual(await page.locator('.cn-section-heading').allTextContents(), ['笔记', '归档'])
+  assert.deepEqual(await order('article[data-note-id]'), ['0', '2', '1'])
+  await page.locator('article[data-note-id="2"]').focus()
+  await page.keyboard.press('j')
+  assert.equal(await page.evaluate(() => document.activeElement.dataset.noteId), '1')
+  await page.getByRole('button', { name: '列表视图' }).click()
+  await page.locator('.cn-entry').first().waitFor()
+  assert.deepEqual(await order('.cn-entry'), ['0', '2', '1'])
+  await search.press('Escape')
+  await page.waitForFunction(() => location.hash === '#home')
+  assert.deepEqual(await order('.cn-entry'), ['0', '2'])
+})

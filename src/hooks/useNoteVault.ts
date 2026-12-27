@@ -4,10 +4,8 @@ import { useCardDrafts } from './useCardDrafts'
 import { APP_SLUG } from '../lib/brand'
 import { includeLabels, replaceNote } from '../lib/workspace'
 import { savePayload } from '../lib/notePayload'
-import { noteContainsTasks } from '../lib/markdownIndex'
-import { inDateRange, type DateFilter } from '../lib/noteDate'
+import { EMPTY_QUERY, queryNotes, sortNotes, type NoteQuery, type NoteSort } from '../lib/noteQuery'
 import {
-  noteContainsUrl,
   parseHashRoute,
   toHashRoute,
   toggleChecklistMarkdown,
@@ -35,7 +33,6 @@ import type {
   AppRoute,
   AppToast,
   SaveNotePayload,
-  SearchTypeFilter,
   ThemeMode,
 } from '../types/note'
 
@@ -54,16 +51,6 @@ export type WorkspaceView = 'grid' | 'split'
 function loadInitialView(): WorkspaceView {
   const stored = localStorage.getItem(VIEW_KEY)
   return stored === 'split' ? 'split' : 'grid'
-}
-
-function sortNotes(notes: Note[]): Note[] {
-  return [...notes].sort((a, b) => {
-    if (a.pinned !== b.pinned) return a.pinned ? -1 : 1
-    const ordA = a.order ?? -a.updatedAt
-    const ordB = b.order ?? -b.updatedAt
-    if (ordA !== ordB) return ordA - ordB
-    return b.updatedAt - a.updatedAt
-  })
 }
 
 async function readWorkspace(target?: string, phoneLibrary?: 'demo' | 'device'): Promise<NoteWorkspace> {
@@ -94,15 +81,12 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
 
   // iOS may allocate a new absolute container path after an update.
   const drafts = useCardDrafts(phoneLibrary && vaultPath ? `ios-${phoneLibrary}` : vaultPath, route)
-  const [sort, setSort] = useState<'default' | 'updated' | 'created' | 'title'>('default')
-  const [oldestFirst, setOldestFirst] = useState(false)
-  const [dateFilter, setDateFilter] = useState<DateFilter | null>(null)
+  const [sort, setSort] = useState<NoteSort>('default')
+  const [query, setQuery] = useState(EMPTY_QUERY)
+  const results = useMemo(() => queryNotes(notes, route, query, sort), [notes, route, query, sort])
+  const { visibleNotes } = results
   const [theme, setTheme] = useState<ThemeMode>(loadInitialTheme)
   const [viewMode, setViewMode] = useState<WorkspaceView>(loadInitialView)
-  const [searchQuery, setSearchQuery] = useState('')
-  const [colorFilter, setColorFilter] = useState<string | null>(null)
-  const [labelFilter, setLabelFilter] = useState<string | null>(null)
-  const [typeFilter, setTypeFilter] = useState<SearchTypeFilter | null>(null)
   const [selectedIds, setSelectedIds] = useState<string[]>([])
   const [loading, setLoading] = useState<'open' | 'refresh' | null>('open')
   const [error, setError] = useState<string | null>(null)
@@ -171,20 +155,19 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
     void toggleFullscreen().catch(() => showToast('无法切换窗口全屏'))
   }
 
-  const clearSearch = useCallback(() => {
-    setSearchQuery('')
-    setDateFilter(null)
-    setColorFilter(null)
-    setLabelFilter(null)
-    setTypeFilter(null)
-  }, [])
+  function updateQuery(patch: Partial<NoteQuery>) {
+    setQuery(current => {
+      const next = { ...current, ...patch }
+      return next.text || next.color || next.label || next.type ? next : EMPTY_QUERY
+    })
+  }
 
   const applyRoute = useCallback((nextRoute: AppRoute) => {
     if (nextRoute.kind !== 'search') lastNonSearchRouteRef.current = nextRoute
-    clearSearch()
+    setQuery(EMPTY_QUERY)
     setRouteState(nextRoute)
     setSelectedIds([])
-  }, [clearSearch])
+  }, [])
 
   const setRoute = useCallback((nextRoute: AppRoute) => {
     applyRoute(nextRoute)
@@ -196,8 +179,8 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
 
   const exitSearchMode = useCallback(() => {
     if (route.kind === 'search') setRoute(lastNonSearchRouteRef.current)
-    else clearSearch()
-  }, [clearSearch, route.kind, setRoute])
+    else setQuery(EMPTY_QUERY)
+  }, [route.kind, setRoute])
 
   useEffect(() => {
     if (!window.location.hash) {
@@ -431,7 +414,7 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
     if (route.kind === 'label' && route.label === name) {
       setRoute(clean ? { kind: 'label', label: clean } : { kind: 'home' })
     }
-    if (labelFilter === name) setLabelFilter(clean ?? null)
+    if (query.label === name) updateQuery({ label: clean ?? null })
   }
 
   const attachImageFromFile = useCallback(
@@ -507,51 +490,6 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
     [currentWorkspace, drafts.editing, notes, upsertNote, selectedIds, showToast],
   )
 
-  const hasSearchCriteria = Boolean(
-    searchQuery.trim() || dateFilter || colorFilter || labelFilter || typeFilter,
-  )
-
-  const visibleNotes = useMemo(() => {
-    const keyword = searchQuery.trim().toLowerCase()
-
-    const filtered = notes.filter((note) => {
-      if (route.kind === 'search') {
-        if (note.trashed) return false
-        if (!hasSearchCriteria && note.archived) return false
-      } else if (route.kind === 'trash') {
-        if (!note.trashed) return false
-      } else if (route.kind === 'archive') {
-        if (note.trashed || !note.archived) return false
-      } else if (route.kind === 'label') {
-        if (note.trashed || !note.labels.includes(route.label)) return false
-      } else {
-        if (note.trashed || (note.archived && !hasSearchCriteria)) return false
-      }
-
-      if (dateFilter && !inDateRange(note.createdAt, dateFilter)) return false
-      if (colorFilter && note.color !== colorFilter) return false
-      if (labelFilter && !note.labels.includes(labelFilter)) return false
-      if (typeFilter === 'lists' && !noteContainsTasks(note)) return false
-      if (typeFilter === 'images' && note.images.length === 0) return false
-      if (typeFilter === 'urls' && !noteContainsUrl(note)) return false
-
-      if (keyword) {
-        const hay = `${note.title}\n${note.content}\n${note.labels.join(' ')}`.toLowerCase()
-        if (!hay.includes(keyword)) return false
-      }
-      return true
-    })
-    if (sort !== 'default') {
-      filtered.sort((a, b) => {
-        if (a.pinned !== b.pinned) return a.pinned ? -1 : 1
-        if (sort === 'created') return (b.createdAt - a.createdAt) * (oldestFirst ? -1 : 1)
-        if (sort === 'updated') return (b.updatedAt - a.updatedAt) * (oldestFirst ? -1 : 1)
-        return (a.title || a.content).localeCompare(b.title || b.content, 'zh')
-      })
-    }
-    return filtered
-  }, [sort, oldestFirst, dateFilter, colorFilter, hasSearchCriteria, labelFilter, notes, route, searchQuery, typeFilter])
-
   const selectVisibleNotes = useCallback(() => {
     setSelectedIds(visibleNotes.filter(note => !note.trashed).map(note => note.id))
   }, [visibleNotes])
@@ -562,23 +500,14 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
       .map(note => note.id))
   }
 
-  const availableSearchColors = useMemo(() => {
-    const set = new Set<string>()
-    notes.forEach((n) => {
-      if (n.trashed === (route.kind === 'trash')) set.add(n.color || 'default')
-    })
-    return Array.from(set)
-  }, [notes, route.kind])
-
   return {
     toggleWindowFullscreen,
     cloud, externalEdits, drafts, sort, setSort, toastAction, attachFile,
-    oldestFirst, setOldestFirst, dateFilter, setDateFilter,
+    query, updateQuery, ...results,
     vaultPath,
     canPickVaultFolder,
     isDefaultVault: vaultPath !== null && vaultPath.replace(/[\\/]+$/, '') === defaultVaultPath,
     notes,
-    visibleNotes,
     labels,
     route,
     setRoute,
@@ -587,16 +516,6 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
     setTheme,
     viewMode,
     setViewMode,
-    searchQuery,
-    setSearchQuery,
-    colorFilter,
-    setColorFilter,
-    labelFilter,
-    setLabelFilter,
-    typeFilter,
-    setTypeFilter,
-    hasSearchCriteria,
-    availableSearchColors,
     selectedIds,
     selectCards,
     selectVisibleNotes,

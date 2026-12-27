@@ -45,7 +45,7 @@ export function App() {
     toggleWindowFullscreen,
     isDefaultVault,
     canPickVaultFolder,
-    visibleNotes,
+    visibleNotes, pinnedNotes, otherNotes, archivedSearchNotes,
     labels,
     route,
     setRoute,
@@ -55,14 +55,7 @@ export function App() {
     setTheme,
     viewMode,
     setViewMode,
-    searchQuery,
-    setSearchQuery,
-    colorFilter,
-    setColorFilter,
-    labelFilter,
-    setLabelFilter,
-    typeFilter,
-    setTypeFilter,
+    query, updateQuery,
     hasSearchCriteria,
     availableSearchColors,
     selectedIds,
@@ -103,7 +96,6 @@ export function App() {
   const [newDocument, setNewDocument] = useState<Note | null>(null)
   const split = viewMode === 'split'
   const busy = operation !== null
-  const searching = hasSearchCriteria && (route.kind === 'home' || route.kind === 'search')
   const canCreate = route.kind !== 'trash' && route.kind !== 'archive'
   const toggleCard = useCallback((path: string) => {
     setExpandedPaths(old => {
@@ -127,10 +119,9 @@ export function App() {
     setExpandedPaths(new Set())
   }
 
-  const filters = JSON.stringify([searchQuery, typeFilter, colorFilter, labelFilter])
-  const [lastFilters, setLastFilters] = useState(filters)
-  if (filters !== lastFilters) {
-    setLastFilters(filters)
+  const [lastQuery, setLastQuery] = useState(query)
+  if (query !== lastQuery) {
+    setLastQuery(query)
     setInlineEdit(null)
     setFullscreen(false)
     setCompact(hasSearchCriteria)
@@ -139,7 +130,7 @@ export function App() {
 
   useLayoutEffect(() => {
     if (mainRef.current) mainRef.current.scrollTop = 0
-  }, [scope, filters])
+  }, [scope, query])
 
   const enterSearchMode = useCallback(() => {
     setFullscreen(false)
@@ -166,24 +157,10 @@ export function App() {
     setFocusedNoteId(null)
   }
 
-  const pinnedNotes = useMemo(() => route.kind === 'trash' || searching
-    ? [] : visibleNotes.filter(n => n.pinned), [route.kind, searching, visibleNotes])
-  const otherNotes = useMemo(() => {
-    if (route.kind === 'trash') return visibleNotes
-    return visibleNotes.filter(n => searching ? !n.archived : !n.pinned)
-  }, [route.kind, searching, visibleNotes])
-  const archivedSearchNotes = useMemo(() =>
-    searching ? visibleNotes.filter(n => n.archived) : [], [searching, visibleNotes])
-
-  const orderedVisibleNotes = useMemo(
-    () => [...pinnedNotes, ...otherNotes, ...archivedSearchNotes],
-    [archivedSearchNotes, otherNotes, pinnedNotes],
-  )
-
   const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds])
   const selection = useMemo(() => notes.filter(note => selectedSet.has(note.id)), [notes, selectedSet])
   const { boxRef: marqueeRef, onPointerDown: startMarquee, onClickCapture: preventDragClick } = useCardMarquee(
-    split || fullscreen || busy || loading || route.kind === 'trash' ? null : orderedVisibleNotes,
+    split || fullscreen || busy || loading || route.kind === 'trash' ? null : visibleNotes,
     selectedSet,
     ids => {
       setFocusedNoteId(null)
@@ -206,11 +183,11 @@ export function App() {
   }), '已更新标签', true)
 
   const readingNote = split
-    ? newDocument ?? orderedVisibleNotes.find(note => note.path === readingPath) ?? orderedVisibleNotes[0]
+    ? newDocument ?? visibleNotes.find(note => note.path === readingPath) ?? visibleNotes[0]
     : undefined
   if (readingNote?.path && !readingPath) setReadingPath(readingNote.path)
   const inlineNote = inlineEdit && drafts.cards[1]?.path === inlineEdit.path
-    ? orderedVisibleNotes.find(note => note.path === inlineEdit.path && !note.trashed)
+    ? visibleNotes.find(note => note.path === inlineEdit.path && !note.trashed)
     : undefined
   const draftIndex = split
     ? drafts.cards.findIndex(card => card.path && card.path === readingNote?.path && !readingNote.trashed)
@@ -452,9 +429,9 @@ export function App() {
         event.code === 'KeyA' &&
         !isEditableTarget(event.target)
       ) {
-        if (route.kind !== 'trash' && orderedVisibleNotes.length > 0) {
+        if (route.kind !== 'trash' && visibleNotes.length > 0) {
           event.preventDefault()
-          const allIds = orderedVisibleNotes.filter(n => !drafts.editing.has(n.path)).map(n => n.id)
+          const allIds = visibleNotes.filter(n => !drafts.editing.has(n.path)).map(n => n.id)
           if (allIds.every(id => selectedSet.has(id))) clearSelection()
           else selectCards(new Set(allIds))
         }
@@ -511,24 +488,22 @@ export function App() {
 
       const cardNavigation = !split && !event.shiftKey && event.target instanceof Element &&
         event.target.matches('body, .cn-card, .cn-composer-wrap.is-inline')
-      if (cardNavigation && (key === 'Home' || key === 'End') && orderedVisibleNotes.length) {
+      if (cardNavigation && (key === 'Home' || key === 'End') && visibleNotes.length) {
         event.preventDefault()
-        setFocusedNoteId(orderedVisibleNotes[key === 'Home' ? 0 : orderedVisibleNotes.length - 1].id)
+        setFocusedNoteId(visibleNotes[key === 'Home' ? 0 : visibleNotes.length - 1].id)
         return
       }
       const arrow = cardNavigation && (key === 'ArrowDown' || key === 'ArrowUp')
-      if ((code === 'KeyJ' || code === 'KeyK' || arrow) && orderedVisibleNotes.length > 0) {
+      if ((code === 'KeyJ' || code === 'KeyK' || arrow) && visibleNotes.length > 0) {
         event.preventDefault()
         const delta: -1 | 1 = code === 'KeyJ' || key === 'ArrowDown' ? 1 : -1
 
         // Shift + j / k: reorder focused note within its section
         if (event.shiftKey) {
           if (route.kind === 'trash' || !focusedNoteId || sort !== 'default') return
-          const targetSection = pinnedNotes.some((n) => n.id === focusedNoteId)
-            ? pinnedNotes
-            : otherNotes.some((n) => n.id === focusedNoteId)
-              ? otherNotes
-              : archivedSearchNotes
+          const targetSection = [pinnedNotes, otherNotes, archivedSearchNotes]
+            .find(section => section.some(note => note.id === focusedNoteId))
+          if (!targetSection) return
           if (targetSection.some(n => drafts.editing.has(n.path))) {
             showToast('请先保存或放弃该分区正在编辑的笔记')
             return
@@ -539,27 +514,27 @@ export function App() {
 
         // j / k: move focus between note cards
         const currentIdx = focusedNoteId
-          ? orderedVisibleNotes.findIndex((n) => n.id === focusedNoteId)
+          ? visibleNotes.findIndex((n) => n.id === focusedNoteId)
           : -1
         const nextIdx =
           currentIdx === -1
             ? delta > 0
               ? 0
-              : orderedVisibleNotes.length - 1
-            : (currentIdx + delta + orderedVisibleNotes.length) % orderedVisibleNotes.length
-        setFocusedNoteId(orderedVisibleNotes[nextIdx].id)
+              : visibleNotes.length - 1
+            : (currentIdx + delta + visibleNotes.length) % visibleNotes.length
+        setFocusedNoteId(visibleNotes[nextIdx].id)
         return
       }
 
       if (key === 'Enter' && focusedNoteId) {
         event.preventDefault()
-        const target = orderedVisibleNotes.find((note) => note.id === focusedNoteId)
+        const target = visibleNotes.find((note) => note.id === focusedNoteId)
         if (split && target) openDocument(target)
         else if (target) toggleCard(target.path)
         return
       }
 
-      const focused = orderedVisibleNotes.find(n => n.id === focusedNoteId)
+      const focused = visibleNotes.find(n => n.id === focusedNoteId)
       if (key === 'F2' && !split && focused && !focused.trashed && !event.shiftKey) {
         event.preventDefault()
         editCard(focused)
@@ -580,7 +555,7 @@ export function App() {
         if (selectedIds.length > 0) {
           bulkPin()
         } else if (focusedNoteId) {
-          const target = orderedVisibleNotes.find((n) => n.id === focusedNoteId)
+          const target = visibleNotes.find((n) => n.id === focusedNoteId)
           if (target && !target.trashed) {
             void upsertNote(target, { pinned: !target.pinned, archived: false })
           }
@@ -594,7 +569,7 @@ export function App() {
         if (selectedIds.length > 0) {
           bulkArchive()
         } else if (focusedNoteId) {
-          const target = orderedVisibleNotes.find((n) => n.id === focusedNoteId)
+          const target = visibleNotes.find((n) => n.id === focusedNoteId)
           if (target && !target.trashed) void toggleArchive(target)
         }
         return
@@ -606,7 +581,7 @@ export function App() {
         if (selectedIds.length > 0) {
           void bulkUpdate(() => ({ trashed: true, pinned: false }), '已移至回收站', true)
         } else if (focusedNoteId) {
-          const target = orderedVisibleNotes.find((n) => n.id === focusedNoteId)
+          const target = visibleNotes.find((n) => n.id === focusedNoteId)
           if (target && !target.trashed) void moveToTrash(target)
         }
       }
@@ -632,7 +607,7 @@ export function App() {
             note={note}
             selected={selectedSet.has(note.id)}
             onFocusNote={setFocusedNoteId}
-            searchQuery={searchQuery}
+            searchQuery={query.text}
             allLabels={labels}
             onSelectToggle={toggleSelectNote}
             onOpen={toggleCard}
@@ -746,14 +721,8 @@ export function App() {
         onLeaveHeader={sidebar.leavePreview}
         onToggleWindowFullscreen={toggleWindowFullscreen}
         route={route}
-        searchQuery={searchQuery}
-        onSearchChange={setSearchQuery}
-        colorFilter={colorFilter}
-        onColorFilterChange={setColorFilter}
-        labelFilter={labelFilter}
-        onLabelFilterChange={setLabelFilter}
-        typeFilter={typeFilter}
-        onTypeFilterChange={setTypeFilter}
+        query={query}
+        onQueryChange={updateQuery}
         onEnterSearch={enterSearchMode}
         onExitSearch={exitSearchMode}
         viewMode={viewMode}
@@ -852,7 +821,7 @@ export function App() {
             ) : readingNote ? (
               <NoteIndex
                 pane={indexPane}
-                notes={orderedVisibleNotes}
+                notes={visibleNotes}
                 currentPath={readingNote.path}
                 focusedId={focusedNoteId}
                 onFocusNote={setFocusedNoteId}
@@ -876,15 +845,11 @@ export function App() {
                   <Button size="sm" onClick={() => void createNote()}>新建笔记</Button>
                 ) : null}
               </div>
-            ) : searching ? (
-              <div className="cn-notes-container">
-                {renderSection(otherNotes, archivedSearchNotes.length > 0 ? '笔记' : undefined)}
-                {renderSection(archivedSearchNotes, '归档')}
-              </div>
             ) : (
               <div className="cn-notes-container">
                 {renderSection(pinnedNotes, showSectionHeaders ? '已固定' : undefined)}
-                {renderSection(otherNotes, showSectionHeaders ? '其他' : undefined)}
+                {renderSection(otherNotes, showSectionHeaders ? '其他' : archivedSearchNotes.length ? '笔记' : undefined)}
+                {renderSection(archivedSearchNotes, '归档')}
               </div>
             )}
             {!split && <div className="cn-card-marquee" ref={marqueeRef} aria-hidden="true" />}

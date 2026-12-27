@@ -18,7 +18,8 @@ import { useEffect, useRef } from 'react'
 import { usePopover } from '../hooks/usePopover'
 import type { WorkspaceView } from '../hooks/useNoteVault'
 import { routeTitle } from '../lib/notes'
-import type { AppRoute, SearchTypeFilter } from '../types/note'
+import type { NoteQuery, NoteSort } from '../lib/noteQuery'
+import type { AppRoute } from '../types/note'
 import { ColorPalettePopover, LabelPickerPopover } from './NotePopovers'
 import { SearchExploreView } from './SearchExploreView'
 import { Button } from './ui/button'
@@ -30,29 +31,22 @@ const views = [
   ['split', Columns3, '列表视图'],
 ] as const
 
-const sortOptions = [
+const sortOptions: [NoteSort, string][] = [
   ['default', '默认排序'],
   ['updated', '最近修改'],
   ['created', '最近创建'],
   ['title', '标题升序'],
-] as const
+]
 
-type SortMode = (typeof sortOptions)[number][0]
 type HeaderMenu = 'filters' | 'sort' | 'color' | 'label'
 
 interface AppHeaderProps {
-  sort: SortMode
-  onSortChange: (sort: SortMode) => void
+  sort: NoteSort
+  onSortChange: (sort: NoteSort) => void
   availableSearchColors: string[]
   route: AppRoute
-  searchQuery: string
-  onSearchChange: (q: string) => void
-  colorFilter: string | null
-  onColorFilterChange: (color: string | null) => void
-  labelFilter: string | null
-  onLabelFilterChange: (label: string | null) => void
-  typeFilter: SearchTypeFilter | null
-  onTypeFilterChange: (type: SearchTypeFilter | null) => void
+  query: NoteQuery
+  onQueryChange: (patch: Partial<NoteQuery>) => void
   onEnterSearch: () => void
   onExitSearch: () => void
   viewMode: WorkspaceView
@@ -79,14 +73,8 @@ export function AppHeader({
   onSortChange,
   availableSearchColors,
   route,
-  searchQuery,
-  onSearchChange,
-  colorFilter,
-  onColorFilterChange,
-  labelFilter,
-  onLabelFilterChange,
-  typeFilter,
-  onTypeFilterChange,
+  query,
+  onQueryChange,
   onEnterSearch,
   onExitSearch,
   viewMode,
@@ -133,7 +121,7 @@ export function AppHeader({
     }
   }, [selectedCount, onClearSelection, onEnterSearch, setMenu])
 
-  const filterCount = [typeFilter, colorFilter, labelFilter].filter(Boolean).length
+  const filterCount = [query.type, query.color, query.label].filter(Boolean).length
   const dragRegion = windowDragRegion(onToggleWindowFullscreen)
   const searchLabel = route.kind === 'home' || route.kind === 'search' ? '搜索全部笔记' : '搜索' + routeTitle(route)
 
@@ -252,8 +240,8 @@ export function AppHeader({
             className="cn-search-input"
             aria-label={searchLabel}
             placeholder={searchLabel}
-            value={searchQuery}
-            onChange={(event) => onSearchChange(event.target.value)}
+            value={query.text}
+            onChange={(event) => onQueryChange({ text: event.target.value })}
             onKeyDown={(event) => {
               if (event.key === 'Escape' && !isComposing(event.nativeEvent)) {
                 event.stopPropagation()
@@ -262,7 +250,7 @@ export function AppHeader({
               }
             }}
           />
-          {(searchQuery || filterCount > 0) && (
+          {(query.text || filterCount > 0) && (
             <Button variant="ghost" size="icon-sm" title="清除搜索条件" aria-label="清除搜索"
               onClick={() => {
                 onExitSearch()
@@ -282,12 +270,8 @@ export function AppHeader({
             <SearchExploreView
               labels={allLabels}
               availableColors={availableSearchColors}
-              typeFilter={typeFilter}
-              labelFilter={labelFilter}
-              colorFilter={colorFilter}
-              onSelectType={onTypeFilterChange}
-              onSelectLabel={onLabelFilterChange}
-              onSelectColor={onColorFilterChange}
+              query={query}
+              onQueryChange={onQueryChange}
             />
           )}
         </div>

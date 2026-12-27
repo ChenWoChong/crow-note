@@ -1,16 +1,13 @@
 import { CheckSquare, Image as ImageIcon, Link2, Tag } from 'lucide-react'
 import { getNoteSurface, NOTE_COLORS } from '../lib/notes'
+import type { NoteQuery } from '../lib/noteQuery'
 import type { SearchTypeFilter } from '../types/note'
 
 interface SearchExploreViewProps {
   labels: string[]
   availableColors: string[]
-  typeFilter: SearchTypeFilter | null
-  labelFilter: string | null
-  colorFilter: string | null
-  onSelectType: (type: SearchTypeFilter | null) => void
-  onSelectLabel: (label: string | null) => void
-  onSelectColor: (colorId: string | null) => void
+  query: NoteQuery
+  onQueryChange: (patch: Partial<NoteQuery>) => void
 }
 
 const TYPE_ITEMS: { id: SearchTypeFilter; label: string; icon: typeof CheckSquare }[] = [
@@ -22,15 +19,11 @@ const TYPE_ITEMS: { id: SearchTypeFilter; label: string; icon: typeof CheckSquar
 export function SearchExploreView({
   labels,
   availableColors,
-  typeFilter,
-  labelFilter,
-  colorFilter,
-  onSelectType,
-  onSelectLabel,
-  onSelectColor,
+  query,
+  onQueryChange,
 }: SearchExploreViewProps) {
   const swatches = NOTE_COLORS.filter(
-    (swatch) => swatch.id === colorFilter || availableColors.includes(swatch.id),
+    (swatch) => swatch.id === query.color || availableColors.includes(swatch.id),
   )
 
   return (
@@ -43,8 +36,8 @@ export function SearchExploreView({
               key={id}
               type="button"
               className="cn-search-tile"
-              aria-pressed={typeFilter === id}
-              onClick={() => onSelectType(typeFilter === id ? null : id)}
+              aria-pressed={query.type === id}
+              onClick={() => onQueryChange({ type: query.type === id ? null : id })}
             >
               <Icon size={15} />
               <span className="cn-search-tile-label">{label}</span>
@@ -63,8 +56,8 @@ export function SearchExploreView({
                 type="button"
                 className="cn-search-tile"
                 title={label}
-                aria-pressed={labelFilter === label}
-                onClick={() => onSelectLabel(labelFilter === label ? null : label)}
+                aria-pressed={query.label === label}
+                onClick={() => onQueryChange({ label: query.label === label ? null : label })}
               >
                 <Tag size={15} />
                 <span className="cn-search-tile-label">{label}</span>
@@ -86,8 +79,8 @@ export function SearchExploreView({
                 style={{ backgroundColor: getNoteSurface(swatch.id) }}
                 title={swatch.label}
                 aria-label={swatch.label}
-                aria-pressed={colorFilter === swatch.id}
-                onClick={() => onSelectColor(colorFilter === swatch.id ? null : swatch.id)}
+                aria-pressed={query.color === swatch.id}
+                onClick={() => onQueryChange({ color: query.color === swatch.id ? null : swatch.id })}
               />
             ))}
           </div>

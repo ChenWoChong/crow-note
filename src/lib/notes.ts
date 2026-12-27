@@ -1,5 +1,5 @@
 import { convertFileSrc, isTauri } from '@tauri-apps/api/core'
-import { APP_NAME } from './brand'
+import { APP_NAME } from './brand.ts'
 import type { ChecklistItem, NoteColorId, Note, AppRoute, SaveNotePayload } from '../types/note'
 
 export interface NoteColorSwatch {
