@@ -67,20 +67,48 @@ function NoNotes({ vault }: { vault: Vault }) {
     hint="轻点记录区，写下此刻的想法。" icon={kind === 'label' ? Hash : undefined} />
 }
 
+// Restoring an absolute scrollTop alone loses the last card when WebKit
+// finishes dismissing the keyboard or a deferred Markdown preview resizes.
+function useReadingPosition(covered: boolean) {
+  const list = useRef<HTMLElement>(null)
+  const bookmark = useRef<{ item?: Element; offset: number; top: number; count: number } | null>(null)
+
+  useLayoutEffect(() => {
+    const feed = list.current
+    if (!feed) return
+    const items = feed.querySelectorAll('article')
+    const top = feed.getBoundingClientRect().top
+    if (covered) {
+      const item = feed.scrollTop > 0
+        ? Array.from(items).find(row => row.getBoundingClientRect().bottom > top) : undefined
+      bookmark.current = { item, offset: item ? item.getBoundingClientRect().top - top : 0,
+        top: feed.scrollTop, count: items.length }
+      return
+    }
+    const saved = bookmark.current
+    bookmark.current = null
+    // A newly saved note has its own scrollIntoView destination.
+    if (!saved || saved.count !== items.length) return
+    const restore = () => {
+      if (saved.item?.isConnected) {
+        feed.scrollTop += saved.item.getBoundingClientRect().top - feed.getBoundingClientRect().top - saved.offset
+      } else feed.scrollTop = saved.top
+    }
+    restore()
+    if (!saved.item) return
+    // Follow the last WebKit scroll correction before the next paint.
+    const frame = requestAnimationFrame(restore)
+    return () => cancelAnimationFrame(frame)
+  }, [covered])
+  return list
+}
+
 export function Feed({ vault, covered, children }: { vault: Vault; covered: boolean; children?: ReactNode }) {
   const [revealed, setRevealed] = useState<string | null>(null)
   const [actions, setActions] = useState<string | null>(null)
   const [confirmation, setConfirmation] = useState<Note | 'all' | null>(null)
   const { indicator, handlers } = usePullToRefresh(vault)
-  const list = useRef<HTMLElement>(null)
-  const readingPosition = useRef(0)
-  // WebKit sometimes scrolls the underlying view when an editor takes focus.
-  // Restore it before a newly saved note requests its own scrollIntoView.
-  useLayoutEffect(() => {
-    if (!list.current) return
-    if (covered) readingPosition.current = list.current.scrollTop
-    else list.current.scrollTop = readingPosition.current
-  }, [covered])
+  const list = useReadingPosition(covered)
 
   // Sorting and filtering start a new result set. Editing a note or returning
   // from a sheet without changing criteria keeps the reader's position.

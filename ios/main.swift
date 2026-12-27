@@ -54,8 +54,14 @@ final class PhoneFeedback: NSObject, WKScriptMessageHandler {
 
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
         guard message.frameInfo.isMainFrame,
-              message.frameInfo.securityOrigin.protocol == "tauri",
-              let command = message.body as? String else { return }
+              message.frameInfo.securityOrigin.protocol == "tauri" else { return }
+        if let action = message.body as? [String: String], let raw = action["webURL"],
+           let url = URL(string: raw), let scheme = url.scheme?.lowercased(), ["http", "https"].contains(scheme),
+           url.host?.isEmpty == false, url.user == nil, url.password == nil {
+            UIApplication.shared.open(url)
+            return
+        }
+        guard let command = message.body as? String else { return }
         switch command {
         case "tap": UISelectionFeedbackGenerator().selectionChanged()
         case "impact": UIImpactFeedbackGenerator(style: .light).impactOccurred()

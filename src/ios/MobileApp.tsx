@@ -5,9 +5,10 @@ import { toHashRoute } from '../lib/notes'
 import { Capture } from './Capture'
 import type { Creation } from './captureActions'
 import { Empty, Notice } from './Controls'
-import { feedback, usePhoneAppearance, type OpenMode } from './device'
+import { feedback, openWebLink, usePhoneAppearance, type OpenMode } from './device'
 import { Feed } from './Feed'
 import { Navigation } from './Navigation'
+import { PhotoViewer } from './Photos'
 import { FeedHeader, SearchHeader } from './Search'
 import { SelectionBar, SelectionHeader } from './Selection'
 import { Settings } from './Settings'
@@ -35,6 +36,7 @@ function PhoneWorkspace({ preferences, editor }: { preferences: PhonePreferences
   const workspace = useNoteVault(preferences.library)
   const [detail, setDetail] = useState<{ id: string; mode?: OpenMode } | null>(null)
   const setActiveNoteId = (id: string | null, mode?: OpenMode) => setDetail(id ? { id, mode } : null)
+  const [picture, setPicture] = useState('')
   const [picking, setPicking] = useState(false)
   const selecting = workspace.route.kind !== 'trash' && (picking || workspace.selectedIds.length > 0)
   const vault = {
@@ -75,7 +77,19 @@ function PhoneWorkspace({ preferences, editor }: { preferences: PhonePreferences
 
   return (
     <div className="cn-ios" ref={root} onClickCapture={(event) => {
-      if ((event.target as Element).closest('button:enabled')) feedback('tap')
+      const target = event.target as Element
+      if (target.closest('button:enabled')) feedback('tap')
+      if (target.closest('[data-revealed=true]')) return
+      const link = target.closest<HTMLAnchorElement>('.cn-markdown a, .cn-card-links a')
+      if (link) {
+        event.preventDefault()
+        event.stopPropagation()
+        if (!openWebLink(link.getAttribute('href') ?? '')) vault.showToast('无法打开此链接')
+      } else if (target instanceof HTMLImageElement && target.closest('.cn-markdown')) {
+        event.preventDefault()
+        event.stopPropagation()
+        setPicture(target.src)
+      }
     }}>
       <div className="cn-ios-stack" inert={covered}>
         {selecting ? <SelectionHeader vault={vault} /> : route.kind === 'search' ? <SearchHeader vault={vault} /> : (
@@ -107,6 +121,7 @@ function PhoneWorkspace({ preferences, editor }: { preferences: PhonePreferences
           </Empty>
         </div>
       )}
+      {picture && <PhotoViewer images={[picture]} index={0} resolved close={() => setPicture('')} />}
       <Notice vault={vault} />
     </div>
   )

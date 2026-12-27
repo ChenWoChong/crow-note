@@ -1,11 +1,10 @@
 import {
-  Archive, ArchiveRestore, CheckSquare, ChevronDown, ChevronUp, Circle, CircleCheck, Ellipsis, RotateCcw, Square, Trash2,
+  Archive, ArchiveRestore, ChevronDown, ChevronUp, Circle, CircleCheck, Ellipsis, RotateCcw, Trash2,
 } from 'lucide-react'
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type TouchEvent } from 'react'
-import {
-  getNoteSurface, parseChecklist,
-  stripMarkdownSyntax,
-} from '../lib/notes'
+import { CardLinks } from '../components/CardLinks'
+import { clipPreviewControls, useCardTasks, useMarkdownPreview } from '../hooks/useMarkdownPreview'
+import { getNoteSurface, stripMarkdownSyntax } from '../lib/notes'
 import { dayKey } from '../lib/noteDate'
 import type { Note } from '../types/note'
 import { highlight } from './highlight'
@@ -13,7 +12,7 @@ import { IconButton } from './Controls'
 import { feedback, type Vault } from './device'
 import { Photos } from './Photos'
 
-const RichBody = lazy(() => import('./RichBody'))
+const ReadOnlyMarkdown = lazy(() => import('../components/NoteMilkdown').then(module => ({ default: module.NoteMilkdown })))
 const maxPreview = 4096
 
 function noteTime(timestamp: number) {
@@ -48,7 +47,8 @@ function useReveal(revealed: boolean, reveal: RowProps['reveal'], more: () => vo
   }
   const onTouchStart = (event: TouchEvent) => {
     longPressed.current = false
-    if (event.touches.length !== 1) return cancel()
+    const target = event.target as Element
+    if (event.touches.length !== 1 || target.closest('button:not(.cn-ios-open), a, img, .cn-markdown-positioner, .table-wrapper, .cm-scroller')) return cancel()
     const point = event.touches[0]
     start.current = { x: point.clientX, y: point.clientY, dx: 0, sliding: false }
     hold.current = window.setTimeout(() => {
@@ -114,27 +114,35 @@ export function NoteRow({ vault, note, revealed, reveal, more, confirmDelete }: 
   const [clipped, setClipped] = useState<'body' | 'other' | null>(null)
   const card = useRef<HTMLDivElement>(null)
   const open = () => vault.setActiveNoteId(note.id)
-  const tasks = note.isChecklist ? parseChecklist(note.content) : []
-  const markdown = note.isChecklist ? '' : expanded ? note.content : note.content.slice(0, maxPreview)
-  const rich = /(^\s*(?:\d+[.)]|[-+>]|#{1,6})\s|[*_`[<])/m.test(markdown)
-  const plain = rich ? stripMarkdownSyntax(markdown) : markdown
-  const canExpand = expanded || clipped || tasks.length > 4 || (!note.isChecklist && note.content.length > maxPreview)
+  const { bodyRef, renderBody, hasBody } = useMarkdownPreview(note, expanded, searchQuery)
+  const toggleTask = useCardTasks(note, vault.patchNote)
+  const markdown = expanded ? note.content : note.content.slice(0, maxPreview)
+  const plain = stripMarkdownSyntax(note.content.slice(0, 240))
+  const [remaining, setRemaining] = useState(0)
+  const canExpand = expanded || clipped || note.content.length > maxPreview
   useLayoutEffect(() => {
     if (expanded || !card.current) return
-    const blocks = Array.from(card.current.querySelectorAll<HTMLElement>('.cn-ios-preview h2, .cn-ios-brief, .cn-ios-task span'))
+    const title = card.current.querySelector<HTMLElement>('.cn-ios-card-title')
+    const body = bodyRef.current
     const measure = () => {
-      const overflow = blocks.filter(node => node.scrollHeight > node.clientHeight + 1)
-      const body = overflow.some(node => node.classList.contains('cn-ios-brief'))
-      setClipped(body ? 'body' : overflow.length ? 'other' : null)
+      if (body && !renderBody) return
+      if (body) clipPreviewControls(body, true)
+      setRemaining(note.isChecklist ? body?.querySelectorAll('.cn-md-task > button[inert]').length ?? 0 : 0)
+      setClipped(body && body.scrollHeight > body.clientHeight + 1 ? 'body'
+        : title && title.scrollHeight > title.clientHeight + 1 ? 'other' : null)
     }
     const observer = new ResizeObserver(measure)
-    for (const block of blocks) {
-      observer.observe(block)
-      if (block.firstElementChild) observer.observe(block.firstElementChild)
+    if (title) observer.observe(title)
+    if (body) {
+      observer.observe(body)
+      if (body.firstElementChild) observer.observe(body.firstElementChild)
     }
     measure()
-    return () => observer.disconnect()
-  }, [expanded, note.content, note.title, note.isChecklist, searchQuery])
+    return () => {
+      observer.disconnect()
+      if (body) clipPreviewControls(body, false)
+    }
+  }, [expanded, note.title, note.isChecklist, markdown, renderBody, bodyRef])
   const toggleExpanded = () => {
     setExpanded(!expanded)
     if (!expanded) return
@@ -176,32 +184,29 @@ export function NoteRow({ vault, note, revealed, reveal, more, confirmDelete }: 
           {note.archived && !note.trashed && <span>已归档</span>}
           {!vault.selecting && <IconButton label="更多操作" icon={Ellipsis} onClick={more} />}
         </div>
-        <div className="cn-ios-preview" role="button" tabIndex={0}
-          aria-label={[note.title, plain].filter(Boolean).join(' ') || (tasks.length ? '清单' : '无标题笔记')}
-          onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') open() }}
-          onClick={open}>
-          {note.title && <h2>{highlight(note.title, searchQuery)}</h2>}
-          {markdown && (
-            <div className="cn-ios-brief">
-              <div>
-                {rich ? (
-                  <Suspense fallback={<p>{highlight(plain, searchQuery)}</p>}>
-                    <RichBody markdown={markdown} query={searchQuery} />
-                  </Suspense>
-                ) : <p>{highlight(plain.replace(/\n{2,}/g, '\n'), searchQuery)}</p>}
-              </div>
+        {note.images.length > 0 && <Photos images={note.images} preview />}
+        <div className="cn-ios-preview" onClick={event => {
+          if ((event.target as Element).closest('button, a, img, .cn-markdown-actions, .cn-markdown-positioner')) return
+          const selection = window.getSelection()
+          if (selection && !selection.isCollapsed && event.currentTarget.contains(selection.anchorNode)) return
+          open()
+        }}>
+          <button className="cn-ios-open" onClick={open}
+            aria-label={(note.title || plain).slice(0, 60) || (note.images.length ? '图片笔记' : '无标题笔记')} />
+          {note.title && <h2 className="cn-ios-card-title">{highlight(note.title, searchQuery)}</h2>}
+          {hasBody && (
+            <div className="cn-ios-brief" ref={bodyRef}>
+              {renderBody ? <div>
+                <Suspense fallback={<p>{highlight(plain, searchQuery)}</p>}>
+                  <ReadOnlyMarkdown key={note.path} mobile readOnly initialValue={markdown} notePath={note.path}
+                    onToggleTask={note.trashed ? undefined : toggleTask} onChange={() => {}} />
+                </Suspense>
+              </div> : <p className="cn-ios-excerpt" aria-hidden>{plain}</p>}
             </div>
           )}
-          {!note.title && !markdown && <p>{tasks.length ? '清单' : note.images.length ? '图片笔记' : '无标题笔记'}</p>}
+          {!note.title && !hasBody && <p>{note.images.length ? '图片笔记' : '无标题笔记'}</p>}
         </div>
-        {tasks.slice(0, expanded ? undefined : 4).map((item, index) => (
-          <button key={item.id} className="cn-ios-task" aria-pressed={item.checked}
-            disabled={busy || note.trashed} onClick={() => void perform(() => vault.toggleNoteTask(note, index))}>
-            {item.checked ? <CheckSquare size={19} /> : <Square size={19} />}
-            <span>{highlight(item.text || '空白项', searchQuery)}</span>
-          </button>
-        ))}
-        {note.images.length > 0 && <Photos images={note.images} preview />}
+        <CardLinks title={note.title} content={note.content} />
         {(note.labels.length > 0 || canExpand) && (
           <div className="cn-ios-card-footer">
             <div className="cn-ios-tags">
@@ -212,7 +217,7 @@ export function NoteRow({ vault, note, revealed, reveal, more, confirmDelete }: 
               ))}
             </div>
             {canExpand && <button className="cn-ios-more" aria-expanded={expanded} onClick={toggleExpanded}
-              aria-label={expanded ? '收起' : tasks.length > 4 ? `展开剩余 ${tasks.length - 4} 项` : '展开'}>
+              aria-label={expanded ? '收起' : remaining ? `展开剩余 ${remaining} 项` : '展开'}>
               {expanded ? <ChevronUp size={18} /> : <ChevronDown size={18} />}
             </button>}
           </div>

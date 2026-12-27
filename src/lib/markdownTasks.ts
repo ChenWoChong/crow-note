@@ -48,7 +48,8 @@ export function taskListPlugins(mobile: boolean, change?: ChangeTask) {
     const update = (next: ProseNode) => {
       if (next.attrs.checked == null) return false
       toggle.setAttribute('aria-checked', String(next.attrs.checked))
-      toggle.setAttribute('aria-label', next.attrs.checked ? '标记为未完成' : '标记为已完成')
+      const action = next.attrs.checked ? '标记为未完成' : '标记为已完成'
+      toggle.setAttribute('aria-label', mobile && !view.editable ? next.firstChild?.textContent || action : action)
       return true
     }
     update(node)

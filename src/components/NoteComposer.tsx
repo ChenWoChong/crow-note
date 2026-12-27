@@ -1,5 +1,5 @@
 import { Attachment } from './ImagePreview'
-import { CardLinks } from './NoteCard'
+import { CardLinks } from './CardLinks'
 import type { useCardDrafts } from '../hooks/useCardDrafts'
 import { DocumentRail } from './DocumentRail'
 import { DocumentInfo, DocumentStatus, DocumentTitle, DocumentToolbar } from './DocumentToolbar'

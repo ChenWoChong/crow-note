@@ -13,7 +13,9 @@ interface PhotoProps {
 
 const fit = { x: 0, y: 0, scale: 1 }
 
-function PhotoViewer({ images, index, remove, close }: PhotoProps & { index: number; close: () => void }) {
+export function PhotoViewer({ images, index, remove, close, resolved }: PhotoProps & {
+  index: number; close: () => void; resolved?: boolean
+}) {
   const dialog = useModalFocus(close)
   const image = useRef<HTMLImageElement>(null)
   const [page, setPage] = useState(index)
@@ -82,7 +84,7 @@ function PhotoViewer({ images, index, remove, close }: PhotoProps & { index: num
       </header>
       <div className="cn-ios-photo" onTouchStart={start} onTouchMove={move}
         onTouchEnd={end} onTouchCancel={() => { gesture.current = null }}>
-        <img ref={image} key={page} src={resolveImageSrc(images[page])} alt="笔记图片" draggable={false}
+        <img ref={image} key={page} src={resolved ? images[page] : resolveImageSrc(images[page])} alt="笔记图片" draggable={false}
           style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.scale})` }} />
       </div>
       <footer>

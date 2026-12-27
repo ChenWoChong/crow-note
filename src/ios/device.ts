@@ -14,11 +14,25 @@ export type Vault = ReturnType<typeof useNoteVault> & {
 
 type Feedback = 'tap' | 'impact' | 'success' | ThemeMode | 'system'
 
-export function feedback(command: Feedback) {
+function send(command: Feedback | { webURL: string }) {
   const phone = window as Window & {
-    webkit?: { messageHandlers?: { crowUI?: { postMessage: (message: Feedback) => void } } }
+    webkit?: { messageHandlers?: { crowUI?: { postMessage: (message: typeof command) => void } } }
   }
-  phone.webkit?.messageHandlers?.crowUI?.postMessage(command)
+  const channel = phone.webkit?.messageHandlers?.crowUI
+  channel?.postMessage(command)
+  return Boolean(channel)
+}
+
+export function feedback(command: Feedback) {
+  send(command)
+}
+
+export function openWebLink(href: string) {
+  let url: URL
+  try { url = new URL(href) } catch { return false }
+  if (!['http:', 'https:'].includes(url.protocol) || !url.hostname || url.username || url.password) return false
+  if (!send({ webURL: url.href })) window.open(url.href, '_blank', 'noopener,noreferrer')
+  return true
 }
 
 export function usePhoneAppearance(appearance: Appearance, setTheme: (theme: ThemeMode) => void) {

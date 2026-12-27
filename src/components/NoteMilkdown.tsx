@@ -152,6 +152,8 @@ interface MdAstNode {
   type: string
   value?: string
   children?: MdAstNode[]
+  url?: string
+  alt?: string
 }
 
 function pairUnderlineHtmlNodes(tree: MdAstNode) {
@@ -186,6 +188,25 @@ function pairUnderlineHtmlNodes(tree: MdAstNode) {
 const remarkUnderline = $remark('underline', () => () => (tree) => {
   pairUnderlineHtmlNodes(tree as unknown as MdAstNode)
 })
+
+// Scrolling past a note must not contact a third-party image server.
+// Keep source offsets intact for task toggles, including after an image.
+function previewMedia(node: MdAstNode) {
+  if ((node.type === 'image-block' || node.type === 'image') && node.url && !isLocalImage(node.url)) {
+    const text = { type: 'text', value: `〔图片 · ${node.alt || '打开全文查看'}〕` }
+    if (node.type === 'image') Object.assign(node, text)
+    else Object.assign(node, { type: 'paragraph', children: [text] })
+    return
+  }
+  node.children?.forEach(previewMedia)
+}
+
+function isLocalImage(url: string) {
+  const path = url.trim().replace(/[\r\n\t]/g, '')
+  return /^data:image\//i.test(path) || !/^(?:[a-z][a-z0-9+.-]*:|[/\\])/i.test(path)
+}
+
+const offlineImages = $remark('offlineImages', () => () => tree => previewMedia(tree as MdAstNode))
 
 // Apply saved Markdown to a mounted card without tearing down CodeMirror,
 // losing keyboard focus or accepting edits from a read-only DOM.
@@ -348,6 +369,7 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
           [Crepe.Feature.Cursor]: false,
           [Crepe.Feature.TopBar]: false,
           [Crepe.Feature.Latex]: false,
+          [Crepe.Feature.LinkTooltip]: !mobile,
         },
         featureConfigs: {
           [Crepe.Feature.CodeMirror]: {
@@ -371,7 +393,7 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
             },
           },
           [Crepe.Feature.ImageBlock]: {
-            proxyDomURL: (url) => resolveMarkdownImage(url, notePathRef.current),
+            proxyDomURL: url => mobile && readOnly && !isLocalImage(url) ? '' : resolveMarkdownImage(url, notePathRef.current),
             // T3 bounds Markdown media to 30rem on both axes. Crepe uses this
             // same intrinsic size for its resize handle and relative ratios.
             maxWidth: 480, maxHeight: 480,
@@ -455,6 +477,7 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
         .use(toggleUnderlineCommand)
 
       crepe.editor.use(taskListPlugins(mobile, canToggle ? toggle => toggleRef.current?.(toggle) : undefined))
+      if (mobile && readOnly) crepe.editor.use(offlineImages)
       if (!readOnly) crepe.editor.use(nativeCaret)
       crepe.setReadonly(readOnly)
 

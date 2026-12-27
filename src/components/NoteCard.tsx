@@ -3,19 +3,16 @@ import { Attachment } from './ImagePreview'
 import {
   Check,
   ChevronDown,
-  ExternalLink,
   MoreHorizontal,
   Pencil,
   Pin,
   RotateCcw,
   Trash2,
 } from 'lucide-react'
-import { memo, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import {
-  extractLinks,
-  getNoteSurface,
-} from '../lib/notes'
-import type { ChangeTask } from '../lib/markdownTasks'
+import { memo, useEffect, useLayoutEffect, useRef, type ReactNode } from 'react'
+import { clipPreviewControls, searchPattern, useCardTasks, useMarkdownPreview } from '../hooks/useMarkdownPreview'
+import { CardLinks } from './CardLinks'
+import { getNoteSurface } from '../lib/notes'
 import type { Note, SaveNotePayload } from '../types/note'
 import { NoteMoreMenu, type NotePanel } from './NotePopovers'
 import { NoteMilkdown } from './NoteMilkdown'
@@ -45,11 +42,6 @@ interface NoteCardProps {
 
 const cardControls = 'a, button, input, img, [role="checkbox"], .cn-chip, .cn-popover, .cn-card-action-rail, .cn-card-links'
 
-function searchPattern(needle: string) {
-  const escaped = needle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-  return new RegExp(`(${escaped})`, 'gi')
-}
-
 function highlightText(text: string, query: string): ReactNode {
   const needle = query.trim()
   if (!needle) return text
@@ -65,37 +57,9 @@ function highlightText(text: string, query: string): ReactNode {
   )
 }
 
-export const CardLinks = memo(function CardLinks({ title, content }: { title: string, content: string }) {
-  const links = extractLinks(`${title}\n${content}`)
-  if (!links.length) return null
-  return (
-    <div className="cn-card-links" onClick={(event) => event.stopPropagation()}>
-      {links.map((link) => (
-        <a
-          key={link.url}
-          href={link.url}
-          target="_blank"
-          rel="noreferrer"
-          className="cn-link-preview"
-          title={link.url}
-        >
-          <div className="cn-link-preview-text">
-            <div className="cn-link-preview-host">{link.host}</div>
-            <div className="cn-link-preview-url">{link.display}</div>
-          </div>
-          <ExternalLink size={13} className="cn-link-preview-icon" />
-        </a>
-      ))}
-    </div>
-  )
-})
-
 function useCardPreview(note: Note, expanded: boolean, editing: boolean, searchQuery: string) {
-  const [nearby, setNearby] = useState(false)
-
+  const { bodyRef, hasBody, renderBody } = useMarkdownPreview(note, expanded, searchQuery)
   const cardRef = useRef<HTMLElement>(null)
-  const bodyRef = useRef<HTMLDivElement>(null)
-
   const previousExpanded = useRef(expanded)
   useEffect(() => {
     if (previousExpanded.current !== expanded) {
@@ -105,74 +69,12 @@ function useCardPreview(note: Note, expanded: boolean, editing: boolean, searchQ
     }
   }, [expanded])
 
-  // Keep full editors off the scroll path for large vaults. Retain measured
-  // heights when releasing a preview so the masonry rows stay in place.
-  const hasBody = Boolean(note.content)
-  useLayoutEffect(() => {
-    const body = bodyRef.current
-    if (!body) return
-    const observer = new IntersectionObserver(entries => {
-      const visible = entries.at(-1)?.isIntersecting ?? false
-      if (!visible && body.firstElementChild) {
-        if (body.matches(':focus-within') || window.getSelection()?.containsNode(body, true)) return
-        body.style.setProperty('--cn-preview-height', `${body.getBoundingClientRect().height}px`)
-      }
-      setNearby(visible)
-    }, { root: body.closest('.cn-main'), rootMargin: '600px 0px' })
-    observer.observe(body)
-    return () => observer.disconnect()
-  }, [hasBody])
-
-  // Highlight rendered text, including CodeMirror, without mutating either
-  // editor's DOM or putting a mark in the Markdown.
-  useEffect(() => {
-    const body = bodyRef.current
-    const needle = searchQuery.trim()
-    if (!body || !needle || !CSS.highlights || !(expanded || nearby)) return
-    const matches = CSS.highlights.get('cn-search') ?? new Highlight()
-    CSS.highlights.set('cn-search', matches)
-    const pattern = searchPattern(needle)
-    const ranges: Range[] = []
-    const clear = () => {
-      for (const range of ranges) matches.delete(range)
-      ranges.length = 0
-    }
-    const update = () => {
-      clear()
-      const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT)
-      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-        if (node.parentElement?.closest('.tools, .cn-markdown-actions')) continue
-        for (const hit of (node.nodeValue ?? '').matchAll(pattern)) {
-          const range = new Range()
-          range.setStart(node, hit.index)
-          range.setEnd(node, hit.index + hit[0].length)
-          matches.add(range)
-          ranges.push(range)
-        }
-      }
-    }
-    const observer = new MutationObserver(update)
-    observer.observe(body, { childList: true, characterData: true, subtree: true })
-    update()
-    return () => {
-      observer.disconnect()
-      clear()
-    }
-  }, [searchQuery, hasBody, expanded, nearby])
-
   useLayoutEffect(() => {
     const card = cardRef.current
     if (!card || expanded) return
     const preview = Array.from(card.querySelectorAll<HTMLElement>('.cn-card-title, .cn-card-body'))
     const body = bodyRef.current
-    const measure = () => {
-      if (!body) return
-      const bottom = body.getBoundingClientRect().bottom
-      for (const el of body.querySelectorAll<HTMLElement>('a, .cn-markdown-actions, .cn-md-task > button')) {
-        const rect = el.getBoundingClientRect()
-        el.inert = (el.matches('a') ? rect.top : rect.bottom) > bottom + 1
-      }
-    }
+    const measure = () => { if (body) clipPreviewControls(body, true) }
     measure()
     const observer = new ResizeObserver(measure)
     preview.forEach(el => observer.observe(el))
@@ -182,11 +84,11 @@ function useCardPreview(note: Note, expanded: boolean, editing: boolean, searchQ
     if (markdown) observer.observe(markdown)
     return () => {
       observer.disconnect()
-      body?.querySelectorAll<HTMLElement>('a[inert], .cn-markdown-actions[inert], .cn-md-task > button[inert]').forEach(el => { el.inert = false })
+      if (body) clipPreviewControls(body, false)
     }
-  }, [expanded, note.title, note.content, editing, searchQuery, nearby])
+  }, [expanded, note.title, note.content, editing, searchQuery, renderBody, bodyRef])
 
-  return { cardRef, bodyRef, hasBody, renderBody: expanded || nearby }
+  return { cardRef, bodyRef, hasBody, renderBody }
 }
 
 export const NoteCard = memo(function NoteCard({
@@ -220,20 +122,7 @@ export const NoteCard = memo(function NoteCard({
   }
 
   const canModify = !note.trashed && !editing
-  // Consecutive clicks can arrive before the vault returns a new revision.
-  const pendingTask = useRef<Promise<Note | null> | null>(null)
-  const toggleTask: ChangeTask = toggle => {
-    const previous = pendingTask.current ?? Promise.resolve(note)
-    const write = previous.then(current => {
-      if (!current || current.trashed) return null
-      const content = toggle(current.content)
-      return content === current.content ? current : onPatch(current, { content })
-    })
-    pendingTask.current = write
-    void write.finally(() => {
-      if (pendingTask.current === write) pendingTask.current = null
-    })
-  }
+  const toggleTask = useCardTasks(note, onPatch)
 
   return (
     <article

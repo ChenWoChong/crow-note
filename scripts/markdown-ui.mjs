@@ -686,8 +686,11 @@ test('卡片末尾的任务列表和短段落到标签间距一致，不留编�
 test('在窗口下沿进入长卡片编辑，正文开头和光标留有可写空间', async t => {
   const page = await open(t, { mode: 'grid', content: chapterNote, extra: 12 })
   await page.setViewportSize({ width: 1340, height: 860 })
-  const card = page.locator('article[data-note-id="6"]')
-  await card.locator('.cn-card-title').evaluate(el => el.scrollIntoView({ block: 'end' }))
+  // Leave enough rows above the card to position it near the bottom even
+  // after the first scroll collapses the composer and releases 256px.
+  const card = page.locator('article[data-note-id="9"]')
+  await card.locator('.cn-card-title').evaluate(el => el.scrollIntoView({ block: 'center' }))
+  await page.locator('.cn-composer-collapsed').waitFor()
   await card.locator('.ProseMirror').waitFor()
   await card.evaluate(el => {
     const main = el.closest('.cn-main')
