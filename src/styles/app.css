@@ -4535,8 +4535,20 @@ body,
   from { transform: translateX(100%); }
 }
 
+.cn-ios-document-header {
+  gap: 0;
+  padding-inline: 6px 10px;
+}
+
+.cn-ios-document-header .cn-ios-done {
+  padding-inline: 8px;
+}
+
 .cn-ios-save-state {
   display: flex;
+  min-width: 0;
+  padding-inline: 4px;
+  white-space: nowrap;
   align-items: center;
   gap: 8px;
   flex: 1;
@@ -4544,7 +4556,13 @@ body,
   font-size: 14px;
 }
 
+.cn-ios-save-state span {
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+
 .cn-ios-save-state i {
+  flex: none;
   width: 15px;
   height: 15px;
   border-radius: 50%;
@@ -4593,9 +4611,11 @@ body,
   margin: 0;
   resize: none;
   outline: none;
-  font-size: 22px;
-  font-weight: 600;
-  line-height: 1.45;
+  font-size: 26px;
+  font-weight: 650;
+  line-height: 38px;
+  letter-spacing: -0.02em;
+  margin-bottom: 8px;
   width: 100%;
   overflow: hidden;
   white-space: pre-wrap;
@@ -4742,7 +4762,64 @@ body,
 }
 
 .cn-ios-paper .cn-ios-tags {
-  margin-top: 16px;
+  margin: -6px 0 10px;
+}
+
+.cn-ios-paper .cn-ios-photos {
+  margin: 2px 0 18px;
+}
+
+.cn-ios-document-footer {
+  margin-top: 24px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+}
+
+.cn-ios-document-footer .cn-ios-file-info {
+  min-width: 0;
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (width < 376px) {
+  .cn-ios-document-header .cn-ios-copy { display: none; }
+  .cn-ios-save-state { gap: 4px; font-size: 13px; }
+}
+
+@media (width >= 376px) {
+  .cn-ios-document-footer .cn-ios-copy { display: none; }
+}
+
+.cn-ios-outline {
+  & > div {
+    display: flex;
+    align-items: center;
+    position: relative;
+    border-radius: var(--cn-radius-panel);
+  }
+  & > [data-current='true'] {
+    background: var(--cn-ios-tint);
+    color: var(--cn-ios-accent);
+  }
+  & > [data-level='0'] { font-weight: 650; }
+  & > div > button:last-child {
+    flex: 1;
+    min-width: 0;
+    min-height: 50px;
+    justify-content: start;
+    text-align: start;
+    padding-inline-end: 14px;
+  }
+  & > div > button:only-child { padding-inline-start: 44px; }
+  & > div > button:last-child span {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+  }
+  & [aria-expanded='true'] svg { transform: rotate(90deg); }
 }
 
 .cn-ios-paper .cn-ios-tags button:disabled {

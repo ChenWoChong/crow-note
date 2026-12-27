@@ -4,7 +4,7 @@ import {
 import { useState } from 'react'
 import { ConfirmDialog } from '../components/ConfirmDialog'
 import type { Note } from '../types/note'
-import { stripMarkdownSyntax } from '../lib/notes'
+import { copyNoteText, documentLength } from '../lib/documentText'
 import { Row, Sheet } from './Controls'
 import type { OpenMode, Vault } from './device'
 
@@ -44,14 +44,6 @@ export function NoteActions({ vault, note, close, detail = false }: {
     close()
     void operation()
   }
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText([note.title, note.content].filter(Boolean).join('\n\n'))
-      vault.showToast('已复制')
-    } catch {
-      vault.showToast('复制失败，请检查剪贴板权限')
-    }
-  }
   return (
     <>
       <Sheet title="笔记操作" close={close}>
@@ -64,7 +56,7 @@ export function NoteActions({ vault, note, close, detail = false }: {
           <>
             {!detail && <Row icon={Pencil} onClick={() => edit('edit')}>编辑</Row>}
             {!detail && <Row icon={CircleCheck} onClick={() => { close(); vault.beginSelection(note.id) }}>多选笔记</Row>}
-            <Row icon={Copy} onClick={() => run(copy)}>复制</Row>
+            <Row icon={Copy} onClick={() => run(() => copyNoteText(note, vault.showToast))}>复制</Row>
             {!detail && <Row icon={note.pinned ? PinOff : Pin}
               onClick={() => run(() => vault.patchNote(note, { pinned: !note.pinned, archived: false }))}>
               {note.pinned ? '取消置顶' : '置顶'}
@@ -85,7 +77,7 @@ export function NoteActions({ vault, note, close, detail = false }: {
         )}
         <div className="cn-ios-file-info">
           {detail && <span>{note.fileName}</span>}
-          <span>{Array.from(stripMarkdownSyntax(note.content)).length} 字 · 更新于 {new Date(note.updatedAt).toLocaleString('zh-CN')}</span>
+          <span>{documentLength(note.content)} 字 · 更新于 {new Date(note.updatedAt).toLocaleString('zh-CN')}</span>
         </div>
       </Sheet>
       {confirm && <TrashConfirmation vault={vault} note={note} close={() => setConfirm(false)} />}

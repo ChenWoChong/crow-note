@@ -4,6 +4,7 @@ import {
 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { NoteMilkdown, type EditorFormat, type NoteFormatAction } from '../components/NoteMilkdown'
+import { documentLength } from '../lib/documentText'
 import { stripMarkdownSyntax } from '../lib/notes'
 import { hasPrimaryModifier, isComposing } from '../lib/shortcuts'
 import { captureActions, type CaptureProps } from './captureActions'
@@ -38,8 +39,8 @@ function QuickEditor({ vault, open, reset, hidden, setHidden }: QuickProps & {
   const lock = useRef(false)
   const scroll = useCaretScroll()
   const text = stripMarkdownSyntax(draft.content).replace(/^\s*(?:\d+[.)]|[-+])(?:\s+|$)/gm, '').trim()
-  const count = Array.from(text).length
-  const canSend = Boolean(count || draft.title.trim() || draft.images.length)
+  const count = documentLength(draft.content)
+  const canSend = Boolean(text || draft.title.trim() || draft.images.length)
   const busy = images.uploading || attaching || status === 'saving'
   const tools = usePhoneFormat({ editor, selection, photo: file, attach, busy })
   const extend = () => edit({ scroll: 0, selection: editor.current?.selection() })

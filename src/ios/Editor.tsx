@@ -1,5 +1,5 @@
 import {
-  ChevronLeft, Ellipsis, Hash, ImagePlus, KeyboardOff, ListChecks, ListTree, Palette,
+  ChevronLeft, Copy, Ellipsis, Hash, ImagePlus, KeyboardOff, ListChecks, ListTree, Palette,
   Pin, RotateCcw, Trash2, Type,
 } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
@@ -11,6 +11,7 @@ import {
   checklistToMarkdown, getNoteSurface,
   markdownToChecklist,
 } from '../lib/notes'
+import { copyNoteText, documentLength } from '../lib/documentText'
 import { markdownParser } from '../lib/markdownIndex'
 import { hasPrimaryModifier, isComposing } from '../lib/shortcuts'
 import type { Note } from '../types/note'
@@ -21,6 +22,7 @@ import { Metadata } from './Metadata'
 import { NoteActions, TrashConfirmation } from './NoteActions'
 import { Photos } from './Photos'
 import { usePhoneFormat } from './PhoneFormat'
+import { usePhoneOutline } from './PhoneOutline'
 import { TouchChecklist } from './TouchChecklist'
 import { slideOut, useBackSwipe } from './useBackSwipe'
 import { useDraft } from './useDraft'
@@ -65,6 +67,7 @@ export function Editor({ vault, note, initial, files, resume, mode, close }: Edi
   const file = useRef<HTMLInputElement>(null)
   const picked = useRef(false)
   const scroll = useCaretScroll()
+  const outline = usePhoneOutline(scroll)
   const submitting = busy || images.uploading || attaching
   const tools = usePhoneFormat({ editor, selection, photo: file, attach, busy: submitting })
 
@@ -96,7 +99,7 @@ export function Editor({ vault, note, initial, files, resume, mode, close }: Edi
     setBusy(false)
   }
   useModalFocus(() => void finish(), root)
-  const swipe = useBackSwipe(async () => { if (!panel && !tools.showing) await finish() })
+  const swipe = useBackSwipe(async () => { if (!panel && !tools.showing && !outline.open) await finish() })
 
   useLayoutEffect(() => {
     const field = title.current
@@ -141,6 +144,9 @@ export function Editor({ vault, note, initial, files, resume, mode, close }: Edi
     : status === 'failed' ? '未保存' : status === 'pending' || status === 'saving' ? '正在保存…'
     : !note && !savedNote() ? (vault.drafts.warning ? '未暂存' : hasContent ? '已暂存' : '新建笔记') : '已保存'
   const hasMetadata = draft.labels.length > 0
+  const count = documentLength(draft.content)
+  const copy = !readOnly && <IconButton label="复制" className="cn-ios-copy" icon={Copy}
+    disabled={!hasContent} onClick={() => void copyNoteText(read(), vault.showToast)} />
 
   return (
     <>
@@ -154,12 +160,14 @@ export function Editor({ vault, note, initial, files, resume, mode, close }: Edi
             if (note || hasContent) void finish('save')
           }
         }}>
-        <header className="cn-ios-header">
+        <header className="cn-ios-header cn-ios-document-header">
           <IconButton label="返回列表" icon={ChevronLeft} onClick={() => void finish()} disabled={submitting} />
           <span className="cn-ios-save-state" role="status">
             {draft.color !== 'default' && <i style={{ backgroundColor: getNoteSurface(draft.color) }} />}
-            {summary}
+            <span>{summary}</span>
           </span>
+          {outline.trigger}
+          {copy}
           {!readOnly && <>
             <IconButton label={draft.pinned ? '取消置顶' : '置顶'} icon={Pin} aria-pressed={draft.pinned}
               onClick={() => change({ pinned: !draft.pinned, archived: false })} />
@@ -182,15 +190,26 @@ export function Editor({ vault, note, initial, files, resume, mode, close }: Edi
         <div ref={scroll} className="cn-ios-writing" inert={busy || attaching}>
           <div className="cn-ios-paper">
             {readOnly
-              ? draft.title && <h1>{draft.title}</h1>
-              : <textarea className="cn-ios-title" ref={title} rows={1} aria-label="笔记标题"
+              ? draft.title && <h1 data-document-title data-title={draft.title}>{draft.title}</h1>
+              : <textarea className="cn-ios-title" data-document-title data-title={draft.title} ref={title} rows={1} aria-label="笔记标题"
                   placeholder="标题（可选）" value={draft.title} enterKeyHint="next"
-                  onChange={(event) => change({ title: event.target.value })}
+                  onChange={(event) => change({ title: event.target.value.replace(/[\r\n]+/g, ' ') })}
                   onKeyDown={(event) => {
                     if (event.key !== 'Enter' || isComposing(event.nativeEvent) || hasPrimaryModifier(event.nativeEvent)) return
                     event.preventDefault()
                     focusBody()
                   }} />}
+            {hasMetadata && (
+              <div className="cn-ios-tags">
+                {draft.labels.map((label) => (
+                  <button key={label} disabled={readOnly} onClick={() => setPanel('labels')}><span>#{label}</span></button>
+                ))}
+              </div>
+            )}
+            {draft.images.length > 0 && (
+              <Photos images={draft.images} remove={readOnly ? undefined : index =>
+                change({ images: draft.images.filter((_, i) => i !== index) })} />
+            )}
             {grouped ? (
               <TouchChecklist initial={draft.content} autoFocus={!note || converted || mode === 'edit'} readOnly={readOnly}
                 onChange={(content) => change({ content, isChecklist: true })} />
@@ -200,22 +219,13 @@ export function Editor({ vault, note, initial, files, resume, mode, close }: Edi
                 onFormatChange={setSelection}
                 placeholder={readOnly ? '' : '写下此刻的想法…'} onChange={(content) => change({ content, isChecklist: false })} />
             )}
-            {draft.images.length > 0 && (
-              <Photos images={draft.images} remove={readOnly ? undefined : index =>
-                change({ images: draft.images.filter((_, i) => i !== index) })} />
-            )}
-            {hasMetadata && (
-              <div className="cn-ios-tags">
-                {draft.labels.map((label) => (
-                  <button key={label} disabled={readOnly} onClick={() => setPanel('labels')}><span>#{label}</span></button>
-                ))}
-              </div>
-            )}
-            {note && (
+            <footer className="cn-ios-document-footer">
               <div className="cn-ios-file-info">
-                <span>{note.fileName}</span><span>创建于 {new Date(note.createdAt).toLocaleString('zh-CN')}</span>
+                <span aria-label="正文字数">{count} 字</span>
+                {note && <><span>{note.fileName}</span><span>创建于 {new Date(note.createdAt).toLocaleString('zh-CN')}</span></>}
               </div>
-            )}
+              {copy}
+            </footer>
           </div>
         </div>
         {readOnly && note ? (
@@ -247,6 +257,7 @@ export function Editor({ vault, note, initial, files, resume, mode, close }: Edi
           </div>
         )}
       </div>
+      {outline.panel}
       {!readOnly && tools.panels}
       {panel === 'delete' && note && <TrashConfirmation vault={vault} note={note} close={() => setPanel(null)} />}
       {panel === 'more' && note && <NoteActions vault={vault} note={savedNote() ?? note} detail close={() => setPanel(null)} />}

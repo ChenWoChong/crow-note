@@ -1,5 +1,6 @@
 import { Check, ChevronDown, CirclePlus, Ellipsis, Redo2, Undo2 } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { documentLength } from '../lib/documentText'
 import { isTextFormat } from '../lib/markdown'
 import { getColorLabel, getNoteSurface } from '../lib/notes'
 import { formatShortcut, hasPrimaryModifier, isComposing } from '../lib/shortcuts'
@@ -48,7 +49,7 @@ export function DocumentTitle({ title, readOnly, onChange, onEnter }: {
 }
 
 export function DocumentStatus({ content, fileName }: { content: string; fileName?: string }) {
-  return <div className="cn-document-status" title={fileName}>{content.replace(/\s/g, '').length} 字</div>
+  return <div className="cn-document-status" title={fileName}>{documentLength(content)} 字</div>
 }
 
 interface DocumentToolbarProps {

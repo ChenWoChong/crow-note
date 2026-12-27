@@ -409,3 +409,64 @@ test('系统文件预览只接收受管附件文件名，无效链接不离开�
   assert.equal(await page.locator('.cn-ios-editor').count(), 0)
   assert.ok(page.url().startsWith(origin))
 })
+
+test('章节目录跟随真实标题，折叠层级，跳转和返回不改正文', async t => {
+  const content = ['# 窗边记录', '### 日出', mixed, '## 正午', '阳光。\n\n'.repeat(9),
+    '### 西窗', '夕阳。\n\n'.repeat(6), '## 天黑', '### 入夜', '安静了。'].join('\n\n')
+  const page = await phone(t, { content, width: 320 })
+  const editor = await detail(page)
+  const trigger = button(editor, '章节目录')
+  await trigger.tap()
+  const list = page.getByRole('dialog', { name: '章节目录' })
+  const current = list.locator('[aria-current=location]')
+  assert.equal(await current.innerText(), '离线工作手册')
+  await button(list, '收起 窗边记录').tap()
+  assert.equal(await button(list, '西窗').count(), 0)
+  await button(list, '展开 窗边记录').tap()
+  await button(list, '正午').tap()
+  await list.waitFor({ state: 'hidden' })
+  const writing = editor.locator('.cn-ios-writing')
+  await page.waitForFunction(() => {
+    const title = [...document.querySelectorAll('.cn-ios-writing h2')].find(node => node.textContent === '正午')
+    return title && Math.abs(title.getBoundingClientRect().top - document.querySelector('.cn-ios-writing').getBoundingClientRect().top - 16) < 3
+  })
+  await trigger.tap()
+  assert.equal(await current.innerText(), '正午')
+  await button(list, '天黑').tap()
+  await trigger.tap()
+  assert.equal(await current.innerText(), '天黑', '末尾多个标题不能覆盖指定章节')
+  await button(list, '离线工作手册').tap()
+  assert.equal(await writing.evaluate(n => n.scrollTop), 0)
+  await button(editor, '完成').tap()
+  assert.equal((await workspace(page)).notes[0].content, content)
+})
+
+test('全文的标签、图片在正文前，字数与桌面一致，复制取当前内容', async t => {
+  const content = '## 第一节\n\n**随笔**   🌳'
+  const page = await phone(t, { content, first: { labels: ['随想'], images: ['data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs='] } })
+  const editor = await detail(page)
+  const body = editor.locator('.ProseMirror')
+  assert.ok(await editor.locator('.cn-ios-tags').evaluate(tags => {
+    const paper = tags.parentElement
+    const before = (a, b) => a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING
+    const image = paper.querySelector('img')
+    return before(paper.querySelector('.cn-ios-title'), tags) && before(tags, image) && before(image, paper.querySelector('.ProseMirror'))
+  }))
+  assert.equal(await button(editor, '章节目录').count(), 0)
+  const counter = editor.getByLabel('正文字数')
+  assert.equal(await counter.innerText(), content.replace(/\s/g, '').length + ' 字')
+  const title = editor.getByLabel('笔记标题')
+  await title.fill('林间\n手记')
+  assert.equal(await title.inputValue(), '林间 手记')
+  await body.locator('p').last().tap()
+  await page.keyboard.press('End')
+  await page.keyboard.insertText('好')
+  await button(editor, '复制').tap()
+  const copied = await page.evaluate(() => window.copied)
+  assert.equal(copied, '林间 手记\n\n' + content + '好\n')
+  assert.equal(await counter.innerText(), (content.replace(/\s/g, '').length + 1) + ' 字')
+  await button(editor, '完成').tap()
+  await editor.waitFor({ state: 'hidden' })
+  const saved = (await workspace(page)).notes[0]
+  assert.equal(copied, saved.title + '\n\n' + saved.content)
+})

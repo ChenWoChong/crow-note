@@ -17,6 +17,7 @@ import { AppSidebar } from './components/AppSidebar'
 import { CardGrid } from './components/CardGrid'
 import { useCardMarquee } from './hooks/useCardMarquee'
 import { blankCard } from './hooks/useCardDrafts'
+import { copyNoteText } from './lib/documentText'
 import { hasCardContent } from './lib/notes'
 import { useNoteVault, type WorkspaceView } from './hooks/useNoteVault'
 import { APP_NAME } from './lib/brand'
@@ -617,19 +618,7 @@ export function App() {
     return () => window.removeEventListener('keydown', onKeyDown)
   })
 
-  const handleCopyNoteText = useCallback(async (note: Note) => {
-    const text = note.title ? `${note.title}\n\n${note.content}` : note.content
-    if (!navigator.clipboard?.writeText) {
-      showToast('当前环境无法访问剪贴板，请选中文字后手动复制')
-      return
-    }
-    try {
-      await navigator.clipboard.writeText(text)
-      showToast('已复制')
-    } catch {
-      showToast('复制失败，请检查剪贴板权限')
-    }
-  }, [showToast])
+  const handleCopyNoteText = useCallback((note: Note) => copyNoteText(note, showToast), [showToast])
 
   const showSectionHeaders = pinnedNotes.length > 0 && otherNotes.length > 0
 

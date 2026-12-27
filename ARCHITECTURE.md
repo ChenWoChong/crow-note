@@ -22,7 +22,7 @@
 - **桌面 Markdown**。卡片预览、展开阅读、原地编辑、输入草稿和全文共用 [NoteMilkdown](src/components/NoteMilkdown.tsx) 的 T3 Code 排版、列表、图片和 CodeMirror 配置。外层决定宽度、截断、工具栏和保存时机。只读与编辑沿用同一份 ProseMirror 文档结构，任务项使用 Markdown 列表节点的 `checked` 属性，与普通段落和代码共存。旧版 `isChecklist` 不决定桌面渲染方式。
   - [NoteCard](src/components/NoteCard.tsx) 只为展开卡和视口附近的折叠卡挂载正文。释放屏外预览前保留实测高度。搜索通过 CSS 高亮文本范围，保留原始文档和选区。只读视图拦截编辑事务，仍可选择文字和复制。卡片勾选根据解析器记录的源文位置只替换任务标记中的一个字符，保留正文格式。同一卡片的连续勾选使用上一次写回的版本依次保存。预览在现有编辑器中应用保存结果，复用任务按钮和代码块，保留键盘焦点。回收站和有编辑草稿的笔记禁止从预览勾选。
   - [MarkdownTools](src/components/MarkdownTools.tsx) 把操作按钮挂在代码块与表格的非正文区域。语言与表格菜单用 Base UI 在滚动容器外定位。切换语言只修改目标代码块的语言属性，参与原有撤销与保存。换行和复制不改动笔记。复制读取 CodeMirror 文本或 ProseMirror 表格节点，避免混入按钮和拖动控件。[markdownCode](src/lib/markdownCode.ts) 复用按需加载的语言解析器，切换主题只更新颜色变量。
-  - [DocumentRail](src/components/DocumentRail.tsx) 从当前文档渲染出的真实标题构建章节层级，只在正文左边缘定位当前文档。设置统一由侧栏入口打开，笔记库与同步操作经由 `useNoteVault` 提供的回调执行。搜索、分类与焦点仅保存在本次面板会话中。
+  - [useDocumentOutline](src/hooks/useDocumentOutline.ts) 从当前文档真实渲染的标题构建章节层级、测量位置并跟踪当前章节。桌面 [DocumentRail](src/components/DocumentRail.tsx) 在正文左边缘显示，手机以可关闭的单栏目录显示。只监听本篇文档，不建第二套 Markdown 索引。设置统一由侧栏入口打开，笔记库与同步操作经由 `useNoteVault` 提供的回调执行。搜索、分类与焦点仅保存在本次面板会话中。
   - 排版和图标参照 T3 Code `bc0f04da94f6` 的 `FileMarkdownPreview`、`ChatMarkdown` 与 `index.css`。来源与许可见 [T3 Code](public/licenses/t3-code.txt)、[Pierre](public/licenses/pierre-trees.txt) 和 [Lucide](public/licenses/lucide.txt)。本机无需安装 T3 Code 或连接其服务。
 
 ### iOS 入口
@@ -34,6 +34,8 @@
 手机端可选的创建日期筛选与时间正序只作用于 `useNoteVault.visibleNotes`，不改变默认排序、文件顺序或版本。创建时间按设备本地日历日匹配，结束日期包含当日，跨月和夏令时不按固定秒数回推。那年今日只包含往年同月同日。
 
 键盘避让由 `useViewport` 依据可视视口高度调整，正文和清单在各自的容器中跟随光标。未缩放且文档高度不超过窗口时，原生层将 WebKit 给整页附加的向上滚动归零，避免收键盘时顶栏滑入状态栏。缩放、图片拖动和内部滚动不受限。
+
+文档字数以正文 Markdown 移除空白后的长度为准。复制只取本次点击时的标题及正文，包括正在编辑的未提交内容。
 
 格式命令和可用操作来自共享的 `formatTools`、`NoteMilkdown` 和选区状态，手机由键盘上方的格式行及选择面板呈现。手机附件与桌面同样通过 `useNoteVault.attachFile` 生成 Markdown 链接。文件选择、添加和本地预览均须明确点按。系统预览只接受当前库受管附件的文件名，不接受任意路径、网络协议或符号链接。
 
