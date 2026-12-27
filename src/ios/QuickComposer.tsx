@@ -1,5 +1,5 @@
 import {
-  Archive, ArchiveRestore, Ellipsis, ImagePlus, KeyboardOff, List, ListChecks, ListOrdered, LoaderCircle,
+  Archive, ArchiveRestore, Ellipsis, ImagePlus, KeyboardOff, Layers, List, ListChecks, ListOrdered, LoaderCircle,
   Maximize2, Palette, Paperclip, Pin, PinOff, Plus, SquareCheck, Tag, Trash2,
 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
@@ -17,9 +17,10 @@ import { Photos } from './Photos'
 import { PhoneTags } from './PhoneTags'
 import { usePhoneFormat } from './PhoneFormat'
 import { useDraft } from './useDraft'
+import { useDraftPlace } from './useDraftPlace'
 import { useCaretScroll } from './useViewport'
 
-type QuickProps = CaptureProps & { reset: () => void }
+type QuickProps = CaptureProps & { reset: () => void; covered: boolean }
 
 export function QuickComposer({ editorKey, ...props }: QuickProps & { editorKey: number }) {
   // Resetting a draft must not remove the bottom bar even for one layout pass.
@@ -28,7 +29,7 @@ export function QuickComposer({ editorKey, ...props }: QuickProps & { editorKey:
   return <QuickEditor key={editorKey} {...props} hidden={hidden} setHidden={setHidden} />
 }
 
-function QuickEditor({ vault, open, reset, hidden, setHidden }: QuickProps & {
+function QuickEditor({ vault, open, reset, covered, hidden, setHidden }: QuickProps & {
   hidden: boolean
   setHidden: (value: boolean) => void
 }) {
@@ -42,12 +43,18 @@ function QuickEditor({ vault, open, reset, hidden, setHidden }: QuickProps & {
   const file = useRef<HTMLInputElement>(null)
   const lock = useRef(false)
   const scroll = useCaretScroll()
+  const { place, remember } = useDraftPlace(vault.drafts, editor, scroll, { paused: covered })
   const text = stripMarkdownSyntax(draft.content).replace(/^\s*(?:\d+[.)]|[-+])(?:\s+|$)/gm, '').trim()
   const canSend = hasContent && Boolean(text || draft.title.trim() || draft.images.length)
   const count = canSend ? documentLength(draft.content) : 0
   const busy = images.uploading || attaching || status === 'saving'
   const tools = usePhoneFormat({ editor, selection, photo: file, attach, busy })
-  const extend = () => edit({ scroll: 0, selection: editor.current?.selection() })
+  const extend = () => edit({ scroll: scroll.current?.scrollTop ?? 0, selection: editor.current?.selection() })
+  const switchDrafts = () => {
+    remember()
+    closePanel()
+    vault.showDrafts()
+  }
 
   // One capture surface at a time. Once the top card scrolls away, the
   // original bottom bar takes over without discarding the editor's selection.
@@ -85,6 +92,7 @@ function QuickEditor({ vault, open, reset, hidden, setHidden }: QuickProps & {
   return (
     <>
       <section className="cn-ios-quick" ref={card} aria-label="速记" inert={hidden} data-draft={resume}
+        data-stack={Math.min(2, Math.max(0, vault.drafts.cards.length - 1))}
         style={{ backgroundColor: getNoteSurface(draft.color) }} aria-busy={busy} onPasteCapture={images.onPaste}
         onKeyDown={event => {
           if (event.key === 'Enter' && hasPrimaryModifier(event.nativeEvent) && !isComposing(event.nativeEvent)) {
@@ -99,6 +107,8 @@ function QuickEditor({ vault, open, reset, hidden, setHidden }: QuickProps & {
           <IconButton icon={SquareCheck} label="速记任务列表" disabled={busy || selection?.inCode}
             aria-pressed={!!selection?.marks.includes('task')} onClick={() => apply('task')} />
           <IconButton icon={Paperclip} label="速记添加附件" disabled={busy || selection?.inCode} onClick={tools.pickFile} />
+          {resume && <IconButton className="cn-ios-drafts" icon={Layers} label="切换草稿"
+            disabled={busy} onClick={switchDrafts} />}
           {draft.pinned && <IconButton icon={Pin} className="is-pinned" label="取消速记置顶"
             disabled={busy} onClick={() => change({ pinned: false })} />}
           <div className="cn-ios-quick-corner">
@@ -124,7 +134,7 @@ function QuickEditor({ vault, open, reset, hidden, setHidden }: QuickProps & {
             <Photos images={draft.images} remove={index =>
               change({ images: draft.images.filter((_, i) => i !== index) })} />
           )}
-          <NoteMilkdown ref={editor} mobile initialValue={draft.content} onFormatChange={setSelection}
+          <NoteMilkdown ref={editor} mobile initialValue={draft.content} resume={place} onFormatChange={setSelection}
             onChange={content => change({ content })} placeholder="记录此刻的想法…" />
           <PhoneTags labels={draft.labels} choose={() => setPanel('labels')} />
         </div>
@@ -156,6 +166,7 @@ function QuickEditor({ vault, open, reset, hidden, setHidden }: QuickProps & {
       {tools.panels}
       {panel === 'more' && (
         <Sheet title="速记操作" close={closePanel}>
+          {resume && <Row icon={Layers} onClick={switchDrafts}>切换草稿</Row>}
           <Row icon={draft.pinned ? PinOff : Pin} onClick={() => {
             change({ pinned: !draft.pinned, archived: false })
             closePanel()

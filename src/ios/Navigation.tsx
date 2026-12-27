@@ -1,9 +1,9 @@
-import { Archive, Hash, Moon, NotebookText, Settings, Sun, Trash2, type LucideIcon } from 'lucide-react'
+import { Archive, Hash, Layers, Moon, NotebookText, Settings, Sun, Trash2, type LucideIcon } from 'lucide-react'
 import { useState } from 'react'
 import type { PhonePreferences } from '../hooks/usePhonePreferences'
 import { APP_NAME } from '../lib/brand'
 import { dayKey } from '../lib/noteDate'
-import { routeTitle, toHashRoute } from '../lib/notes'
+import { hasCardContent, routeTitle, toHashRoute } from '../lib/notes'
 import type { AppRoute } from '../types/note'
 import { Activity, CalendarSheet } from './Activity'
 import { BottomBar, IconButton, Row, Sheet } from './Controls'
@@ -17,6 +17,7 @@ export function Navigation({ vault, preferences, settings, close }: {
 }) {
   const [calendar, setCalendar] = useState(false)
   const current = toHashRoute(vault.route)
+  const drafts = vault.drafts.cards.filter(hasCardContent)
   const active = vault.notes.filter((note) => !note.trashed)
   const destinations: [AppRoute, LucideIcon, number][] = [
     [{ kind: 'home' }, NotebookText, active.filter((note) => !note.archived).length],
@@ -51,6 +52,8 @@ export function Navigation({ vault, preferences, settings, close }: {
       action={<IconButton label="设置" icon={Settings} onClick={settings} />}>
       <Activity days={days} total={active.length} labels={vault.labels.length} open={() => setCalendar(true)} />
       {destinations.map(destination)}
+      {drafts.length > 0 && <Row icon={Layers} trailing={drafts.length} aria-label="草稿"
+        onClick={vault.showDrafts}>草稿</Row>}
       {vault.labels.length > 0 && (
         <>
           <h3 className="cn-ios-section">标签</h3>

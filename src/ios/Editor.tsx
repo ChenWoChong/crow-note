@@ -27,6 +27,7 @@ import { usePhoneOutline } from './PhoneOutline'
 import { TouchChecklist } from './TouchChecklist'
 import { slideOut, useBackSwipe } from './useBackSwipe'
 import { useDraft } from './useDraft'
+import { useDraftPlace } from './useDraftPlace'
 import { useCaretScroll } from './useViewport'
 
 type Panel = 'color' | 'labels' | 'more' | 'delete' | 'discard' | null
@@ -68,6 +69,9 @@ export function Editor({ vault, note, initial, files, resume, mode, close }: Edi
   const file = useRef<HTMLInputElement>(null)
   const picked = useRef(false)
   const scroll = useCaretScroll()
+  const { place, remember } = useDraftPlace(note || grouped ? undefined : vault.drafts, editor, scroll, {
+    paused: busy, resume,
+  })
   const outline = usePhoneOutline(scroll)
   const submitting = busy || images.uploading || attaching
   const tools = usePhoneFormat({ editor, selection, photo: file, attach, busy: submitting })
@@ -80,6 +84,7 @@ export function Editor({ vault, note, initial, files, resume, mode, close }: Edi
 
   const finish = async (action: 'back' | 'save' | 'more' | 'discard' | 'recover' = 'back') => {
     if (locking.current || images.uploading || attaching) return
+    remember()
     locking.current = true
     setBusy(true)
     const keepDraft = !note && action === 'back' && hasContent
@@ -208,7 +213,7 @@ export function Editor({ vault, note, initial, files, resume, mode, close }: Edi
               <TouchChecklist initial={draft.content} autoFocus={!note || converted || mode === 'edit'} readOnly={readOnly}
                 onChange={(content) => change({ content, isChecklist: true })} />
             ) : (
-              <NoteMilkdown ref={editor} mobile notePath={note?.path} initialValue={draft.content} resume={resume}
+              <NoteMilkdown ref={editor} mobile notePath={note?.path} initialValue={draft.content} resume={converted ? undefined : place}
                 autoFocus={converted || mode === 'edit' || (!note && !files)} readOnly={readOnly}
                 onFormatChange={setSelection}
                 placeholder={readOnly ? '' : '写下此刻的想法…'} onChange={(content) => change({ content, isChecklist: false })} />

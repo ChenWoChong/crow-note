@@ -754,6 +754,36 @@ final class CrowNoteUITests: XCTestCase {
         capture("Refreshed")
     }
 
+    func testDraftShelf() {
+        let one = "Lake" + String(Int.random(in: 10000...99999))
+        let two = "Island" + String(Int.random(in: 10000...99999))
+        for title in [one, two] {
+            tap("新建笔记")
+            _ = keyboard()
+            app.typeText(title)
+            tap("返回列表")
+            XCTAssertTrue(control("继续草稿").waitForExistence(timeout: 5))
+        }
+        app.terminate()
+        launchWorkspace()
+        tap("切换草稿")
+        XCTAssertTrue(control("继续编辑 " + one).waitForExistence(timeout: 5))
+        capture("DraftShelf")
+        tap("放弃 " + two)
+        tap("取消")
+        tap("继续编辑 " + one)
+        _ = keyboard()
+        app.typeText("Water")
+        tap("保存")
+        XCTAssertTrue(app.buttons[one + "Water"].waitForExistence(timeout: 5))
+        tap("切换草稿")
+        tap("放弃 " + two)
+        tap("放弃草稿")
+        XCTAssertTrue(control("保存速记").waitForExistence(timeout: 5))
+        XCTAssertFalse(control("继续草稿").exists)
+        XCTAssertFalse(app.buttons[two].exists)
+    }
+
     func testRetainedDraftAfterDiscard() {
         let first = "Orchard" + String(Int.random(in: 10000...99999))
         XCTAssertTrue(app.buttons["新建笔记"].waitForExistence(timeout: 10))

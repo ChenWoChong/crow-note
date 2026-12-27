@@ -7,6 +7,7 @@ export type OpenMode = 'edit' | 'color' | 'labels'
 
 export type Vault = ReturnType<typeof useNoteVault> & {
   setActiveNoteId: (id: string | null, mode?: OpenMode) => void
+  showDrafts: () => void
   selecting: boolean
   beginSelection: (id?: string) => void
   finishSelection: (keepFailed?: boolean) => void

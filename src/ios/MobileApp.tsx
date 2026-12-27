@@ -6,6 +6,7 @@ import { Capture } from './Capture'
 import type { Creation } from './captureActions'
 import { Empty, Notice } from './Controls'
 import { feedback, openNoteLink, usePhoneAppearance, type OpenMode, type Vault } from './device'
+import { DraftShelf } from './DraftShelf'
 import { Feed } from './Feed'
 import { Navigation } from './Navigation'
 import { PhotoViewer } from './Photos'
@@ -40,12 +41,13 @@ function PhoneWorkspace({ preferences, editor }: { preferences: PhonePreferences
   const [picture, setPicture] = useState('')
   const [picking, setPicking] = useState(false)
   const selecting = workspace.route.kind !== 'trash' && (picking || workspace.selectedIds.length > 0)
-  const [page, setPage] = useState<'navigation' | 'settings' | null>(null)
+  const [page, setPage] = useState<'navigation' | 'settings' | 'drafts' | null>(null)
   const [creation, setCreation] = useState<Creation | null>(null)
   const covered = Boolean(detail || creation || page)
   const { list, remember } = useFeedPosition(covered, workspace.viewMode, selecting)
   const vault = {
     ...workspace, setActiveNoteId, selecting,
+    showDrafts: () => setPage('drafts'),
     beginSelection(id?: string) {
       if (workspace.route.kind === 'trash') return
       remember()
@@ -107,13 +109,15 @@ function PhoneWorkspace({ preferences, editor }: { preferences: PhonePreferences
         )}
         <Feed key={toHashRoute(route)} list={list} vault={vault} covered={covered}>
           {home && canCreate && !vault.hasSearchCriteria && !vault.drafts.current.isChecklist && QuickComposer &&
-            <QuickComposer editorKey={composerKey} vault={vault} open={setCreation} reset={resetComposer} />}
+            <QuickComposer covered={covered} editorKey={composerKey} vault={vault} open={setCreation} reset={resetComposer} />}
         </Feed>
         {canCreate && Editor && <Capture vault={vault} open={setCreation} />}
         {selecting && <SelectionBar vault={vault} />}
       </div>
       {page === 'navigation' && <Navigation vault={vault} preferences={preferences}
         settings={() => setPage('settings')} close={() => setPage(null)} />}
+      {page === 'drafts' && <DraftShelf vault={vault} open={draft => { setPage(null); setCreation(draft) }}
+        close={() => setPage(null)} reset={resetComposer} />}
       {page === 'settings' && <Settings vault={vault} preferences={preferences}
         close={() => { resetComposer(); setPage(null) }} />}
       {editor === null && <div className="cn-ios-notice" role="alert">

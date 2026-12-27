@@ -1,4 +1,4 @@
-import { ImagePlus, ListChecks, Plus, SquarePen } from 'lucide-react'
+import { ImagePlus, Layers, ListChecks, Plus, SquarePen } from 'lucide-react'
 import { useRef } from 'react'
 import { stripMarkdownSyntax } from '../lib/notes'
 import { captureActions, type CaptureProps } from './captureActions'
@@ -16,6 +16,7 @@ export function Capture(props: CaptureProps) {
         <SquarePen size={21} aria-hidden />
         <span>{resume ? `草稿 · ${summary}` : '记录此刻的想法…'}</span>
       </button>
+      {resume && <IconButton label="切换草稿" icon={Layers} onClick={props.vault.showDrafts} />}
       {resume && <IconButton label="新建笔记" icon={Plus} onClick={() => create()} />}
       <IconButton label="新建清单" icon={ListChecks} onClick={() => create(true)} />
       <IconButton label="从图片新建" icon={ImagePlus} onClick={() => file.current?.click()} />

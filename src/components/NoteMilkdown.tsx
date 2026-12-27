@@ -586,7 +586,7 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
           }
           if (focus) view.focus()
           const tr = view.state.tr.setSelection(selection)
-          const body = root.closest('.cn-composer-body')
+          const body = root.closest(mobile ? '.cn-ios-quick-body, .cn-ios-writing' : '.cn-composer-body')
           if (place && body && !history) {
             view.dispatch(tr)
             body.scrollTop = place.scroll
@@ -657,7 +657,7 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
         const editable = containerRef.current?.querySelector<HTMLElement>('.ProseMirror')
         editable?.focus()
       },
-    }))
+    }), [runAction])
 
     const handleKeyDownCapture = (event: ReactKeyboardEvent<HTMLDivElement>) => {
       if (readOnly || isComposing(event.nativeEvent)) return
