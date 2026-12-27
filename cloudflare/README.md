@@ -1,8 +1,12 @@
-# Crow Note 个人同步服务
+# 在多台 Mac 之间同步 Crow Note
+
+**仅 macOS，默认关闭。** 浏览器和 iPhone 不连接此服务。已有服务可直接试用，首次自建请先看[部署步骤](#自行部署)。
 
 一个 Worker 对应一个笔记库。同一人的多台 Mac 共用服务地址与访问令牌，持有令牌的人可以读写整个库。请只连接自己信任的服务。数据通过 HTTPS 传输，服务端可读取正文和附件，没有端到端加密。
 
 ## 在两台 Mac 上试用
+
+先备份两个本地目录，包含隐藏的 `.crow-note/`。首次测试请用独立目录和空服务。
 
 1. 第一台 Mac 先选一个用于试用的笔记库，在「设置 → 云同步」填写服务地址与令牌，点「连接并同步」。
 2. 第二台 Mac 选一个空目录，填入相同的地址与令牌。首次连接会合并两边的文件，有内容的目录也会上传。不同用途的库请使用不同的 Worker。
@@ -16,7 +20,7 @@
 - 网络中断时先保存在本机。文件变化后等待 1.5 秒，同步已保存的更改。每 30 秒检查远端，每 5 分钟重新核对本地文件。应用退出后暂停。
 - 不同段落或不同文件头字段的修改可以自动合并。冲突时保留两篇独立笔记，文件名标明「冲突副本」。历史恢复也会创建独立副本。
 - 每篇最多保留 20 个版本（含当前）。在已连接的库中确认永久删除后，同步成功时云端会移除正文和历史，留下删除标记。其他设备接到删除时把原文件移至 `.crow-note/removed/`，并将未同步的修改另存为副本。断开连接后删除，或直接在文件管理器移走文件，都不会向云端发出删除请求。重要资料请另做备份。
-- 单篇同步数据（含路径、正文、附件清单）最多 1 MiB，每个附件最多 16 MiB。重复 ID、不可读文件或附件不一致会中止本轮同步。修复提示中的文件后点「立即同步」。
+- 单篇同步数据（含相对路径、Markdown 原文、附件清单）最多 1 MiB，每个附件最多 16 MiB。重复 ID、不可读文件或附件不一致会中止本轮同步。修复提示中的文件后点「立即同步」。
 
 ## Cloudflare 用到了什么
 
@@ -30,15 +34,16 @@
 
 ## 自行部署
 
-在此目录中使用 Wrangler 4。选择独立的 Worker 名称，按提示在终端输入随机令牌。令牌应保存在本机私有文件或密码管理器中，避免放进命令、仓库或日志。
+从仓库根目录进入 `cloudflare/`，使用 Wrangler 4。选择独立的 Worker 名称，按提示在终端输入随机令牌。令牌应保存在本机私有文件或密码管理器中，避免放进命令、仓库或日志。
 
 ```sh
+cd cloudflare
 npx wrangler@4 login
 npx wrangler@4 deploy --name my-crow-note
 npx wrangler@4 secret put SYNC_TOKEN --name my-crow-note
 ```
 
-首次部署按提示注册 workers.dev 子域。未配置令牌时服务拒绝访问。更新代码时保持 Worker 名称和 Durable Object 类名不变。重新执行 `secret put` 可替换令牌，各设备需要断开后用新令牌连接。
+命令中的 `my-crow-note` 替换为同一个独立名称。首次部署按提示注册 workers.dev 子域。连接时填写部署输出的 HTTPS 根地址，不附加 `/v1`。未配置令牌时服务拒绝访问。更新代码时保持 Worker 名称和 Durable Object 类名不变。重新执行 `secret put` 可替换令牌，各设备需要断开后用新令牌连接。
 
 ## 更换云厂商
 
@@ -51,7 +56,7 @@ npx wrangler@4 secret put SYNC_TOKEN --name my-crow-note
 
 ## 本地验证
 
-从仓库根目录运行。使用两个空闲端口和一次性令牌，每轮新建临时存储。测试会写入模拟笔记及删除标记，请勿指向在用的笔记库。
+在仓库根目录另开一个终端，运行下面整段命令。需要 Node.js、Rust、curl 和 OpenSSL。确保 18887、18888 两个端口空闲。每轮使用一次性令牌和临时存储。测试会写入模拟笔记及删除标记，请勿指向在用的笔记库。
 
 ```sh
 (
@@ -59,14 +64,15 @@ npx wrangler@4 secret put SYNC_TOKEN --name my-crow-note
   umask 077
   wrangler=$(npx --yes --package=wrangler@4 -c 'command -v wrangler')
   work=$(mktemp -d)
-  export SYNC_TOKEN=$(openssl rand -hex 32)
+  SYNC_TOKEN=$(openssl rand -hex 32)
+  export SYNC_TOKEN
   printf 'SYNC_TOKEN=%s\n' "$SYNC_TOKEN" > "$work/.env"
   export CROW_TEST_URL=http://127.0.0.1:18887
   "$wrangler" dev --config cloudflare/wrangler.jsonc --local \
     --port 18887 --inspector-port 18888 --env-file "$work/.env" --persist-to "$work/state" &
   worker=$!
   trap 'kill "$worker" 2>/dev/null || true; rm -rf "$work"' EXIT
-  until curl -s -o /dev/null "$CROW_TEST_URL/v1/changes"; do
+  until curl --silent --max-time 2 --output /dev/null "$CROW_TEST_URL/v1/changes"; do
     kill -0 "$worker" || exit 1
     sleep 1
   done

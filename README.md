@@ -1,71 +1,52 @@
 # <img src="assets/logo.png" width="36" height="36" alt=""> Crow Note
 
-基于 **Tauri v2 + Rust + Milkdown** 构建的本地优先（Local-first）Markdown 记事应用，所有记事均以带 YAML Frontmatter 的纯文本 `.md` 文件保存在本地目录（新库默认 `~/Documents/Crow Note`）。
+Crow Note 是一款本地优先的 Markdown 笔记应用。**在 Mac 上，用卡片随手记，用列表接着写。** 在 iPhone 上，点底部就能写，点卡片就能读。两端都能离线使用，笔记各自保存在本机。
 
-首次启动会打开或创建默认笔记库。点击侧栏底部「默认库」可选择已有的 Markdown 目录，之后启动时会优先打开上次使用的库。切换目录不会移动笔记或附件。
+## 在 Mac 上试写一篇
 
-## 核心特性
+1. **记下**　首次打开应用，在顶部卡片输入「周六去河口看白鹭」。不必填标题。点「保存」或按 ⌘Enter / ⌘S 写入文件。没写完就离开，重启还能续写。
+2. **找回**　按 ⌘K 搜「白鹭」，点卡片展开阅读。点铅笔或聚焦后按 F2，补一句「带上望远镜」。按 Esc 暂时退出，原件显示「编辑中」，修改仍在草稿里。
+3. **接着写**　按 ⌘G 切到列表，在目录中选中这篇笔记。看到「草稿 · 待保存」时，点「保存」把修改写回原文件。接着写「沿河走到桥头」，停笔约半秒就会自动保存。
+4. **整理**　切回卡片，清除搜索。在卡片的「… → 标签」里创建或勾选「观鸟」，再点「… → 归档」。笔记从首页移走后，仍可从搜索、标签页或归档找到。误删可撤销或从回收站还原。
 
-- **个人云同步**默认关闭。在 macOS 的「设置 → 云同步」中填写服务地址与令牌，即可在多台 Mac 间同步已保存的笔记、标签和应用导入的附件。离线仍可编辑，冲突时保留副本。服务端可读取内容，首次试用建议选择独立目录。详见 [Cloudflare 部署、试用与换云说明](cloudflare/README.md)。
-- **卡片**为首次启动的默认视图。打开即可写正文。输入自动暂存在本机，按笔记库隔离，重启可继续。点击保存或按 ⌘Enter / ⌘S 写入 Markdown 文件，⌘N 保存后另起一张。
-- **调整工作区**。搜索框左侧切换卡片和列表。鼠标移到侧栏右边缘，单击箭头收展，按住拖动调宽。收起时悬停图标栏可临时展开。列表目录也可单独调整，双击分隔线恢复默认宽度。长文左侧的短刻度在悬停或聚焦时显示章节目录，点击标题跳转。
-- **设置**在侧栏左下角，也可按 ⌘, 打开。切换或刷新笔记库、切换深色模式、调整布局都在常规页。按 ⌘/ 查阅快捷键。
-- **查阅与修改**。在左上搜索或筛选历史卡片。单击卡片原地放大阅读，再点一下收起。点右侧悬浮铅笔或聚焦后按 F2 进入编辑，顶部输入区仍保留自己的草稿。点「取消」或按 Esc 保留草稿，按 ⌘S 保存到原文件。阅读时点底部箭头收起卡片。点击顶部输入区右侧的刻度，或在刻度上滚动可切换草稿。放大可专注写作，缩小返回原位。双击顶栏空白处或左上角品牌可切换窗口全屏。
-- **列表**用 ⌘G 切换，左侧单行目录，右侧文档自动保存。已有卡片草稿时继续编辑草稿，需主动保存。未填写标题时目录显示正文前五字。
-- **交互与富文本**：
-  - 在卡片间的留白处按住左键拖动可框选，在文字上先按住片刻再拖动。按住 Shift 可追加选择，按 Esc 退出多选。
-  - 卡片底部的标签与收展箭头共用一行。通过「…」修改背景色和标签、复制、归档或删除。归档和删除后可以撤销。
-  - 列表与卡片共用 **Milkdown Crepe** 编辑器。点任务列表图标或按 ⌘⇧8 切换当前段落的复选框。按 Enter 继续一项，在空项再按 Enter 回到普通正文。可以在卡片上直接勾选。
-  - 桌面端通过添加或粘贴导入的图片保存至本地 `.crow-note/assets/`，标签顺序保存至 `.crow-note/labels.json`，每篇笔记保存为标准 `.md` 文件
+[看这篇笔记从草稿到归档的四张实拍](FEATURES.md#11-先分清暂存和保存) · [查看快捷键](DESIGN.md#快捷键)
 
-桌面端也可直接打开含相对图片路径的 Markdown 文件，例如 `![湖面](./images/lake.png)`。图片放在文档所在目录或其子目录，移动文档时请一起移动。附件记录在文件头的 `images` 数组中，正文相对链接保留原位置。
+![Mac 卡片工作区，顶部写新笔记，下方浏览历史记录](assets/design/fusion-light.png)
 
-![卡片工作区](assets/design/fusion-light.png)
+## 在 iPhone 上写和读
 
-功能基线、技术架构与视觉/交互规范见 [FEATURES.md](FEATURES.md)、[ARCHITECTURE.md](ARCHITECTURE.md)、[DESIGN.md](DESIGN.md)。
+点底部记录栏开始写。点「保存」回到新卡片。写到一半返回，底部会显示草稿。点旧卡先读全文，点文字才弹出键盘。修改已有笔记会自动保存，返回时尽量保留原来的浏览位置。手机暂未接入 Mac 的云同步。[查看手机实拍](assets/design/ios/notes/README.md)
 
-准备精简功能时，可查阅 [macOS 功能实测与裁剪清单](FEATURE_INVENTORY.md)，并在 [裁剪决策表](FEATURE_DECISIONS.csv) 中逐项记录决定。
+## 笔记存在哪里
 
-[品牌图标使用指南](assets/brand/README.md) 提供图标预览、深浅主题对应关系、矢量稿用途和导出步骤。
+- **Mac**　默认使用 `~/Documents/Crow Note`。点侧栏左下角的齿轮或按 `⌘,` 打开「设置」，在「常规 → 笔记库」查看路径、切换目录或刷新。切换不会搬动笔记，下次优先打开上次的库。按 ⌘/ 查快捷键。
+- **iPhone**　真机使用应用的本机库，可在「文件」中查看 Markdown。模拟器首次打开独立演示库，已有库保留原内容。
+- **浏览器**　仅用 `localStorage` 保存预览数据，不读写电脑上的笔记目录。
+- **可选同步**　多台 Mac 可从「设置 → 云同步」连接同一个[个人同步服务](cloudflare/README.md)。默认关闭。首次连接会双向合并，服务端可读取正文和附件。未提交的草稿留在原设备。
 
-## 运行与构建
+**打开已有 Markdown 目录前，建议先备份整个目录，包括隐藏的 `.crow-note/`。** 未启用同步时，打开和刷新只读取笔记。保存笔记、全库改名或删除标签会重建相关文件的 YAML 文件头，可能丢失自定义字段和注释。全库标签操作还会影响回收站里的匹配文件。[查看已知限制](FEATURES.md#2-已知限制与待确认事项)。
 
-```bash
-npm install
+导入的图片和文件放在 `.crow-note/assets/`。图片附件记在文件头的 `images` 里，普通文件用正文链接引用。已有的 `![湖面](./images/lake.png)` 仍相对该篇文档解析，移动文档时请同时移动配图。
 
-# 浏览器预览（使用 localStorage 本地模拟工作区）
-npm run dev
+## 从源码运行
 
-# 启动 macOS 原生 Tauri v2 桌面端
-npm run tauri:dev
+在仓库根目录用 `npm install` 安装依赖。前端使用 Node.js 和 npm，原生应用还需要 Rust 和 macOS 开发工具。iPhone 构建需 Apple Silicon Mac、完整 Xcode 及 iOS 模拟器，支持 iOS 17 及以上版本。
 
-# 构建 macOS Crow Note.app 和 .dmg 安装包
-npm run tauri:build
-```
+| 目的 | 命令 |
+| --- | --- |
+| 浏览器预览 | `npm run dev` |
+| 启动 macOS 原生应用 | `npm run tauri:dev` |
+| 构建 Mac 应用和 DMG | `npm run tauri:build` |
+| 在 iPhone 模拟器安装运行 | `npm run ios` |
+| 只构建 iPhone 模拟器版本 | `npm run ios -- build` |
 
-### iPhone
+## 按问题查文档
 
-在装有 Xcode、iOS 模拟器、Node.js 和 Rust 的 Apple Silicon Mac 上，从仓库根目录执行 `npm run ios`。首次构建会通过 rustup 补齐所需的 iOS 编译目标。可指定 `IOS_SIMULATOR_ID`，或在 Xcode 中打开 `ios/CrowNote.xcodeproj`，选择 `CrowNote` scheme 和 iPhone 模拟器。支持 iOS 17 及以上版本。
+| 想了解什么 | 去哪里看 |
+| --- | --- |
+| 哪些行为必须保留，什么时候保存，归档后去哪找 | [产品与功能基线](FEATURES.md) |
+| 界面如何布局，浅深色、组件、快捷键怎么用 | [设计与交互规范](DESIGN.md) · [品牌图标](assets/brand/README.md) |
+| 数据如何流转，Markdown、IPC、同步接口如何约定 | [技术架构与数据契约](ARCHITECTURE.md) · [同步部署与恢复](cloudflare/README.md) |
+| 如何改动、测试、安装本机测试包和管理排版样本 | [协作规则](AGENTS.md) · [回归清单](docs/REGRESSION.md) · [iPhone 开发与验收](docs/IOS_PLAN.md) |
 
-模拟器首次打开独立的演示库，升级保留原来选择的库。真机使用本机库，可在「文件」中查看 Markdown。应用内置前端资源，启动无需 Vite 服务。安装到真机需在 Xcode 选择签名团队。
-
-手机首页只放笔记卡片和底部记录入口。点记录区直接写，保存后回到新卡片。没写完就返回，下次从同一处续写。点旧卡片看全文，点文字修改，返回时自动保存。
-
-用 `npm run ios -- build` 仅构建。`npm run ios:test` 在临时 iPhone 16 Pro 上执行界面测试。也可以用 `npm run ios:test -- 'iPhone SE (3rd generation)'` 复测小屏。测试只创建和清理专用模拟器，`ios/build/` 中会保留带截图的测试结果。详见 [iPhone 开发和验收账本](IOS_PLAN.md)。
-
-### 本机测试安装
-
-确认可以替换本机应用并退出 Crow Note 后，运行 `npm run install:local`。该命令把已验证的 release 构建安装到 `/Applications`，成功后自动导入「排版精选 10」及 12 张本地配图。调试构建用 `CROW_NOTE_PROFILE=debug npm run install:local`。正式安装包不含测试数据。
-
-样本只放在 `~/Documents/Crow Note/Crow-Note-10`，重复安装保留已有内容。用 `npm run samples -- delete` 把这一组移到废纸篓，后续安装也会跳过。用 `npm run samples -- import` 恢复原始样本并重新开启自动导入。应用已打开时，刷新默认库即可查看。若默认库已开启云同步，样本笔记也可能同步，脚本仅清理本机。
-
-## 校验
-
-```bash
-npm run lint
-npm run build
-node --test scripts/sample-notes.test.mjs
-cargo test --manifest-path src-tauri/Cargo.toml
-```
-
-常规 Rust 测试会跳过需要同步服务的双设备用例。按 [本地验证](cloudflare/README.md#本地验证) 启动临时 Worker，可一起验证接口、并发写入和两台设备之间的同步。
+**历史与提案**　[Mac 功能盘点](docs/archive/FEATURE_INVENTORY.md)及[决策表](docs/archive/FEATURE_DECISIONS.csv)、[界面走查](docs/archive/UX_AUDIT.md)、[历次 iPhone 验收](docs/archive/IOS_ACCEPTANCE.md)用于追溯。跨端[实时编辑方案](docs/proposals/SYNC_PLAN.md)仍待评审。
