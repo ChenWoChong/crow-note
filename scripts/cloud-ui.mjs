@@ -31,8 +31,8 @@ async function open(t, mobile, theme, live = false) {
     return route.fulfill({ path: fileURLToPath(path) })
   })
   await page.addInitScript(({ theme, live }) => {
-    localStorage.setItem('crow-note:ios-library', 'device')
-    for (const key of ['theme', 'ios-appearance']) localStorage.setItem('crow-note:' + key, theme)
+    localStorage.setItem('crow-test-note:ios-library', 'device')
+    for (const key of ['theme', 'ios-appearance']) localStorage.setItem('crow-test-note:' + key, theme)
     window.isTauri = true
     window.syncCount = 0
     window.reused = false
@@ -41,7 +41,7 @@ async function open(t, mobile, theme, live = false) {
     const relays = new Map()
     let notes = []
     if (live) {
-      localStorage.setItem('crow-note:view', 'split')
+      localStorage.setItem('crow-test-note:view', 'split')
       profiles = [{ target: { provider: 'worker', url: 'https://example.org', region: '', bucket: '' }, active: true, manual: false }]
       notes = [{ id: 'one', path: vaultPath + '/one.md', fileName: 'one.md', title: '两端记录', content: '起点',
         revision: 'v1', color: 'default', labels: [], images: [], pinned: false, archived: false, trashed: false,
@@ -305,7 +305,7 @@ for (const mobile of [false, true]) {
     await page.keyboard.insertText('本地新内容')
     await page.evaluate(() => window.finish())
     await page.waitForFunction(() => Object.keys(localStorage).some(key =>
-      key.startsWith('crow-note:drafts-v1:') && localStorage.getItem(key).includes('本地新内容')))
+      key.startsWith('crow-test-note:drafts-v1:') && localStorage.getItem(key).includes('本地新内容')))
     await body.getByText('远端已经保存').waitFor()
     assert.deepEqual(await page.evaluate(() => window.writes), [])
   })

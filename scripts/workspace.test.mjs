@@ -5,7 +5,7 @@ import {
   deleteLabel, deleteNoteForever, emptyTrash, getDefaultVault, loadWorkspace, renameLabel, saveLabels, saveNote,
 } from '../src/lib/tauri.ts'
 
-const vault = '/local/Crow Note'
+const vault = '/local/crow-test-note'
 const input = {
   title: '原件', content: '白鹭', labels: ['观鸟'], images: [], color: 'mint',
   pinned: false, archived: false, trashed: false, isChecklist: false, reminder: null,
@@ -20,9 +20,9 @@ beforeEach(() => {
 })
 
 test('浏览器重载保留笔记路径、创建时间和新标签，配额失败不覆盖已有内容', async t => {
-  localStorage.setItem('crow-note:browser-workspace-v1', '{')
+  localStorage.setItem('crow-test-note:browser-workspace-v1', '{')
   assert.equal(await getDefaultVault(), vault)
-  assert.deepEqual(JSON.parse(localStorage.getItem('crow-note:browser-workspace-v1')),
+  assert.deepEqual(JSON.parse(localStorage.getItem('crow-test-note:browser-workspace-v1')),
     { vaultPath: vault, notes: [], labels: [] })
   await saveLabels(vault, [' 甲 ', '甲', ''])
   const first = await saveNote(vault, input)

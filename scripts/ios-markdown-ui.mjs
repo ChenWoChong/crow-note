@@ -41,7 +41,7 @@ async function phone(t, { content = mixed, first = {}, extra = [], theme = 'ligh
       writeText: async text => { window.copied = text },
       write: async ([item]) => { window.copied = await (await item.getType('text/plain')).text() },
     } })
-    const key = 'crow-note:browser-workspace-v1'
+    const key = 'crow-test-note:browser-workspace-v1'
     if (localStorage.getItem(key)) return
     const vaultPath = '/local/Crow Note'
     const notes = [first, ...extra].map((overrides, i) => ({
@@ -52,18 +52,18 @@ async function phone(t, { content = mixed, first = {}, extra = [], theme = 'ligh
       ...overrides,
     }))
     localStorage.setItem(key, JSON.stringify({ vaultPath, notes: empty ? [] : notes, labels: notes[0].labels }))
-    localStorage.setItem('crow-note:view', 'split')
-    if (drafts.length) localStorage.setItem('crow-note:drafts-v1:ios-device', JSON.stringify(
+    localStorage.setItem('crow-test-note:view', 'split')
+    if (drafts.length) localStorage.setItem('crow-test-note:drafts-v1:ios-device', JSON.stringify(
       drafts.map(content => ({ ...notes[0], id: undefined, path: undefined, title: '', content }))))
-    localStorage.setItem('crow-note:ios-appearance', theme)
-    localStorage.setItem('crow-note:ios-library', 'device')
+    localStorage.setItem('crow-test-note:ios-appearance', theme)
+    localStorage.setItem('crow-test-note:ios-library', 'device')
   }, { content, first, extra, theme, drafts, empty })
   await page.goto(origin + '/#' + route)
   await page.locator(empty ? '.cn-ios-empty' : '#ios-note-0').waitFor()
   return page
 }
 
-const workspace = page => page.evaluate(() => JSON.parse(localStorage.getItem('crow-note:browser-workspace-v1')))
+const workspace = page => page.evaluate(() => JSON.parse(localStorage.getItem('crow-test-note:browser-workspace-v1')))
 const button = (scope, name) => scope.getByRole('button', { name, exact: true })
 async function detail(page) {
   await page.locator('#ios-note-0').getByText('离线工作手册', { exact: true }).first().tap()
@@ -355,7 +355,7 @@ test('旧卡片先阅读再编辑。秒退和自动保存沿用同一路径，�
   assert.equal(await button(editor, '完成').count(), 0)
   const title = editor.getByLabel('笔记标题')
   await title.fill('周末短途旅行')
-  await page.waitForFunction(() => JSON.parse(localStorage.getItem('crow-note:browser-workspace-v1')).notes[0].title === '周末短途旅行')
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('crow-test-note:browser-workspace-v1')).notes[0].title === '周末短途旅行')
   const body = editor.locator('.ProseMirror')
   await body.tap()
   await page.keyboard.press('End')
@@ -377,7 +377,7 @@ test('写入空间不足时保留原文和草稿，重试成功后恢复卡片�
   await page.evaluate(() => {
     const set = Storage.prototype.setItem
     Storage.prototype.setItem = function(key, value) {
-      if (key === 'crow-note:browser-workspace-v1') {
+      if (key === 'crow-test-note:browser-workspace-v1') {
         Storage.prototype.setItem = set
         throw new DOMException('已满', 'QuotaExceededError')
       }
@@ -463,7 +463,7 @@ test('首次定位手机库失败后重试会重新加载，仍然只读未归�
         first = false
         throw new Error('暂不可用')
       }
-      if (command === 'load_workspace') return JSON.parse(localStorage.getItem('crow-note:browser-workspace-v1'))
+      if (command === 'load_workspace') return JSON.parse(localStorage.getItem('crow-test-note:browser-workspace-v1'))
       if (command === 'cloud_profiles') return []
       return '/local/Crow Note'
     } }
@@ -489,5 +489,5 @@ test('切到后台立即写回旧笔记，新稿只留在本机草稿栈', async
   await hide()
   assert.equal((await workspace(page)).notes.length, 1)
   assert.equal(await page.evaluate(() =>
-    JSON.parse(localStorage.getItem('crow-note:drafts-v1:ios-device'))[0].content.trim()), '仅暂存')
+    JSON.parse(localStorage.getItem('crow-test-note:drafts-v1:ios-device'))[0].content.trim()), '仅暂存')
 })

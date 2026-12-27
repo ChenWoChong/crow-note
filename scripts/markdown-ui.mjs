@@ -36,7 +36,7 @@ async function open(t, { content = sample, mode = 'split', theme = 'light', tras
     return route.fulfill({ path: fileURLToPath(path) })
   })
   await page.addInitScript(({ content, mode, theme, trash, extra, first }) => {
-    const key = 'crow-note:browser-workspace-v1'
+    const key = 'crow-test-note:browser-workspace-v1'
     if (localStorage.getItem(key)) return
     const vaultPath = '/local/Crow Note'
     const notes = [content, '切换后的另一篇', ...Array(extra).fill(content)].map((text, i) => ({
@@ -47,8 +47,8 @@ async function open(t, { content = sample, mode = 'split', theme = 'light', tras
       ...(!i && first),
     }))
     localStorage.setItem(key, JSON.stringify({ vaultPath, notes, labels: notes[0].labels }))
-    localStorage.setItem('crow-note:view', mode)
-    localStorage.setItem('crow-note:theme', theme)
+    localStorage.setItem('crow-test-note:view', mode)
+    localStorage.setItem('crow-test-note:theme', theme)
   }, { content, mode, theme, trash, extra, first })
   await page.goto(origin + (trash ? '/#trash' : '/#home'))
   await page.getByRole('heading', { name: 'Prerequisites' }).first().waitFor()
@@ -129,7 +129,7 @@ for (const theme of ['light', 'dark']) {
     const page = await open(t, { theme })
     const full = await appearance(page.locator('.cn-editor-page'))
     assert.equal(full.p[2], '14px')
-    await page.getByRole('button', { name: '卡片视图' }).click()
+    await page.getByRole('button', { name: '快捷记录', exact: true }).click()
     const card = page.locator('article[data-note-id="0"]')
     assert.deepEqual(await appearance(card), full)
     assert.equal(await language(card).count(), 0)
@@ -167,7 +167,7 @@ test('折叠卡片内表格菜单可用，Esc 只关闭菜单，焦点回到按�
 
 test('回收站代码块只读，换行、复制不改写笔记', async t => {
   const page = await open(t, { trash: true })
-  const workspace = () => page.evaluate(() => localStorage.getItem('crow-note:browser-workspace-v1'))
+  const workspace = () => page.evaluate(() => localStorage.getItem('crow-test-note:browser-workspace-v1'))
   const before = await workspace()
   await page.evaluate(() => {
     Object.defineProperty(navigator, 'clipboard', { value: {
@@ -312,9 +312,9 @@ test('卡片菜单只保留五项，旧提醒不再触发，修改标签保留�
   await page.keyboard.press('Escape')
   await picker.waitFor({ state: 'hidden' })
   await page.waitForFunction(() =>
-    JSON.parse(localStorage.getItem('crow-note:browser-workspace-v1')).notes.find(n => n.id === '0').labels.length === 0)
+    JSON.parse(localStorage.getItem('crow-test-note:browser-workspace-v1')).notes.find(n => n.id === '0').labels.length === 0)
   assert.equal(await page.evaluate(() =>
-    JSON.parse(localStorage.getItem('crow-note:browser-workspace-v1')).notes.find(n => n.id === '0').reminder), reminder)
+    JSON.parse(localStorage.getItem('crow-test-note:browser-workspace-v1')).notes.find(n => n.id === '0').reminder), reminder)
 })
 
 test('正文选中一行切换任务，回车续写，空任务退出后可继续写段落和代码', async t => {
@@ -353,7 +353,7 @@ test('正文选中一行切换任务，回车续写，空任务退出后可继�
 })
 
 async function storedNote(page) {
-  return page.evaluate(() => JSON.parse(localStorage.getItem('crow-note:browser-workspace-v1')).notes.find(n => n.id === '0'))
+  return page.evaluate(() => JSON.parse(localStorage.getItem('crow-test-note:browser-workspace-v1')).notes.find(n => n.id === '0'))
 }
 
 test('旧列表偏好与提醒地址回到卡片首页，勾选旧清单保留混排原文和提醒值', async t => {
@@ -361,16 +361,16 @@ test('旧列表偏好与提醒地址回到卡片首页，勾选旧清单保留�
   const reminder = '2020-01-01 09:00'
   const page = await open(t, { content, first: { reminder, isChecklist: true } })
   await page.evaluate(() => {
-    localStorage.setItem('crow-note:view', 'list')
+    localStorage.setItem('crow-test-note:view', 'list')
     history.replaceState(null, '', '#reminders')
   })
   await page.reload()
   const card = page.locator('article[data-note-id="0"]')
   await card.getByRole('checkbox').first().waitFor()
-  assert.equal(await page.evaluate(() => localStorage.getItem('crow-note:view')), 'grid')
+  assert.equal(await page.evaluate(() => localStorage.getItem('crow-test-note:view')), 'grid')
   assert.equal((await storedNote(page)).updatedAt, 1)
   await card.getByRole('checkbox').first().click()
-  await page.waitForFunction(() => JSON.parse(localStorage.getItem('crow-note:browser-workspace-v1')).notes
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('crow-test-note:browser-workspace-v1')).notes
     .find(n => n.id === '0').updatedAt > 1)
   const note = await storedNote(page)
   assert.equal(note.content, content.replace('[X]', '[ ]'))
@@ -385,13 +385,13 @@ test('在卡片中勾选任务只改变对应标记，跳过代码示例，保�
   const boxes = card.getByRole('checkbox')
   assert.equal(await boxes.count(), 3)
   await boxes.nth(1).click()
-  await page.waitForFunction(() => JSON.parse(localStorage.getItem('crow-note:browser-workspace-v1')).notes
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('crow-test-note:browser-workspace-v1')).notes
     .find(n => n.id === '0').content.includes('[x] **水电费**'))
   assert.equal((await storedNote(page)).content, content.replace('[ ] **', '[x] **'))
   assert.equal(await card.getAttribute('data-expanded'), 'false')
   await card.locator('.cn-md-task > [aria-checked="true"]').nth(1).waitFor()
   await boxes.nth(2).click()
-  await page.waitForFunction(() => JSON.parse(localStorage.getItem('crow-note:browser-workspace-v1')).notes
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('crow-test-note:browser-workspace-v1')).notes
     .find(n => n.id === '0').content.includes('[x] 收据'))
   assert.equal((await storedNote(page)).content, content.replace('[ ] **', '[x] **').replace('[ ] 收据', '[x] 收据'))
 })
@@ -777,7 +777,7 @@ test('连续勾选同一张卡片的多个任务，重新打开后保留每一�
     for (const index of [0, 1, 2, 1]) nodes[index].click()
   })
   await page.waitForFunction(() => {
-    const workspace = JSON.parse(localStorage.getItem('crow-note:browser-workspace-v1'))
+    const workspace = JSON.parse(localStorage.getItem('crow-test-note:browser-workspace-v1'))
     const body = workspace.notes.find(n => n.id === '0').content
     return (body.match(/\[x\]/g) || []).length === 3
   })
@@ -809,7 +809,7 @@ test('卡片空格勾选原位更新，保留当前焦点、后续 Tab 顺序和
 // Exercise the production IPC branch without opening real note directories.
 async function nativeWorkspace(page) {
   await page.addInitScript(() => {
-    const original = JSON.parse(localStorage.getItem('crow-note:browser-workspace-v1'))
+    const original = JSON.parse(localStorage.getItem('crow-test-note:browser-workspace-v1'))
     window.isTauri = true
     window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener() {} }
     window.__TAURI_INTERNALS__ = {
@@ -841,9 +841,9 @@ async function nativeWorkspace(page) {
 
 test('记忆库失效后回到默认库，切库隔离同 ID 笔记和迟到的保存错误', async t => {
   const page = await open(t, { mode: 'grid' })
-  await page.evaluate(() => localStorage.setItem('crow-note:last-vault', '/missing'))
+  await page.evaluate(() => localStorage.setItem('crow-test-note:last-vault', '/missing'))
   await nativeWorkspace(page)
-  assert.equal(await page.evaluate(() => localStorage.getItem('crow-note:last-vault')), '/local/Crow Note')
+  assert.equal(await page.evaluate(() => localStorage.getItem('crow-test-note:last-vault')), '/local/Crow Note')
   await page.evaluate(() => {
     window.save = () => new Promise((_, reject) => { window.failOld = () => reject(new Error('旧库写入失败')) })
   })
@@ -930,7 +930,7 @@ test('连续写入失败仅留一份恢复稿，迟到的成功不会删掉另�
   const page = await open(t, { first: { revision: 'v1' } })
   await nativeWorkspace(page)
   await page.evaluate(() => {
-    window.drafts = () => JSON.parse(localStorage.getItem('crow-note:drafts-v1:/local/Crow Note') || '[]')
+    window.drafts = () => JSON.parse(localStorage.getItem('crow-test-note:drafts-v1:/local/Crow Note') || '[]')
     window.save = async () => { throw new Error('无法写入') }
   })
   let id
@@ -950,7 +950,7 @@ test('连续写入失败仅留一份恢复稿，迟到的成功不会删掉另�
       window.retry = () => resolve({ ...payload, fileName: '0.md', updatedAt: 2, revision: 'v2' })
     })
   })
-  await page.getByRole('button', { name: '卡片视图' }).click()
+  await page.getByRole('button', { name: '快捷记录', exact: true }).click()
   const body = page.locator('.cn-composer-frame .ProseMirror')
   await body.click()
   await page.keyboard.insertText('单独编辑')
@@ -972,7 +972,7 @@ test('标签改名保留原地编辑占位，原件另改时不推进草稿版�
       return structuredClone(ws)
     }
   })
-  const drafts = () => page.evaluate(() => JSON.parse(localStorage.getItem('crow-note:drafts-v1:/local/Crow Note') || '[]'))
+  const drafts = () => page.evaluate(() => JSON.parse(localStorage.getItem('crow-test-note:drafts-v1:/local/Crow Note') || '[]'))
   const rename = async (old, name) => {
     await page.getByRole('button', { name: '修改标签', exact: true }).click()
     const modal = page.getByRole('dialog', { name: '修改标签' })
@@ -1003,7 +1003,7 @@ test('标签改名保留原地编辑占位，原件另改时不推进草稿版�
 test('旧搜索地址、归档分区、目录和键盘导航使用相同结果顺序', async t => {
   const page = await open(t, { mode: 'grid', extra: 2 })
   await page.evaluate(() => {
-    const key = 'crow-note:browser-workspace-v1'
+    const key = 'crow-test-note:browser-workspace-v1'
     const ws = JSON.parse(localStorage.getItem(key))
     ws.notes.forEach((note, i) => {
       note.title = '匹配' + i
@@ -1111,7 +1111,7 @@ test('全选跳过修改稿，保护分区重排，回收站禁止快捷修改�
 
 test('默认排序只在聚焦笔记所在分区移动，其他排序禁止重排', async t => {
   const page = await open(t, { mode: 'grid', extra: 1, first: { pinned: true } })
-  const orders = () => page.evaluate(() => JSON.parse(localStorage.getItem('crow-note:browser-workspace-v1'))
+  const orders = () => page.evaluate(() => JSON.parse(localStorage.getItem('crow-test-note:browser-workspace-v1'))
     .notes.map(note => [note.id, note.order]).sort())
   const card = page.locator('article[data-note-id="2"]')
   await card.focus()
@@ -1189,7 +1189,7 @@ test('目录中的文件链接相对原件，选图失败保留恢复稿，重�
       window.latest = payload
       return { ...payload, fileName: '0.md', updatedAt: 2 }
     }
-    window.drafts = () => JSON.parse(localStorage.getItem('crow-note:drafts-v1:/local/Crow Note') || '[]')
+    window.drafts = () => JSON.parse(localStorage.getItem('crow-test-note:drafts-v1:/local/Crow Note') || '[]')
   })
   await page.getByText('正文段落').click()
   await page.locator('.cn-reader input[type="file"]:not([accept])').setInputFiles({
