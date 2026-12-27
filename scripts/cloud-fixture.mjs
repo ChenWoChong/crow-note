@@ -7,6 +7,7 @@ import assert from 'node:assert/strict'
 const hash = data => createHash('sha256').update(data).digest('hex')
 const hmac = (key, data) => createHmac('sha256', key).update(data).digest()
 const objects = new Map()
+const signals = new Set()
 
 function verify({ method, headers: h }, url, data, provider) {
   if (provider === 'azure') {
@@ -46,6 +47,21 @@ const server = createServer(async (req, res) => {
   const [,provider, scenario] = url.pathname.split('/')
   const key = url.pathname
   const reply = (status, body) => { res.writeHead(status); res.end(body) }
+  if (url.pathname.includes('/v1/signals')) {
+    if (provider === 'redirect') return res.writeHead(307, { Location: '/v1/signals' }).end()
+    if (req.headers.authorization !== 'Bearer signal-test' || req.headers['crow-workspace'] || url.search) {
+      return reply(401)
+    }
+    if (provider === 'broken') return reply(503)
+    const id = url.pathname.split('/').at(-1)
+    if (req.method === 'HEAD') res.setHeader('Crow-Signal', 'v1')
+    else {
+      if (!/^[0-9a-f]{64}$/.test(id)) return reply(400)
+      if (req.method === 'POST') signals.add(id)
+      res.setHeader('Crow-Signal', signals.has(id) ? 'changed' : 'timeout')
+    }
+    return reply(204)
+  }
   if (url.pathname.endsWith('/v1/wait')) {
     if (provider === 'legacy') return reply(404)
     if (provider === 'denied' || req.headers.authorization !== 'Bearer test' ||

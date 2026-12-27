@@ -51,6 +51,20 @@ npx wrangler@4 secret put SYNC_TOKEN --name my-crow-note
 
 命令中的 `my-crow-note` 替换为同一个独立名称。首次部署按提示注册 workers.dev 子域。连接时填写部署输出的 HTTPS 根地址，不附加 `/v1`。未配置令牌时服务拒绝访问。更新代码时保持 Worker 名称和 Durable Object 类名不变。重新执行 `secret put` 可替换令牌，各设备可点「更新凭据」填写新令牌。
 
+## 为直连存储部署通知服务
+
+可单独部署同一份 Worker，使用独立的 `SIGNAL_TOKEN`。只需要为直连存储传递通知时，保留 `VAULT` 绑定，省略 `SYNC_TOKEN`，笔记读写接口会保持关闭。也可在已有的笔记 Worker 上增加不同的 `SIGNAL_TOKEN`，两种用途使用不同的令牌、路由与 Durable Object 实例。
+
+```sh
+cd cloudflare
+npx wrangler@4 deploy --name my-crow-signals
+npx wrangler@4 secret put SIGNAL_TOKEN --name my-crow-signals
+```
+
+将示例名称换成自己的服务名。按提示输入单独生成的随机令牌。在两台设备的直连存储下打开「实时通知」，填写同一个 HTTPS 根地址与通知令牌，无需附加 `/v1/signals`。不需要将任何对象存储密钥交给 Worker。若两个令牌相同，通知接口拒绝启用。
+
+通知服务只在内存中保存最近 128 个提交标记的指纹，重启后可以丢弃。每个请求最长等待 5 秒，一次唤醒所有正在等同一标记的设备。接收端使用本机凭据向原存储核对提交。支持[同样协议](../ARCHITECTURE.md#24-云同步协议)的自建服务也可提供通知。即使不部署通知，直连同步仍可用。
+
 ## 更换云厂商
 
 Worker 选项也接受实现了[同一套 HTTPS 接口](../ARCHITECTURE.md#24-云同步协议)的自建服务。要改用直连对象存储或 WebDAV，请通过「添加连接」选择[对应类型](../docs/CLOUD_SYNC.md)。Worker 与 R2 即使在同一账号下也有独立的存储和历史。
@@ -71,8 +85,9 @@ Worker 选项也接受实现了[同一套 HTTPS 接口](../ARCHITECTURE.md#24-�
   wrangler=$(npx --yes --package=wrangler@4 -c 'command -v wrangler')
   work=$(mktemp -d)
   SYNC_TOKEN=$(openssl rand -hex 32)
-  export SYNC_TOKEN
-  printf 'SYNC_TOKEN=%s\n' "$SYNC_TOKEN" > "$work/.env"
+  SIGNAL_TOKEN=$(openssl rand -hex 32)
+  export SYNC_TOKEN SIGNAL_TOKEN
+  printf 'SYNC_TOKEN=%s\nSIGNAL_TOKEN=%s\n' "$SYNC_TOKEN" "$SIGNAL_TOKEN" > "$work/.env"
   export CROW_TEST_URL=http://127.0.0.1:18887
   "$wrangler" dev --config cloudflare/wrangler.jsonc --local \
     --port 18887 --inspector-port 18888 --env-file "$work/.env" --persist-to "$work/state" &
@@ -87,4 +102,4 @@ Worker 选项也接受实现了[同一套 HTTPS 接口](../ARCHITECTURE.md#24-�
 )
 ```
 
-接口测试覆盖身份验证、附件分块与内容指纹、同版本并发提交、历史和删除，并用约 20 秒验证多端唤醒、迟到订阅、断开和空闲超时。Rust 测试用两个独立目录与两份 SQLite 记录模拟两台设备。要验证公网，请为测试单独部署一个空 Worker，并为上述两个测试命令设置该服务的 `CROW_TEST_URL` 和 `SYNC_TOKEN`。
+接口测试覆盖身份验证、附件分块与内容指纹、同版本并发提交、历史和删除，并用约 25 秒验证多端唤醒、迟到订阅、断开、令牌隔离和空闲超时。Rust 测试用两个独立目录与两份 SQLite 记录模拟两台设备。要验证公网，请为测试单独部署一个空 Worker，并为上述两个测试命令设置该服务的 `CROW_TEST_URL`、`SYNC_TOKEN` 和 `SIGNAL_TOKEN`。

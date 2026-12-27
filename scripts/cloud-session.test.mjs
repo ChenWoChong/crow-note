@@ -25,6 +25,11 @@ async function start(t, manual = true, mobile = false, options = {}) {
       }
     },
     disconnect: async () => { profiles = [] },
+    relay: async (_, destination, action) => {
+      assert.equal(destination.url, profiles[0].target.url)
+      if (action.token === 'bad') throw new Error('通知令牌无效')
+      return action.url ?? null
+    },
     watch: async notify => { changed = notify; return () => { changed = undefined } },
     wait: (_, destination) => {
       const pending = Promise.withResolvers()
@@ -258,4 +263,27 @@ test('读取快照时才开始输入，等待全部编辑结束再刷新界面',
   composition()
   await tick()
   assert.deepEqual(refreshed, ['/vault'])
+})
+
+test('启用通知后废弃旧探测，服务不可用时保留直连，恢复后自动续订', async t => {
+  const { session, waits, calls } = await start(t, false)
+  const url = 'https://signal.example.org'
+  const enable = token => session.relay({ kind: 'enable', url, token }, next => assert.equal(next, url))
+  assert.equal(await enable('bad'), false)
+  assert.equal(calls.length, 1)
+  assert.equal(await enable('ok'), true)
+  await tick()
+  waits[0].resolve('changed')
+  waits[1].resolve('fallback')
+  await tick()
+  assert.equal(session.snapshot().fallback, true)
+  assert.equal(calls.length, 2)
+  t.mock.timers.tick(2000)
+  await tick()
+  waits[2].resolve('timeout')
+  await tick()
+  assert.equal(session.snapshot().fallback, false)
+  assert.equal(await session.relay({ kind: 'disable' }, next => assert.equal(next, null)), true)
+  await tick()
+  assert.equal(calls.length, 3)
 })

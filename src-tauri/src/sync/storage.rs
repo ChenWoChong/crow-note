@@ -1,6 +1,6 @@
 //! HTTP transport for private, strongly consistent object stores.
 //! Keys below the chosen prefix are ASCII. No remote listing or redirects.
-use super::{digest, objects::ObjectStore, Result};
+use super::{digest, objects::ObjectStore, relay::Relay, remote::Signal, Result};
 use reqwest::blocking::{Client, Request};
 use reqwest::{header, redirect, Method, StatusCode, Url};
 use serde::{Deserialize, Serialize};
@@ -58,6 +58,8 @@ pub struct Credentials {
     pub access: String,
     #[serde(default)]
     pub session: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub relay: Option<Relay>,
 }
 
 impl Target {
@@ -263,6 +265,18 @@ impl Bucket {
 }
 
 impl ObjectStore for Bucket {
+    fn wait(&self, key: &str) -> Result<Signal> {
+        Ok(self.keys.relay.as_ref().map_or(Signal::Idle, |relay| {
+            relay.wait(key).unwrap_or(Signal::Fallback)
+        }))
+    }
+
+    fn published(&self, key: &str) {
+        if let Some(relay) = &self.keys.relay {
+            relay.publish(key)
+        }
+    }
+
     fn get(&self, key: &str, limit: u64) -> Result<Option<Vec<u8>>> {
         let response = self.send(Method::GET, key, None)?;
         match response.status() {

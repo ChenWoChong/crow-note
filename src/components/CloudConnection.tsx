@@ -7,6 +7,49 @@ import { Input } from './ui/input'
 
 const plain = { autoCapitalize: 'none', autoComplete: 'off', spellCheck: false, autoCorrect: 'off' } as const
 
+export function RelaySettings({ cloud }: { cloud: CloudSync }) {
+  // Load the public address only on demand. A saved token never returns to the view.
+  const [url, setUrl] = useState<string | null>()
+  const open = url !== undefined
+  return (
+    <div className="cn-cloud-history">
+      <Button variant="ghost" size="sm" disabled={cloud.busy} aria-expanded={open}
+        onClick={() => open ? setUrl(undefined) : void cloud.relay({ kind: 'status' }, setUrl)}>
+        {open ? '收起实时通知' : '实时通知'}
+      </Button>
+      {open && (url ? <>
+        <p>已启用通知服务</p>
+        <p>{url}</p>
+        <div className="cn-cloud-actions">
+          <Button variant="ghost" size="sm" disabled={cloud.busy} onClick={() => setUrl(null)}>更换通知服务</Button>
+          <Button variant="outline" size="sm" disabled={cloud.busy}
+            onClick={() => void cloud.relay({ kind: 'disable' }, setUrl)}>停用通知</Button>
+        </div>
+      </> : (
+        <form autoComplete="off" onSubmit={event => {
+          event.preventDefault()
+          const data = new FormData(event.currentTarget)
+          void cloud.relay({ kind: 'enable', url: String(data.get('relayUrl')), token: String(data.get('relayToken')) }, setUrl)
+        }}>
+          <fieldset disabled={cloud.busy}>
+            <p>选填。各端连接同一通知服务，提交后即可提醒其他设备。只发送提交标记的指纹，未配置时定时检查。</p>
+            <label>通知服务地址
+              <Input {...plain} type="url" name="relayUrl" required placeholder="https://…workers.dev" />
+            </label>
+            <label>独立通知令牌
+              <Input {...plain} type="password" name="relayToken" required placeholder="SIGNAL_TOKEN，勿填存储密钥" />
+            </label>
+            <div className="cn-cloud-actions">
+              <Button className="cn-cloud-primary" type="submit" size="sm">验证并启用</Button>
+            </div>
+          </fieldset>
+        </form>
+      ))}
+      {open && cloud.current?.manual && <p>仅手动同步时不会自动接收通知。</p>}
+    </div>
+  )
+}
+
 function Location({ preset }: { preset: Preset }) {
   const { url, account, bucket, region, address } = preset
   return (

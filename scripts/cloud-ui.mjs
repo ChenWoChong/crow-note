@@ -38,6 +38,7 @@ async function open(t, mobile, theme, live = false) {
     window.reused = false
     const vaultPath = '/local/Crow Note'
     let profiles = []
+    const relays = new Map()
     let notes = []
     if (live) {
       localStorage.setItem('crow-note:view', 'split')
@@ -52,7 +53,7 @@ async function open(t, mobile, theme, live = false) {
     window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener() {} }
     window.__TAURI_INTERNALS__ = {
       transformCallback: () => 1,
-      async invoke(command, { action, payload } = {}) {
+      async invoke(command, { action, payload, target } = {}) {
         switch (command) {
           case 'plugin:path|resolve_directory': return '/local'
           case 'get_default_vault': return vaultPath
@@ -65,6 +66,15 @@ async function open(t, mobile, theme, live = false) {
           case 'plugin:event|listen':
           case 'plugin:event|unlisten': return null
           case 'cloud_profiles': return structuredClone(profiles)
+          case 'cloud_relay': {
+            if (target.url !== profiles[0]?.target.url) throw new Error('连接已切换')
+            if (action.kind === 'enable') {
+              if (action.token !== 'distinct-relay-token') throw new Error('通知令牌错误')
+              relays.set(target.url, action.url)
+            }
+            if (action.kind === 'disable') relays.delete(target.url)
+            return relays.get(target.url) ?? null
+          }
           case 'cloud_configure': {
             const { kind, target, manual, credentials } = action
             if (kind === 'mode') profiles[0].manual = manual
@@ -140,6 +150,15 @@ for (const mobile of [false, true]) for (const theme of ['light', 'dark']) {
     await click('验证并连接')
     await body.getByText('WebDAV', { exact: true }).waitFor()
     assert.equal(await count(), 0)
+    await click('实时通知')
+    await field('relayUrl').fill('https://notify.crow.test')
+    assert.equal(await field('relayToken').getAttribute('type'), 'password')
+    await field('relayToken').fill('distinct-relay-token')
+    await click('验证并启用')
+    await body.getByText('https://notify.crow.test', { exact: true }).waitFor()
+    assert.equal(await field('relayToken').count(), 0)
+    assert.ok(!await page.evaluate(() => /distinct-relay-token/.test(JSON.stringify(localStorage) + document.body.innerText)))
+    await click('收起实时通知')
     await click('更新凭据')
     await field('access').fill('new-user')
     await field('token').fill('renewed')
@@ -170,6 +189,21 @@ for (const mobile of [false, true]) for (const theme of ['light', 'dark']) {
     assert.equal(await count(), 2)
     assert.equal(await field('mode').inputValue(), 'manual')
     assert.equal(await body.getByText('旧版本.md').count(), 0)
+    await click('实时通知')
+    await body.getByText('https://notify.crow.test', { exact: true }).waitFor()
+    await click('更换通知服务')
+    await field('relayUrl').fill('https://other.crow.test')
+    await field('relayToken').fill('wrong')
+    await click('验证并启用')
+    await body.getByRole('alert').waitFor()
+    await click('收起实时通知')
+    await click('实时通知')
+    await body.getByText('https://notify.crow.test', { exact: true }).waitFor()
+    await click('停用通知')
+    await field('relayUrl').waitFor()
+    assert.equal(await field('relayUrl').inputValue(), '')
+    assert.equal(await count(), 2)
+    await click('收起实时通知')
     await click('切换并同步')
     assert.equal(await count(), 3)
     await click('移除')

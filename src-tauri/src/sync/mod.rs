@@ -3,6 +3,7 @@
 mod commands;
 mod merge;
 mod objects;
+mod relay;
 mod remote;
 mod storage;
 

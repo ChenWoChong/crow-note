@@ -1,5 +1,6 @@
 use super::{
     objects::{ObjectStore, Objects},
+    relay::Relay,
     remote::{Signal, Version},
     storage::{Bucket, Credentials, Provider, Target},
     Backend, Engine, Remote, Report, Result, Store,
@@ -247,9 +248,21 @@ fn connect(
     let known = store.known(&key)?;
     let account = credential(account, &key);
     let replace = credentials.is_some();
+    let previous = if replace && known.is_some() {
+        token::get(&account).ok()
+    } else {
+        None
+    };
     let value = match credentials {
         Some(keys) if target.provider == Provider::Worker => keys.secret.trim().to_owned(),
-        Some(keys) => serde_json::to_string(&keys)?,
+        Some(mut keys) => {
+            // Rotating storage credentials never supplies or replaces a relay.
+            keys.relay = previous
+                .as_deref()
+                .and_then(|value| serde_json::from_str::<Credentials>(value).ok())
+                .and_then(|old| old.relay);
+            serde_json::to_string(&keys)?
+        }
         None if known.is_some() => token::get(&account)?,
         None => return Err("未保存此连接，请重新输入凭据".into()),
     };
@@ -261,11 +274,6 @@ fn connect(
     if cursor > 0 && page.changes.is_empty() {
         return Err("远端进度已回退，未切换连接".into());
     }
-    let previous = if replace && known.is_some() {
-        token::get(&account).ok()
-    } else {
-        None
-    };
     if replace {
         token::set(&account, &value)?;
     }
@@ -331,6 +339,7 @@ pub async fn cloud_connect(
             secret: token,
             access: String::new(),
             session: String::new(),
+            relay: None,
         };
         connect(store, account, target, Some(credentials), false)
     })
@@ -368,6 +377,50 @@ pub async fn cloud_sync(
         })
     })
     .await
+}
+
+#[tauri::command]
+pub async fn cloud_relay(
+    app: AppHandle,
+    vault_path: String,
+    target: Target,
+    action: RelayAction,
+) -> std::result::Result<Option<String>, String> {
+    run(app, vault_path, move |_, store, account| {
+        if target.provider == Provider::Worker {
+            return Err("Worker 已内置变更通知".into());
+        }
+        let key = target.normalized()?.key()?;
+        if store.profile()?.is_none_or(|(active, _)| active != key) {
+            return Err("连接已切换，请重新打开通知设置".into());
+        }
+        let account = credential(account, &key);
+        let mut keys: Credentials = serde_json::from_str(&token::get(&account)?)?;
+        match action {
+            RelayAction::Status => return Ok(keys.relay.map(|relay| relay.url)),
+            RelayAction::Disable => keys.relay = None,
+            RelayAction::Enable { url, token } => {
+                if [&keys.secret, &keys.access, &keys.session]
+                    .iter()
+                    .any(|s| s.trim() == token.trim())
+                {
+                    return Err("请使用独立通知令牌，不能使用存储凭据".into());
+                }
+                keys.relay = Some(Relay::verified(&url, &token)?);
+            }
+        }
+        token::set(&account, &serde_json::to_string(&keys)?)?;
+        Ok(keys.relay.map(|relay| relay.url))
+    })
+    .await
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum RelayAction {
+    Status,
+    Enable { url: String, token: String },
+    Disable,
 }
 
 #[tauri::command]

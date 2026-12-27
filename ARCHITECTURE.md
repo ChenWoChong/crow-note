@@ -106,7 +106,7 @@
 
 ### 2.3 Tauri IPC 命令
 
-[注册入口](src-tauri/src/lib.rs) 共 18 个命令。前 9 个处理本地库，后 9 个供 Mac 与 iPhone 同步使用。浏览器和手机演示库不提供同步。
+[注册入口](src-tauri/src/lib.rs) 共 19 个命令。前 9 个处理本地库，后 10 个供 Mac 与 iPhone 同步使用。浏览器和手机演示库不提供同步。
 
 | Command (`src-tauri/src/lib.rs`) | 参数 | 返回值 |
 | :--- | :--- | :--- |
@@ -125,7 +125,8 @@
 | `cloud_configure` | `{ vaultPath, action }` | `Result<(), String>`，`connect` 验证后切换或更新凭据，`mode` 设置同步方式，`forget` 移除未激活的连接 |
 | `cloud_disconnect` | `{ vaultPath }` | `Result<(), String>` |
 | `cloud_sync` | `{ vaultPath, poll }` | `Result<Report, String>`，上传、下载和冲突副本数 |
-| `cloud_wait` | `{ vaultPath, target }` | `Result<Signal, String>`，只检查当前自动连接。`changed` 触发增量检查，`timeout` 续订，`idle` 定时再探测，`unsupported` 回退到定时增量检查 |
+| `cloud_wait` | `{ vaultPath, target }` | `Result<Signal, String>`，只检查当前自动连接。`changed` 触发增量检查，`timeout` 续订，`idle` 定时再探测，`fallback` 通知不可用时继续探测，`unsupported` 回退到定时增量检查 |
+| `cloud_relay` | `{ vaultPath, target, action }` | `Result<Option<String>, String>`，按当前直连目标读取、验证启用或停用通知，最多返回通知服务地址 |
 | `cloud_history` | `{ vaultPath, before? }` | `Result<Vec<Version>, String>`，每页最多 30 条 |
 | `cloud_restore` | `{ vaultPath, seq, hash }` | `Result<String, String>`，新文件名 |
 
@@ -161,6 +162,8 @@
 **共同约束**　文档指纹按提交的原始字节计算。上传前记录待确认的指纹，重试时可辨认已成功但未收到响应的写入。按序处理下载，进度回退就暂停。Worker 单项提交可穿插其他设备的写入，只在拉取时推进游标。直连整批提交成功后，本机在一个 SQLite 事务内确认合并基线与游标。
 
 **变更提示**　首次同步成功后才监听。原生端在锁内取得当前自动连接、库标识与已落盘进度，释放数据库和同步锁后等待。版本服务可实现 `Backend::wait`，直连适配器可实现 `ObjectStore::wait`，默认仅检查下一代提交标记是否存在。提示不带正文、不改变本地文件和游标。收到提示仍从本机已确认进度按序拉取，定期核对库标识、当前代次与本机文件，覆盖断线和未读完的一批变更。
+
+**直连的可选通知**　地址与独立令牌随该目标的凭据保存在钥匙串。只向配置的 HTTPS 服务发送下一代提交键的 SHA-256 和通知令牌。`HEAD /v1/signals` 校验接口，成功返回 204 和 `Crow-Signal: v1`。发布成功后 `POST /v1/signals/{指纹}`，等候端 `GET` 同一路径，204 响应头 `Crow-Signal` 为 `changed` 或 `timeout`。通知服务仅在内存中短暂保留提示。收到通知仍向存储核对标记。等待最长 5 秒后再探测，以兼容未开通知的其他设备。通知失败不回滚上传，也不阻止正常同步。
 
 - **本机状态**　Mac 按库规范路径、iPhone 按本机库固定标识决定 `sync/<指纹>.sqlite` 与钥匙串账户，iOS 容器 UUID 改变不影响进度。凭据再按完整目标区分。旧 Worker 沿用原地址与账户，旧表 `profile/entries` 在事务内迁至 `targets/records`。一个库最多激活一个连接，每个目标独立保存标识、进度、基线、待确认上传与永久删除。断开或移除删除凭据并隐藏连接，保留本地文件和进度。重新添加时若云端为空或标识不同则重建该目标基线。
 - **合并**　同步相对路径、Markdown 原文和受管附件清单。文件头逐字段比较，更新时间取较新值。正文两端各有不同修改时尝试[三方合并](src-tauri/src/sync/merge.rs)。基线、本机或云端任一份正文超过 512 KiB 或 2048 行，就跳过差异合并。无法合并或从历史恢复时创建独立 ID 的副本。仅同步确认的永久删除，扫描时缺少文件不推导删除。接收删除时隔离原件，保护未同步修改。

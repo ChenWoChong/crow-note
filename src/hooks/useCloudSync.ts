@@ -1,11 +1,11 @@
 import { useMemo, useSyncExternalStore } from 'react'
-import type { CloudAction, CloudProfile } from '../lib/cloud'
+import type { CloudAction, CloudProfile, RelayAction } from '../lib/cloud'
 import type { cloudApi, CloudVersion } from '../lib/tauri'
 
 export type { CloudVersion }
 export type CloudSync = ReturnType<typeof useCloudSync>
 
-type Status = { profiles: CloudProfile[], busy: boolean, message: string, error: string }
+type Status = { profiles: CloudProfile[], busy: boolean, fallback: boolean, message: string, error: string }
 type Client = NonNullable<typeof cloudApi>
 
 type Reload = (path: string, canPublish: () => boolean) => Promise<void>
@@ -16,7 +16,7 @@ const backoff = (failures: number) => Math.min(30_000, 1000 * 2 ** failures)
 // acknowledgement. A local change always upgrades a pending pull to a full run.
 export function cloudSession(api: typeof cloudApi, path: string | null,
   reload: Reload, notify: (message: string) => void, mobile: boolean) {
-  let state: Status = { profiles: [], busy: false, message: '', error: '' }
+  let state: Status = { profiles: [], busy: false, fallback: false, message: '', error: '' }
   let changed: (() => void) | undefined
   let pending: Request | undefined
   let refreshPending = false
@@ -56,6 +56,7 @@ export function cloudSession(api: typeof cloudApi, path: string | null,
     wake = undefined
     waiting = legacy = false
     failures = waitFailures = idle = 0
+    if (state.fallback) update({ fallback: false })
   }
 
   async function perform(action: (client: Client, vault: string) => Promise<void>) {
@@ -121,7 +122,7 @@ export function cloudSession(api: typeof cloudApi, path: string | null,
     if (!api || !path || !profile || waiting || wake !== undefined) return
     const ticket = generation
     waiting = true
-    let signal
+    let signal: Awaited<ReturnType<Client['wait']>> | 'failed'
     try {
       signal = legacy ? 'unsupported' : await api.wait(path, profile.target)
     } catch {
@@ -132,12 +133,15 @@ export function cloudSession(api: typeof cloudApi, path: string | null,
     waiting = false
     if (!automatic()) return
     if (signal !== 'failed') waitFailures = 0
-    if (signal !== 'idle') idle = 0
+    const fallback = signal === 'fallback'
+    if (fallback !== state.fallback) update({ fallback })
+    const polling = signal === 'idle' || fallback
+    if (!polling) idle = 0
     legacy = signal === 'unsupported'
     let delay = 200 // Bound fast timeouts and duplicate notifications.
     if (legacy) delay = 30_000
     if (signal === 'failed') delay = backoff(waitFailures++)
-    if (signal === 'idle') delay = document.hidden ? 30_000 : idle++ < 6 ? 2000 : 5000
+    if (polling) delay = document.hidden ? 30_000 : idle++ < 6 ? 2000 : 5000
     wake = window.setTimeout(() => {
       wake = undefined
       if (legacy || signal === 'failed') request('pull')
@@ -226,6 +230,17 @@ export function cloudSession(api: typeof cloudApi, path: string | null,
   return {
     subscribe, snapshot: () => state, sync: () => sync(), configure, localChange,
     disconnect: () => configure(),
+    relay: (action: RelayAction, receive: (url: string | null) => void) => perform(async (client, vault) => {
+      const profile = current()
+      if (!profile) return
+      const url = await client.relay(vault, profile.target, action)
+      if (!changed) return
+      receive(url)
+      if (action.kind !== 'status') {
+        reset()
+        request('full')
+      }
+    }),
     hold: () => {
       holds++
       return () => { holds--; pump() }

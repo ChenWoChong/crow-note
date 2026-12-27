@@ -108,14 +108,13 @@ pub trait ObjectStore: Send {
     fn create(&self, key: &str, bytes: &[u8]) -> Result<bool>;
     fn remove(&self, key: &str) -> Result<()>;
 
-    // A store with native notifications may wait for this key instead.
-    fn wait(&self, key: &str) -> Result<Signal> {
-        Ok(if self.exists(key)? {
-            Signal::Changed
-        } else {
-            Signal::Idle
-        })
+    // A store with notifications may wait for a missing key and announce a
+    // successful publication. The commit marker remains authoritative.
+    fn wait(&self, _key: &str) -> Result<Signal> {
+        Ok(Signal::Idle)
     }
+
+    fn published(&self, _key: &str) {}
 
     fn check_overwrite_policy(&self) -> Result<()> {
         Ok(())
@@ -166,7 +165,14 @@ impl Objects {
         {
             return Err("库标识或进度无效".into());
         }
-        bucket.wait(&object_key(workspace, "commit", cursor / STRIDE + 1))
+        let key = object_key(workspace, "commit", cursor / STRIDE + 1);
+        if bucket.exists(&key)? {
+            return Ok(Signal::Changed);
+        }
+        match bucket.wait(&key)? {
+            Signal::Changed if !bucket.exists(&key)? => Ok(Signal::Idle),
+            signal => Ok(signal),
+        }
     }
 
     // Only an explicit new connection may initialize an empty prefix. In normal
@@ -503,6 +509,7 @@ impl Backend for Objects {
                 return Err("另一台设备刚刚保存了修改，请重新同步".into());
             }
         }
+        self.bucket.published(&claim);
         self.index_hash = Some(marker.hash);
         self.writes = 0;
         self.cleanup()?;

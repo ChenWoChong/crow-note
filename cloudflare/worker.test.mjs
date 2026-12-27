@@ -91,3 +91,35 @@ test('wait wakes all clients only after a commit, recovers missed updates and si
   await hint(await deletion, removed.seq)
   await hint(await wait(removed.seq), removed.seq)
 })
+
+test('object notifications use separate authorization, opaque keys and bounded waits', {
+  skip: (!CROW_TEST_URL || !process.env.SIGNAL_TOKEN) && 'Set SIGNAL_TOKEN for isolated notification tests',
+}, async () => {
+  const base = CROW_TEST_URL + '/v1/signals'
+  const request = (key, method = 'GET', token = process.env.SIGNAL_TOKEN) =>
+    fetch(base + key, { headers: { Authorization: 'Bearer ' + token }, method, signal: AbortSignal.timeout(9000) })
+  const first = '/' + hash(randomUUID()), other = '/' + hash(randomUUID())
+  assert.equal((await request(first, 'POST', SYNC_TOKEN)).status, 401)
+  assert.equal((await fetch(CROW_TEST_URL + '/v1/changes', {
+    headers: { Authorization: 'Bearer ' + process.env.SIGNAL_TOKEN },
+  })).status, 401)
+  const probe = await request('', 'HEAD')
+  assert.equal(probe.status, 204)
+  assert.equal(probe.headers.get('Crow-Signal'), 'v1')
+  assert.equal((await request('/notes.md')).status, 404)
+  assert.equal((await request(first, 'DELETE')).status, 405)
+  const a = request(first)
+  const b = request(first)
+  const unrelated = request(other)
+  await new Promise(resolve => setTimeout(resolve, 80))
+  assert.equal((await request(first, 'POST')).status, 204)
+  for (const reply of await Promise.all([a, b, request(first)])) {
+    assert.equal(reply.status, 204)
+    assert.equal(reply.headers.get('Crow-Signal'), 'changed')
+    assert.equal(reply.headers.get('Cache-Control'), 'no-store')
+    assert.equal(await reply.text(), '')
+  }
+  const timeout = await unrelated
+  assert.equal(timeout.status, 204)
+  assert.equal(timeout.headers.get('Crow-Signal'), 'timeout')
+})

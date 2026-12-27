@@ -1,6 +1,7 @@
 use super::*;
 use crate::sync::{
     objects::{ObjectStore, Objects},
+    relay::Relay,
     storage::{Bucket, Credentials, Target},
 };
 use std::io::{BufRead, BufReader};
@@ -111,6 +112,65 @@ fn own_notifications_advance_in_order_without_reading_the_vault() -> Result<()> 
 }
 
 #[test]
+fn relay_sees_only_opaque_markers_and_cannot_publish_or_fake_a_commit() -> Result<()> {
+    let fixture = Fixture::start()?;
+    let relay = Relay::verified(&fixture.address, "signal-test")?;
+    for (prefix, token) in [
+        ("", "wrong"),
+        ("/redirect", "signal-test"),
+        ("/broken", "signal-test"),
+    ] {
+        let error = Relay::verified(&format!("{}{prefix}", fixture.address), token)
+            .err()
+            .unwrap();
+        assert!(!error.to_string().contains(token));
+    }
+    let direct = |relay: Relay| -> Result<_> {
+        let target = serde_json::from_value(serde_json::json!({
+            "provider":"webdav", "url":format!("{}/webdav/notify",fixture.address)
+        }))?;
+        let keys = Credentials {
+            access: "fixture-id".into(),
+            secret: "fixture-secret".into(),
+            session: String::new(),
+            relay: Some(relay),
+        };
+        Bucket::new(target, keys)
+    };
+    let mut mac = Objects::open(Box::new(direct(relay.clone())?), None, 0)?;
+    let space = mac.changes(0)?.workspace;
+    let phone = direct(relay.clone())?;
+    let key = format!("crow-v1-{space}-commit-1");
+    assert_eq!(Objects::wait(&phone, &space, 0)?, remote::Signal::Timeout);
+    let body = r#"{"path":"n.md","text":"first","assets":{}}"#;
+    mac.commit(&digest("n"), 0, Some(body))?;
+    assert_eq!(relay.wait(&key)?, remote::Signal::Timeout);
+    mac.finish()?;
+    assert_eq!(Objects::wait(&phone, &space, 0)?, remote::Signal::Changed);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+    while relay.wait(&key)? != remote::Signal::Changed {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "no notification after publication"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    let next = format!("crow-v1-{space}-commit-2");
+    relay.send(&next)?;
+    let head = mac.changes(0)?.changes[0].seq;
+    assert_eq!(Objects::wait(&phone, &space, head)?, remote::Signal::Idle);
+    let mut unavailable = relay;
+    unavailable.url.push_str("/broken");
+    let other = direct(unavailable)?;
+    assert_eq!(
+        Objects::wait(&other, &space, head)?,
+        remote::Signal::Fallback
+    );
+    assert_eq!(Objects::wait(&other, &space, 0)?, remote::Signal::Changed);
+    Ok(())
+}
+
+#[test]
 fn only_the_active_automatic_profile_can_start_a_listener() -> Result<()> {
     let root = Sandbox::new();
     let mut store = Store::open(&root.0.join("live.db"))?;
@@ -199,6 +259,7 @@ impl Fixture {
                 access: "fixture-id".into(),
                 secret,
                 session: session.into(),
+                relay: None,
             },
         )?))
     }

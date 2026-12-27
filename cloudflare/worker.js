@@ -5,6 +5,10 @@ const hashPattern = /^[a-f0-9]{64}$/
 const encoder = new TextEncoder()
 const error = status => new Response(null, { status })
 const json = value => Response.json(value, { headers: { 'Cache-Control': 'no-store' } })
+const signalPath = path => path === '/v1/signals' || path.startsWith('/v1/signals/')
+const signalReply = value => new Response(null, {
+  status: 204, headers: { 'Cache-Control': 'no-store', 'Crow-Signal': value },
+})
 
 async function sha256(data) {
   const digest = await crypto.subtle.digest('SHA-256', data)
@@ -13,13 +17,15 @@ async function sha256(data) {
 
 export default {
   fetch(request, env) {
-    if (!env.SYNC_TOKEN) return error(503)
+    const signals = signalPath(new URL(request.url).pathname)
+    const token = signals ? env.SIGNAL_TOKEN : env.SYNC_TOKEN
+    if (!token || (signals && token === env.SYNC_TOKEN)) return error(503)
     const actual = encoder.encode(request.headers.get('Authorization') ?? '')
-    const expected = encoder.encode('Bearer ' + env.SYNC_TOKEN)
+    const expected = encoder.encode('Bearer ' + token)
     if (actual.length !== expected.length || !crypto.subtle.timingSafeEqual(actual, expected)) {
       return error(401)
     }
-    return env.VAULT.getByName('personal').fetch(request)
+    return env.VAULT.getByName(signals ? 'signals' : 'personal').fetch(request)
   },
 }
 
@@ -46,7 +52,8 @@ export class Vault extends DurableObject {
       CREATE INDEX IF NOT EXISTS asset_refs ON refs(hash);
     `)
     this.workspace = ctx.id.toString()
-    this.waiters = new Set()
+    this.waiters = new Map()
+    this.recent = new Set()
   }
 
   wait(after, signal) {
@@ -59,6 +66,31 @@ export class Vault extends DurableObject {
     const { seq } = this.sql.exec('SELECT COALESCE(MAX(seq),0) AS seq FROM versions').one()
     if (after > seq) return error(409)
     if (after < seq) return reply(seq)
+    return this.subscribe(signal, 'versions', 20_000, head => reply(head ?? seq))
+  }
+
+  // A separate object receives only opaque marker digests. Remember recent
+  // posts across the gap between a client's HEAD and its wait request.
+  signal(request, path) {
+    if (path === '/v1/signals' && request.method === 'HEAD') return signalReply('v1')
+    const key = path.slice('/v1/signals/'.length)
+    if (!hashPattern.test(key)) return error(404)
+    if (request.method === 'POST') {
+      this.recent.add(key)
+      if (this.recent.size > 128) this.recent.delete(this.recent.values().next().value)
+      this.wake(key, true)
+      return signalReply('changed')
+    }
+    if (request.method !== 'GET') return error(405)
+    if (this.recent.has(key)) return signalReply('changed')
+    return this.subscribe(request.signal, key, 5000, changed => signalReply(changed ? 'changed' : 'timeout'))
+  }
+
+  wake(topic, value) {
+    for (const [send, key] of this.waiters) if (key === topic) send(value)
+  }
+
+  subscribe(signal, topic, duration, reply) {
     if (this.waiters.size >= 64) return error(429)
     return new Promise(resolve => {
       const finish = head => {
@@ -67,9 +99,9 @@ export class Vault extends DurableObject {
         signal.removeEventListener('abort', close)
         resolve(reply(head))
       }
-      const close = () => finish(seq)
-      const timer = setTimeout(close, 20_000)
-      this.waiters.add(finish)
+      const close = () => finish()
+      const timer = setTimeout(close, duration)
+      this.waiters.set(finish, topic)
       if (signal.aborted) close()
       else signal.addEventListener('abort', close, { once: true })
     })
@@ -78,6 +110,7 @@ export class Vault extends DurableObject {
   async fetch(request) {
     const { pathname, searchParams } = new URL(request.url)
     const { method, headers } = request
+    if (signalPath(pathname)) return this.signal(request, pathname)
     if (pathname === '/v1/changes' && method === 'GET') {
       const after = Number(searchParams.get('after') ?? 0)
       if (!Number.isSafeInteger(after) || after < 0) return error(400)
@@ -142,7 +175,7 @@ export class Vault extends DurableObject {
       return { seq, id: key, hash }
     })
     if (change instanceof Response) return change
-    for (const send of this.waiters) send(change.seq)
+    this.wake('versions', change.seq)
     return json(change)
   }
 

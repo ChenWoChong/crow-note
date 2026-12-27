@@ -34,6 +34,7 @@ pub enum Signal {
     Changed,
     Timeout,
     Idle,
+    Fallback,
     Unsupported,
 }
 

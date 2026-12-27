@@ -2,6 +2,7 @@
 type Location = { bucket: string, region: string, account: string, url: string, style: string }
 export type Preset = {
   name: string
+  builtInNotifications?: boolean
   driver?: 's3' | 'webdav' | 'worker'
   url?: [label: string, example: string]
   account?: [label: string, example: string]
@@ -47,7 +48,7 @@ export const providers = {
   },
   worker: {
     name: 'Cloudflare Worker · Crow Note', url: ['服务地址', 'https://…workers.dev'],
-    access: false, secret: '访问令牌',
+    access: false, secret: '访问令牌', builtInNotifications: true,
   },
   cos: {
     name: '腾讯云 COS', region: 'ap-guangzhou', bucket: ['存储桶名称', 'notes-1250000000'],
@@ -100,6 +101,7 @@ export type Connection = { target: CloudTarget, manual: boolean,
   credentials?: { access: string, secret: string, session: string } }
 export type CloudAction = ({ kind: 'connect' } & Connection)
   | { kind: 'mode', manual: boolean } | { kind: 'forget', target: CloudTarget }
+export type RelayAction = { kind: 'status' | 'disable' } | { kind: 'enable', url: string, token: string }
 
 const field = (data: FormData, name: string) => String(data.get(name) ?? '').trim()
 

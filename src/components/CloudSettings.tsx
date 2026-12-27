@@ -1,8 +1,8 @@
 import { Cloud, CloudCheck, Plus } from 'lucide-react'
 import { useState } from 'react'
 import type { CloudSync, CloudVersion } from '../hooks/useCloudSync'
-import { providers, type CloudProfile } from '../lib/cloud'
-import { CloudConnection, Mode } from './CloudConnection'
+import { providers, type CloudProfile, type Preset } from '../lib/cloud'
+import { CloudConnection, Mode, RelaySettings } from './CloudConnection'
 import { Button } from './ui/button'
 
 function History({ cloud }: { cloud: CloudSync }) {
@@ -50,6 +50,7 @@ function Destination({ profile }: { profile: CloudProfile }) {
 
 export function CloudSettings({ vault, cloud }: { vault: string, cloud: CloudSync }) {
   const { current, busy } = cloud
+  const preset: Preset | undefined = current && providers[current.target.provider]
   const saved = cloud.profiles.filter(p => !p.active)
   const [editing, setEditing] = useState<'add' | 'renew' | null>(null)
   const [removing, setRemoving] = useState<CloudProfile | null>(null)
@@ -86,12 +87,14 @@ export function CloudSettings({ vault, cloud }: { vault: string, cloud: CloudSyn
                 onChange={manual => void cloud.configure({ kind: 'mode', manual })} />
               <p role="status">{busy ? '正在连接云端…' : cloud.message ||
                 (current.manual ? '点「立即同步」传输笔记' : '自动同步已开启')}</p>
+              {cloud.fallback && <p role="status">实时通知暂不可用，正在定时检查存储。</p>}
               <div className="cn-cloud-actions">
                 <Button disabled={busy} variant="ghost" size="sm" onClick={() => setRemoving(current)}>断开连接</Button>
                 <Button disabled={busy} variant="outline" size="sm" onClick={() => setEditing('renew')}>更新凭据</Button>
                 <Button disabled={busy} className="cn-cloud-primary" size="sm" onClick={() => void cloud.sync()}>立即同步</Button>
               </div>
-              <History key={JSON.stringify(current.target)} cloud={cloud} />
+              {!preset?.builtInNotifications && <RelaySettings key={JSON.stringify(current.target)} cloud={cloud} />}
+              <History key={'history-' + JSON.stringify(current.target)} cloud={cloud} />
             </section>
           )}
           {!!saved.length && <section aria-label="已保存的连接">

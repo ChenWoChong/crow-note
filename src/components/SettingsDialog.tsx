@@ -139,7 +139,7 @@ export function SettingsDialog({
     const items = group.items.filter(item => matches([item.label, item.detail, item.keywords].join(' ')))
     return items.length ? [{ ...group, items }] : []
   })
-  const showCloud = needle ? matches('云同步 自动 手动 连接 服务地址 访问令牌 密钥 存储桶 版本历史 恢复副本 亚马逊 ' +
+  const showCloud = needle ? matches('云同步 自动 手动 连接 服务地址 访问令牌 密钥 存储桶 实时通知 版本历史 恢复副本 亚马逊 ' +
     Object.values(providers).map(p => p.name).join(' ')) : page === 'sync'
   const keys = Object.keys(pages) as SettingsPage[]
   return (
