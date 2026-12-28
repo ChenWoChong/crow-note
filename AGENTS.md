@@ -36,9 +36,13 @@
 
 每次桌面部署测试通过后，先按发布标识或安装来源判断本机版本。**开发版、测试版等非正式版默认直接替换，无需询问。正式版或类型不明时必须主动询问，获明确同意后才替换。** 部署失败、测试未完成或未通过，禁止替换。
 
-满足条件后退出应用，用 `npm run install:local` 安装已验证的 release 包，调试包用 `CROW_NOTE_PROFILE=debug npm run install:local`。其他方式安装本机测试包成功后执行 `npm run samples -- auto`。正式安装、安装依赖、构建或打开库不得触发导入。
+**每次本机测试安装成功后，都必须导入并在已安装的应用中验收测试数据。** 首装、升级、覆盖安装、release 和 debug 测试包均适用。
 
-只用 `scripts/sample-notes.mjs` 管理 `scripts/fixtures/Crow-Note-10.zip`，只写默认库的 `Crow-Note-10`，保留已有目录与用户修改。用 `npm run samples -- delete` 移到 macOS 废纸篓并停用后续导入。混入个人文件时停止，禁止递归删除。`npm run samples -- import` 恢复导入。操作后在应用内刷新，按「排版精选 10」核对。
+1. **安装并导入。** 满足替换条件后退出应用，用 `npm run install:local` 安装已验证的 release 包，调试包用 `CROW_NOTE_PROFILE=debug npm run install:local`。两者成功后自动执行样本导入。用其他方式安装本机测试包后，立即运行 `npm run samples -- auto`。正式安装、安装依赖、构建或打开库不得触发导入。
+2. **核对文件。** 只用 `scripts/sample-notes.mjs` 管理 `scripts/fixtures/Crow-Note-10.zip`，只写默认库的 `Crow-Note-10`。每次核对 10 篇 Markdown 和 12 张本地配图，缺失时补齐，保留已有修改。混入个人文件、资源被替换或发现符号链接时停止，禁止递归删除。
+3. **核对实际显示。** 打开刚安装的 Crow Note，在「设置 → 常规」确认当前库，刷新默认库，进入「排版精选 10」核对 10 篇并打开配图。目录存在、脚本成功或隔离库通过都不能代替这一步。遇到「文稿」权限、库路径、标签或回收站问题时，保留用户数据，排查并明确报告未通过的项目。不得向自选库补写样本。
+
+用户主动执行 `npm run samples -- delete` 后，样本移到 macOS 废纸篓，后续安装尊重停用标记并报告跳过。用户要求恢复时运行 `npm run samples -- import`，重新开启自动导入并按上面步骤验收。
 
 ### 回复末尾自检
 

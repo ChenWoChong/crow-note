@@ -32,11 +32,13 @@ macOS 用 `npm run tauri:build` 生成应用和安装包。只有部署测试通
 | --- | --- | --- |
 | 安装已验收的 release 包 | `npm run install:local` | 复制到 `/Applications`，成功后执行样本自动导入 |
 | 安装已验收的调试包 | `CROW_NOTE_PROFILE=debug npm run install:local` | 使用 debug 包，样本规则相同 |
-| 用其他方式安装本机测试包后 | `npm run samples -- auto` | 仅在允许自动导入且目标不存在时写入 |
+| 用其他方式安装本机测试包后 | `npm run samples -- auto` | 每次都执行，遵守主动停用标记，核对已有样本并补齐缺失文件 |
 | 暂停样本 | `npm run samples -- delete` | 移到 macOS 废纸篓，后续安装跳过。混入个人文件时停止，禁止递归删除 |
-| 恢复样本 | `npm run samples -- import` | 恢复原始样本并开启自动导入，保留已存在的目录和修改 |
+| 恢复样本 | `npm run samples -- import` | 恢复自动导入，补齐缺失文件，保留已有修改 |
 
-仅由 [sample-notes.mjs](../scripts/sample-notes.mjs) 将 [Crow-Note-10.zip](../scripts/fixtures/Crow-Note-10.zip) 中的 10 篇笔记和 12 张本地配图放入 `~/Documents/Crow Note/Crow-Note-10`。刷新**默认库**，按「排版精选 10」核对。正式安装、安装依赖、构建、打开库和切换目录均不导入。默认库若已连接同步服务，样本也可能上传，脚本只清理本机。
+仅由 [sample-notes.mjs](../scripts/sample-notes.mjs) 将 [Crow-Note-10.zip](../scripts/fixtures/Crow-Note-10.zip) 中的 10 篇笔记和 12 张本地配图放入 `~/Documents/Crow Note/Crow-Note-10`。混入个人文件、替换原资源或出现符号链接时停止。正式安装、安装依赖、构建、打开库和切换目录均不导入。默认库若已连接同步服务，样本也可能上传，脚本只清理本机。
+
+每次本机测试安装后，在刚安装的 Crow Note 中确认「设置 → 常规」显示**默认库**，点击「刷新笔记库」。按「排版精选 10」核对 01–10，打开 LeNet 确认配图就地可见。磁盘文件齐全但界面缺少笔记时，依次核对所启动的应用、库路径、「文稿」访问权限、搜索筛选、标签和回收站。保留用户修改，不能删掉目录重导，也不能用隔离库的结果代替实际安装验收。
 
 ## 专项复验
 

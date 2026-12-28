@@ -20,6 +20,7 @@ function sandbox(t) {
       env: { ...process.env, HOME: home }, encoding: 'utf8',
     })
     assert.equal(result.status, status, result.stderr || result.stdout)
+    return result.stdout
   }
   return { home, vault, target, trash, run }
 }
@@ -60,17 +61,44 @@ test('首次安装导入 10 篇和 12 张图片，重复安装保留编辑，移
   assert.ok(existsSync(file))
 })
 
-test('额外文件和被替换的同名笔记阻止清理', (t) => {
+test('每次安装都检查样本，空目录与缺失文件可以补齐，已编辑的内容原样保留', (t) => {
+  const { target, run } = sandbox(t)
+  mkdirSync(target, { recursive: true })
+  run('auto')
+  const edited = join(target, '01-074-lenet.md')
+  const missing = join(target, '02-009-slices-intro.md')
+  const photo = join(target, 'images', '0a74d34c36c0251df628.png')
+  const note = readFileSync(missing)
+  const picture = readFileSync(photo)
+  appendFileSync(edited, '保留我的修改')
+  const current = readFileSync(edited)
+  for (const action of ['auto', 'import']) {
+    unlinkSync(missing)
+    unlinkSync(photo)
+    assert.match(run(action), /10 篇.*12 张/)
+    assert.deepEqual(readFileSync(edited), current)
+    assert.deepEqual(readFileSync(missing), note)
+    assert.deepEqual(readFileSync(photo), picture)
+  }
+})
+
+test('混入个人文件或同名替换时，补齐和清理都在改动之前停止', (t) => {
   const { target, run, trash } = sandbox(t)
   run('import')
+  const missing = join(target, '02-009-slices-intro.md')
+  unlinkSync(missing)
   const extra = join(target, 'images', '个人图片.png')
   writeFileSync(extra, 'private')
+  run('auto', 1)
   run('delete', 1)
+  assert.ok(!existsSync(missing))
   assert.equal(readFileSync(extra, 'utf8'), 'private')
   rmSync(extra)
   const file = join(target, '01-074-lenet.md')
   writeFileSync(file, '同名个人笔记')
+  run('import', 1)
   run('delete', 1)
+  assert.ok(!existsSync(missing))
   assert.equal(readFileSync(file, 'utf8'), '同名个人笔记')
   assert.deepEqual(readdirSync(trash), [])
 })
@@ -84,7 +112,14 @@ test('不能通过符号链接写入或清理其他库', (t) => {
   run('auto', 1)
   run('delete', 1)
   unlinkSync(target)
-  symlinkSync(external, join(vault, '.crow-note'))
+  const meta = join(vault, '.crow-note')
+  symlinkSync(external, meta)
   run('import', 1)
+  unlinkSync(meta)
+  mkdirSync(target)
+  symlinkSync(external, join(target, 'images'))
+  run('auto', 1)
+  run('import', 1)
+  assert.deepEqual(readdirSync(target), ['images'])
   assert.deepEqual(readdirSync(external), [])
 })

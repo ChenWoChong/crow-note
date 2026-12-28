@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process'
 import {
-  lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync,
+  cpSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync,
 } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
@@ -42,6 +42,25 @@ function checkPackage(source, current) {
   }
 }
 
+function importPackage(source, installed) {
+  const notes = readdirSync(source).filter(file => file.endsWith('.md'))
+  const images = readdirSync(join(source, 'images')).filter(file => /\.(gif|png|svg|webp)$/.test(file))
+  if (notes.length !== 10 || images.length !== 12) throw new Error('排版样本包不完整，请检查源文件。')
+
+  if (installed) {
+    // 先检查整个目录，再补缺。避免把个人目录、被替换的文件或符号链接当作样本。
+    checkPackage(source, target)
+    cpSync(source, target, { recursive: true, force: false })
+  } else {
+    renameSync(source, target)
+  }
+  const files = [...notes, ...images.map(file => join('images', file))]
+  if (!files.every(file => lstatSync(join(target, file)).isFile())) {
+    throw new Error('排版样本不完整，请检查默认库。')
+  }
+  console.log(`排版精选 10 已核对，默认库中有 ${notes.length} 篇笔记、${images.length} 张本地配图。\n${target}`)
+}
+
 function main(action) {
   if (!['auto', 'import', 'delete'].includes(action) || process.argv.length !== 3) {
     throw new Error('用法  npm run samples -- import | delete | auto')
@@ -57,12 +76,7 @@ function main(action) {
     mkdirSync(disabled, { recursive: true })
     return console.log('测试包已不存在，已关闭自动导入。')
   }
-  if (installed && action !== 'delete') {
-    if (optedOut) rmdirSync(disabled)
-    return console.log(`目录已存在，保留原内容，不重复导入。\n${target}`)
-  }
-
-  // 隐藏临时目录不会被扫描。完整解压后一次移入，避免出现缺图的半包。
+  // 隐藏临时目录不会被扫描。首次安装完整解压后一次移入。
   mkdirSync(meta, { recursive: true })
   const temp = mkdtempSync(join(meta, 'samples-'))
   try {
@@ -77,9 +91,8 @@ function main(action) {
       mkdirSync(disabled, { recursive: true })
       console.log(`测试包已移到废纸篓，已关闭自动导入。\n${destination}`)
     } else {
-      renameSync(source, target)
+      importPackage(source, installed)
       if (optedOut) rmdirSync(disabled)
-      console.log(`已导入排版精选 10 和 12 张本地配图。\n${target}`)
     }
   } finally {
     rmSync(temp, { recursive: true, force: true })
