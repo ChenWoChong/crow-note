@@ -1,4 +1,4 @@
-# Crow Note 技术架构与数据契约
+# crow-test-note 技术架构与数据契约
 
 一篇正式笔记对应一个可独立阅读的本地 Markdown 文件。卡片和列表读取同一份笔记，编辑时先区分草稿与正式文档。[产品基线](FEATURES.md#11-先分清暂存和保存)定义何时提交，本文说明数据经过哪些层、如何写入文件，以及写入失败后如何恢复。架构变更先更新本文再实施。
 
@@ -49,7 +49,7 @@
 | :--- | :--- | :--- | :--- |
 | `id` | `id` | `string` / `String` | 沿用传入 ID。新建缺省用 UUID，浏览器回退为 `note-<毫秒>`，碰撞时递增数字。旧文件缺 ID 取不含扩展名的文件名 |
 | `revision?` | `revision` | `string` / `Option<String>` | 原生端原文指纹。更新时传入则校验，不写入 Markdown |
-| `path` | `path` | `string` / `String` | 磁盘绝对路径（浏览器模式为 `/local/Crow Note/<id>.md`） |
+| `path` | `path` | `string` / `String` | 磁盘绝对路径（浏览器模式为 `/local/crow-test-note/<id>.md`） |
 | `fileName` | `file_name` | `string` / `String` | 文件名（含扩展名） |
 | `title` | `title` | `string` / `String` | 笔记标题，可为空字符串 |
 | `content` | `content` | `string` / `String` | Markdown 正文，可混排 `- [ ]` / `- [x]` 任务行 |
@@ -72,7 +72,7 @@
 ### 2.2 文件写入与附件
 
 ```text
-<vaultPath>/                        # 默认 ~/Documents/Crow Note
+<vaultPath>/                        # 默认 ~/Library/Application Support/com.wochong.crownote.clone/crow-test-note
 ├── <slug>.md                       # 笔记正文 + YAML Frontmatter（重名追加 -2, -3...）
 └── .crow-note/
     ├── labels.json                 # JSON string[]，保存标签展示顺序
@@ -81,7 +81,7 @@
         └── <slug>-<ms>.<ext>       # 应用导入的图片和文件附件
 ```
 
-**定位与扫描。** 应用标识 `com.wochong.crownote`。Mac 优先加载上次成功打开的库。首次或失败时才在系统文稿目录下打开或创建 `Crow Note`，文稿目录不可用时回退到应用数据目录。自选库保留原路径。根目录深度为 0，最多进入 6 层子目录。扩展名忽略大小写，接受 `.md`、`.markdown`、`.mdown`、`.mkd`、`.mdx`。跳过点开头的文件和目录、`node_modules`、`target` 与符号链接。普通加载保留可读项，同步和清理要求完整扫描。标签先取 `labels.json` 的顺序，再补上笔记中出现、但尚未列入该文件的标签。
+**定位与扫描。** 应用标识为 `com.wochong.crownote.clone`。Mac 优先加载上次成功打开的库。首次或失败时通过 `app_data_dir()` 打开或创建 `crow-test-note`，默认位置为 `~/Library/Application Support/com.wochong.crownote.clone/crow-test-note`。自选库保留原路径。根目录深度为 0，最多进入 6 层子目录。扩展名忽略大小写，接受 `.md`、`.markdown`、`.mdown`、`.mkd`、`.mdx`。跳过点开头的文件和目录、`node_modules`、`target` 与符号链接。普通加载保留可读项，同步和清理要求完整扫描。标签先取 `labels.json` 的顺序，再补上笔记中出现、但尚未列入该文件的标签。库内 `.crow-note/` 是稳定的元数据契约，身份隔离不改其目录名。
 
 **解析与写回。** `parse_note_markdown` 从原始内容取 `revision`，缺少时间用文件修改时间。编辑器、附件转换与同步合并共用 `split_frontmatter`，接受 LF、CRLF 和文件末尾的结束分隔线。附件路径转换保留正文及其他文件头行。无文件头且首行是 `# 标题` 时提取标题，剩余内容作为正文。`parse_frontmatter_lines` 同时接受 `isChecklist`、`createdAt`、`updatedAt` 及其 snake_case 别名。
 
@@ -176,7 +176,9 @@
 
 ### 本机存储
 
-以下 `localStorage` 键均带 `crow-note:` 前缀。界面偏好与草稿不写入正式笔记，也不参加同步。
+**隔离身份。** macOS 应用使用 Bundle ID `com.wochong.crownote.clone` 和产品名 `crow-test-note`。默认库位于 clone 的 `app_data_dir()`；同步 SQLite 位于同一应用数据目录下的 `sync/<库路径指纹>.sqlite`；系统钥匙串 service 为 `com.wochong.crownote.clone.sync`；WKWebView 的本地存储随 Bundle ID 隔离。原应用的 Bundle ID、应用数据、Keychain 和 WebView 域都不被复用。库内 Markdown 与 `.crow-note/` 元数据仍保持可独立阅读和迁移的既有契约。
+
+以下 `localStorage` 键均带 `crow-test-note:` 前缀。界面偏好与草稿不写入正式笔记，也不参加同步。
 
 | 键后缀 | 含义 |
 | --- | --- |
@@ -185,10 +187,10 @@
 | `sidebar`、`index` | [useSidebar](src/hooks/useSidebar.ts) 分别保存宽度与收展。预览和拖动中间值不持久化，窗口变窄时保留首选宽度 |
 | `drafts-v1:<库键>` | 当前草稿和按最近使用顺序恢复的草稿栈。桌面以库路径为键，手机用 `ios-demo` / `ios-device` |
 | `draft-positions-v1:<库键>` | 每份草稿的选区和滚动位置，随切换或页面离开保存。草稿结束后清理，位置恢复失败不阻塞内容 |
-| `browser-workspace-v1` | 仅浏览器，序列化的 `NoteWorkspace`，初始路径 `/local/Crow Note`。一次操作只提交一次修改，和内存工作区共用笔记替换与标签补齐规则。无磁盘指纹时，单篇和批量永久删除均比对确认时的记录 |
+| `browser-workspace-v1` | 仅浏览器，序列化的 `NoteWorkspace`，初始路径 `/local/crow-test-note`。一次操作只提交一次修改，和内存工作区共用笔记替换与标签补齐规则。无磁盘指纹时，单篇和批量永久删除均比对确认时的记录 |
 | `ios-library`、`ios-appearance` | 保留旧版模拟器库选择和外观偏好，未设外观时跟随系统 |
 
-桌面 URL 与路由双向同步。旧地址只在解析时兼容，工作区只保留有效路由。`#home` 是首页，`#label/<encoded>` 是标签，`#archive` 和 `#trash` 分别为归档与回收站。`#search` 兼容旧搜索地址，`#notes`、`#reminders`、空地址和无法解码的标签回首页。切换路由清理筛选与选择，标签页将标题设为 `<标签> · Crow Note`，其他页为 `Crow Note`。[可见范围](FEATURES.md#13-在-mac-找回笔记)由 [noteQuery.ts](src/lib/noteQuery.ts) 计算。文本、类型、标签和颜色是同一份查询条件，显示排序独立保留。工作区发布时按默认顺序排列，查询时从同一遍筛选得到置顶、普通与搜索归档分区。卡片、目录、键盘导航和手机共用分区顺序拼成的 `visibleNotes`。
+桌面 URL 与路由双向同步。旧地址只在解析时兼容，工作区只保留有效路由。`#home` 是首页，`#label/<encoded>` 是标签，`#archive` 和 `#trash` 分别为归档与回收站。`#search` 兼容旧搜索地址，`#notes`、`#reminders`、空地址和无法解码的标签回首页。切换路由清理筛选与选择，标签页将标题设为 `<标签> · crow-test-note`，其他页为 `crow-test-note`。[可见范围](FEATURES.md#13-在-mac-找回笔记)由 [noteQuery.ts](src/lib/noteQuery.ts) 计算。文本、类型、标签和颜色是同一份查询条件，显示排序独立保留。工作区发布时按默认顺序排列，查询时从同一遍筛选得到置顶、普通与搜索归档分区。卡片、目录、键盘导航和手机共用分区顺序拼成的 `visibleNotes`。
 
 ### 草稿与写入
 
@@ -213,7 +215,7 @@
 
 [工程](ios/CrowNote.xcodeproj)的 `CrowNote` scheme 独立打包 [手机页面](src/ios/index.html)，链接同一份 `crow_note_lib` 静态库。[iOS 配置](src-tauri/tauri.ios.conf.json)覆盖移动端窗口与构建选项。模拟器和真机都用内嵌资源，无需开发服务器。
 
-- **库隔离**　真机使用沙盒 `Documents/Crow Note`。仅模拟器编译 [ios_demo.rs](src-tauri/src/commands/vault/ios_demo.rs)，首次初始化 `app_data_dir()/Demo`。已有目录即使为空也不补种。升级时重新定位当前容器，[ios_assets.rs](src-tauri/src/commands/vault/ios_assets.rs) 只映射可确认属于同库的旧受管图片。只读打开不迁移文件，也不转换旧清单标记。
+- **库隔离**　真机使用沙盒 `Documents/crow-test-note`。仅模拟器编译 [ios_demo.rs](src-tauri/src/commands/vault/ios_demo.rs)，首次初始化 clone `app_data_dir()/Demo`。已有目录即使为空也不补种。升级时重新定位当前容器，[ios_assets.rs](src-tauri/src/commands/vault/ios_assets.rs) 只映射可确认属于同库的旧受管图片。只读打开不迁移文件，也不转换旧清单标记。
 - **启动和阅读**　手机回到首页路由，按 `useNoteVault.visibleNotes` 展示非归档、非回收站笔记，旧哈希和视图偏好不能重新显示管理页或给新稿带入标签。卡片不主动下载远程正文图片。卡片和正文静态引用同一编辑器模块。首次读取失败可重新定位当前库并重试。笔记库就绪才显示底部记录栏，点按时在同一次用户手势内挂载并聚焦新稿。打开已有笔记不自动弹键盘或写盘。
 - **读写**　[useDraft](src/ios/useDraft.ts) 通过 `useNoteVault` 提交。新稿暂存在 `useCardDrafts`，受管图片按库内相对路径暂存。显式保存成功后才移出当前稿，不把其选区写给上一份。已有笔记走普通文档保存流程，返回或侧滑时等本次保存成功。返回还原卡片流位置，新建成功后定位到新卡。
 - **系统交互**　[useViewport](src/ios/useViewport.ts) 跟随可视视口和软键盘。[main.swift](ios/main.swift) 处理启动标志、外观、触觉与系统预览，只接收主页面的设备消息。网页链接仅允许带主机名且不含账号或密码的 HTTP(S) 地址。附件预览只接收当前库标识和受管文件名，拒绝任意路径、其他协议和符号链接。
