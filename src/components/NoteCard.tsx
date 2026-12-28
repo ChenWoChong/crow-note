@@ -9,10 +9,10 @@ import {
   RotateCcw,
   Trash2,
 } from 'lucide-react'
-import { memo, useEffect, useLayoutEffect, useRef, type ReactNode } from 'react'
+import { memo, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { clipPreviewControls, searchPattern, useCardTasks, useMarkdownPreview } from '../hooks/useMarkdownPreview'
 import { CardLinks } from './CardLinks'
-import { getNoteSurface } from '../lib/notes'
+import { getNoteSurface, stripMarkdownSyntax } from '../lib/notes'
 import type { Note, SaveNotePayload } from '../types/note'
 import { NoteMoreMenu, type NotePanel } from './NotePopovers'
 import { NoteMilkdown } from './NoteMilkdown'
@@ -22,6 +22,8 @@ import { Button } from './ui/button'
 interface NoteCardProps {
   note: Note
   selected: boolean
+  bulkMode: boolean
+  onSelectOnly: (note: Note) => void
   expanded: boolean
   editing: boolean
   onEdit: (note: Note) => void
@@ -61,6 +63,7 @@ function highlightText(text: string, query: string): ReactNode {
 function useCardPreview(note: Note, expanded: boolean, editing: boolean, searchQuery: string) {
   const { bodyRef, hasBody, renderBody, markdown } = useMarkdownPreview(note, expanded, searchQuery)
   const cardRef = useRef<HTMLElement>(null)
+  const [clipped, setClipped] = useState(true)
   const previousExpanded = useRef(expanded)
   useEffect(() => {
     if (previousExpanded.current !== expanded) {
@@ -75,7 +78,10 @@ function useCardPreview(note: Note, expanded: boolean, editing: boolean, searchQ
     if (!card || expanded) return
     const preview = Array.from(card.querySelectorAll<HTMLElement>('.cn-card-title, .cn-card-body'))
     const body = bodyRef.current
-    const measure = () => { if (body) clipPreviewControls(body, true) }
+    const measure = () => {
+      if (body) clipPreviewControls(body, true)
+      if (!body || renderBody) setClipped(preview.some(el => el.scrollHeight > el.clientHeight + 1))
+    }
     measure()
     const observer = new ResizeObserver(measure)
     preview.forEach(el => observer.observe(el))
@@ -89,12 +95,54 @@ function useCardPreview(note: Note, expanded: boolean, editing: boolean, searchQ
     }
   }, [expanded, note.title, note.content, editing, searchQuery, renderBody, bodyRef])
 
-  return { cardRef, bodyRef, hasBody, renderBody, markdown }
+  return { cardRef, bodyRef, hasBody, renderBody, markdown, clipped }
+}
+
+type SelectionProps = Pick<NoteCardProps, 'note' | 'selected' | 'onSelectToggle'>
+
+function SelectCard({ note, selected, onSelectToggle }: SelectionProps) {
+  return (
+    <button
+      type="button"
+      className={`cn-card-select ${selected ? 'is-selected' : ''}`}
+      title={selected ? '取消选择' : '选择笔记'}
+      aria-label={selected ? '取消选择' : '选择笔记'}
+      aria-pressed={selected}
+      onClick={(event) => {
+        event.stopPropagation()
+        onSelectToggle(note)
+      }}
+    >
+      {selected && <Check size={13} strokeWidth={3} />}
+    </button>
+  )
+}
+
+export function PinnedSummary({ note, selected, onSelectToggle, onFocusNote, onOpen, editing }:
+  SelectionProps & Pick<NoteCardProps, 'onFocusNote' | 'onOpen' | 'editing'>) {
+  const summary = stripMarkdownSyntax(note.content).replace(/\s+/g, ' ').slice(0, 120)
+  return (
+    <article tabIndex={-1} data-note-id={note.id} data-selectable={!editing || undefined}
+      className={`cn-card cn-pinned-summary${selected ? ' is-selected' : ''}`}
+      onFocus={() => onFocusNote(note.id)} style={{ backgroundColor: getNoteSurface(note.color) }}>
+      {!editing && <SelectCard note={note} selected={selected} onSelectToggle={onSelectToggle} />}
+      <button type="button" className="cn-pin-open" aria-expanded={false}
+        title="展开已固定的笔记" onClick={() => onOpen(note.path)}>
+        <Pin size={14} aria-label="已固定" />
+        <strong>{note.title || summary || note.fileName}</strong>
+        {note.title && <span>{summary}</span>}
+        {editing && <small>有草稿</small>}
+        <ChevronDown size={14} />
+      </button>
+    </article>
+  )
 }
 
 export const NoteCard = memo(function NoteCard({
   note,
   selected,
+  bulkMode,
+  onSelectOnly,
   expanded,
   editing,
   onEdit,
@@ -113,7 +161,8 @@ export const NoteCard = memo(function NoteCard({
   onCopyText,
   onCreateLabel,
 }: NoteCardProps) {
-  const { cardRef, bodyRef, hasBody, renderBody, markdown } = useCardPreview(note, expanded, editing, searchQuery)
+  const { cardRef, bodyRef, hasBody, renderBody, markdown, clipped } = useCardPreview(note, expanded, editing, searchQuery)
+  const toggleLabel = expanded ? '收起笔记' : clipped ? '展开笔记' : '放宽卡片'
   const menuTrigger = useRef<HTMLElement>(null)
   const [popover, setPopover] = useCardPopover<NotePanel>(cardRef, menuTrigger)
 
@@ -122,6 +171,10 @@ export const NoteCard = memo(function NoteCard({
     menuTrigger.current = trigger
     setPopover(open ? null : panel)
   }
+
+  useEffect(() => {
+    if (bulkMode) setPopover(null)
+  }, [bulkMode, setPopover])
 
   const canModify = !note.trashed && !editing
   const toggleTask = useCardTasks(note, onPatch)
@@ -154,22 +207,10 @@ export const NoteCard = memo(function NoteCard({
       }}
     >
       {!note.trashed && (!editing || selected) ? (
-        <button
-          type="button"
-          className={`cn-card-select ${selected ? 'is-selected' : ''}`}
-          title={selected ? '取消选择' : '选择笔记'}
-          aria-label={selected ? '取消选择' : '选择笔记'}
-          aria-pressed={selected}
-          onClick={(event) => {
-            event.stopPropagation()
-            onSelectToggle(note)
-          }}
-        >
-          {selected && <Check size={13} strokeWidth={3} />}
-        </button>
+        <SelectCard note={note} selected={selected} onSelectToggle={onSelectToggle} />
       ) : null}
 
-      {canModify ? (
+      {canModify && !bulkMode ? (
         <Button
           variant="ghost"
           size="icon"
@@ -186,7 +227,7 @@ export const NoteCard = memo(function NoteCard({
         </Button>
       ) : null}
 
-      {!note.trashed ? (
+      {!note.trashed && !bulkMode ? (
         <div className="cn-card-action-rail" onClick={(event) => event.stopPropagation()}>
           <div className="cn-card-side-actions">
             <Button
@@ -230,7 +271,7 @@ export const NoteCard = memo(function NoteCard({
 
       <div className="cn-card-inner">
         {editing && !note.trashed ? (
-          <Badge variant="secondary" className="cn-card-editing">编辑中</Badge>
+          <Badge variant="secondary" className="cn-card-editing">有草稿</Badge>
         ) : null}
         {note.title ? (
           <h3 className="cn-card-title" title={expanded ? undefined : note.title}>
@@ -253,7 +294,7 @@ export const NoteCard = memo(function NoteCard({
       </div>
 
       <NoteImages images={markdown.images} />
-      <CardLinks title={note.title} content={note.content} />
+      <CardLinks title={note.title} content={note.content} expanded={expanded} />
 
       <div className="cn-card-toolbar">
         {note.labels.length > 0 && (
@@ -272,12 +313,16 @@ export const NoteCard = memo(function NoteCard({
             ))}
           </div>
         )}
+        {bulkMode && canModify && (
+          <Button variant="ghost" size="sm" className="cn-card-only"
+            title="只选中这篇笔记" onClick={() => onSelectOnly(note)}>仅此篇</Button>
+        )}
         {note.trashed ? (
           <div className="cn-card-toolbar-actions">
             <Button
               variant="ghost"
               size="icon"
-              title="彻底删除"
+              className="cn-card-delete" title="永久删除" aria-label="永久删除"
               onClick={() => onRequestDeleteForever(note)}
             >
               <Trash2 size={15} />
@@ -296,9 +341,10 @@ export const NoteCard = memo(function NoteCard({
           variant="ghost"
           size="icon-sm"
           className="cn-card-toggle"
-          aria-label={expanded ? '收起笔记' : '展开笔记'}
+          data-optional={!expanded && !clipped}
+          aria-label={toggleLabel}
           aria-expanded={expanded}
-          title={expanded ? '收起笔记' : '展开笔记'}
+          title={toggleLabel}
           onClick={() => onOpen(note.path)}
         >
           <ChevronDown size={15} />

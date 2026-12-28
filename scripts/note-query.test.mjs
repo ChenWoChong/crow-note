@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { EMPTY_QUERY, queryNotes, sortNotes } from '../src/lib/noteQuery.ts'
-import { extractLinks, indexTitle, parseHashRoute, toHashRoute } from '../src/lib/notes.ts'
+import { EMPTY_QUERY, filterNames, queryNotes, sortNotes } from '../src/lib/noteQuery.ts'
+import { draftSummaries, extractLinks, indexTitle, indexTitles, parseHashRoute, toHashRoute } from '../src/lib/notes.ts'
 import { asRootDraft, markdownBody } from '../src/lib/markdownIndex.ts'
 
 test('旧地址和不完整标签回到首页，现有路由和带特殊字符的标签可往返', () => {
@@ -57,6 +57,8 @@ test('关键词匹配标题、原文和标签，类型筛选区分混排任务�
   assert.deepEqual(ids(find('home', { text: '计划' }).visibleNotes), ['active', 'old'])
   const combined = { text: '[x]', type: 'lists', label: '计划', color: 'sage' }
   assert.deepEqual(ids(find('home', combined).visibleNotes), ['active'])
+  assert.deepEqual(filterNames(combined), ['清单', '计划', '鼠尾草绿'])
+  assert.deepEqual(filterNames(EMPTY_QUERY), [])
   assert.deepEqual(ids(find('home', { ...combined, color: 'sand' }).visibleNotes), [])
 })
 
@@ -83,6 +85,34 @@ test('卡片不把图片和代码示例重复列为网址，无说明纯图片�
   assert.equal(indexTitle(make('3', { title: '', content: escaped + '\n\n正文' })).description, '风景]图 正文')
   const sample = '![河面](./原图(2).png "傍晚")与![][山]\n\n[山]: ../hill.png'
   assert.equal(indexTitle(make('4', { title: '', content: sample })).description, '河面与')
+})
+
+test('目录只延长重名的五字摘要，保留标题、重复项、短句和完整字符', () => {
+  const untitled = content => make('0', { title: '', content })
+  const same = untitled('🌇落日把远处的桥')
+  const rows = [same, untitled('🌇落日把远处的灯'), same, untitled('**山顶**的风把雾吹开'), make('🌇落日把远')]
+  assert.deepEqual(indexTitles(rows).map(row => row.caption),
+    ['🌇落日把远处的桥', '🌇落日把远处的灯', '🌇落日把远处的桥', '山顶的风把...', '🌇落日把远'])
+  assert.equal(indexTitles([same])[0].caption, '🌇落日把远...')
+  assert.equal(indexTitles([same, same])[1].caption, '🌇落日把远...')
+})
+
+test('草稿只为重名摘要补充相异片段，不向独立标题追加正文', () => {
+  const title = '周六河口观鸟的行程安排'
+  const drafts = ['走水路', '走公路'].map(content => make(title, { content }))
+  assert.deepEqual(draftSummaries([...drafts, make('地点', { content: '不需要展示' })]),
+    ['周六河口…水路', '周六河口…公路', '地点'])
+  const short = ['西安', '北京'].map(content => make('旅行', { content }))
+  assert.deepEqual(draftSummaries(short), ['旅行 · 西安', '旅行 · 北京'])
+})
+
+test('重复模板末尾的差异仍能区分，目录提示保持简短', () => {
+  const template = '每周读书笔记'.repeat(70)
+  const notes = ['🌄', '🌅'].map(mark => make('', { title: '', content: template + mark }))
+  const titles = indexTitles(notes)
+  assert.deepEqual(titles.map(item => item.caption), ['每周读书…🌄', '每周读书…🌅'])
+  assert.ok(titles.every(item => item.description.length === 100))
+  assert.deepEqual(draftSummaries(notes), ['每周读书…🌄', '每周读书…🌅'])
 })
 
 test('旧图无法完整转换时保留原值，恢复稿只改写正文中原件使用的受管链接', () => {

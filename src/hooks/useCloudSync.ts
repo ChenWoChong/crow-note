@@ -5,7 +5,11 @@ import type { cloudApi, CloudVersion } from '../lib/tauri'
 export type { CloudVersion }
 export type CloudSync = ReturnType<typeof useCloudSync>
 
-type Status = { profiles: CloudProfile[], busy: boolean, fallback: boolean, message: string, error: string }
+type Operation = 'sync' | 'connection' | 'remove' | 'relay' | 'history' | 'restore'
+type Status = {
+  profiles: CloudProfile[], busy: boolean, fallback: boolean, message: string, error: string,
+  errorSource?: Operation
+}
 type Client = NonNullable<typeof cloudApi>
 
 type Reload = (path: string, canPublish: () => boolean) => Promise<void>
@@ -66,15 +70,19 @@ export function cloudSession(api: typeof cloudApi, path: string | null,
     if (state.fallback) update({ fallback: false })
   }
 
-  async function perform(action: (client: Client, vault: string) => Promise<void>) {
+  async function perform(action: (client: Client, vault: string) => Promise<void>, source: Operation = 'sync') {
     if (!api || !path || !changed || state.busy) return false
     update({ busy: true })
     try {
       await action(api, path)
-      if (!failures && state.error) update({ error: '' })
+      // Looking at history or notification settings doesn't retry a failed transfer.
+      const inspected = source === 'history' || source === 'relay' || source === 'restore'
+      if (!failures && state.error && !(inspected && state.errorSource === 'sync')) {
+        update({ error: '', errorSource: undefined })
+      }
       return true
     } catch (e) {
-      update({ error: String(e) })
+      update({ error: String(e), errorSource: source })
       return false
     } finally {
       update({ busy: false })
@@ -235,12 +243,15 @@ export function cloudSession(api: typeof cloudApi, path: string | null,
         throw error
       }
       if (action?.kind !== 'forget') request('full')
-    })
+    }, !action || action.kind === 'forget' ? 'remove' : 'connection')
   }
 
   return {
     subscribe, snapshot: () => state, sync: () => sync(), configure, localChange,
     disconnect: () => configure(),
+    dismissError(source: Operation) {
+      if (state.errorSource === source) update({ error: '', errorSource: undefined })
+    },
     relay: (action: RelayAction, receive: (url: string | null) => void) => perform(async (client, vault) => {
       const profile = current()
       if (!profile) return
@@ -251,7 +262,7 @@ export function cloudSession(api: typeof cloudApi, path: string | null,
         reset()
         request('full')
       }
-    }),
+    }, 'relay'),
     hold: () => {
       holds++
       return () => { holds--; pump() }
@@ -259,7 +270,7 @@ export function cloudSession(api: typeof cloudApi, path: string | null,
     history: (receive: (versions: CloudVersion[]) => void, before?: number) => perform(async (client, vault) => {
       const versions = await client.history(vault, before)
       if (changed) receive(versions)
-    }),
+    }, 'history'),
     restore: (version: CloudVersion) => perform(async (client, vault) => {
       const name = await client.restore(vault, version)
       if (changed) {
@@ -268,7 +279,7 @@ export function cloudSession(api: typeof cloudApi, path: string | null,
         notify('已恢复为 ' + name)
         localChange()
       }
-    }),
+    }, 'restore'),
   }
 }
 

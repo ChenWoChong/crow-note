@@ -14,16 +14,27 @@ interface DocumentInfoProps {
   color: string
   status: ReactNode
   path?: string
+  collapseName?: boolean
 }
 
-export function DocumentInfo({ name, color, path, status }: DocumentInfoProps) {
+export function DocumentInfo({ name, color, path, status, collapseName }: DocumentInfoProps) {
+  const info = useRef<HTMLDivElement>(null)
+  const [titleVisible, setTitleVisible] = useState(false)
+  useLayoutEffect(() => {
+    const title = info.current?.closest('.cn-editor-page')?.querySelector('.cn-document-title')
+    if (!collapseName || !title) return
+    const observer = new IntersectionObserver(([entry]) => setTitleVisible(entry.intersectionRatio >= .999),
+      { root: title.parentElement, threshold: [.999] })
+    observer.observe(title)
+    return () => observer.disconnect()
+  }, [collapseName])
   return (
-    <div className="cn-document-info">
+    <div className="cn-document-info" ref={info} title={path || name}>
       {color && color !== 'default' && (
         <span className="cn-paper-swatch" title={getColorLabel(color)}
           style={{ backgroundColor: getNoteSurface(color) }} />
       )}
-      {name && <span className="cn-document-name" title={path || name}>{name}</span>}
+      {name && !(collapseName && titleVisible) && <span className="cn-document-name" title={path || name}>{name}</span>}
       {status && <span className="cn-document-state">{status}</span>}
     </div>
   )
@@ -58,14 +69,19 @@ interface DocumentToolbarProps {
   format?: EditorFormat
   onImage: () => void
   onFile: () => void
+  onHistoryVisible?: (visible: boolean) => void
 }
 
 type Menu = 'insert' | 'heading' | 'overflow'
 
-export function DocumentToolbar({ editor, format, onImage, onFile }: DocumentToolbarProps) {
+export function DocumentToolbar({ editor, format, onImage, onFile, onHistoryVisible }: DocumentToolbarProps) {
   const toolbar = useRef<HTMLDivElement>(null)
   const [menu, setMenu] = useState<Menu | null>(null)
   const [width, setWidth] = useState(0)
+  const showHistory = width >= 284
+  useLayoutEffect(() => {
+    onHistoryVisible?.(showHistory)
+  }, [onHistoryVisible, showHistory])
   const trigger = useRef<HTMLElement | null>(null)
   const panel = useRef<HTMLDivElement>(null)
 
@@ -165,7 +181,7 @@ export function DocumentToolbar({ editor, format, onImage, onFile }: DocumentToo
   const tool = ({ action, icon: Icon, title, mark, disabled }: Tool, inMenu = false) => {
     const active = mark ? format?.marks.includes(mark) : undefined
     return (
-      <Button key={action} size={inMenu ? 'sm' : 'icon'} variant="ghost"
+      <Button key={action} data-tool={inMenu ? undefined : action} size={inMenu ? 'sm' : 'icon'} variant="ghost"
         className={inMenu ? 'cn-menu-item' : 'cn-format-btn'} title={formatShortcut(title)} aria-label={formatShortcut(title)}
         aria-pressed={active} disabled={disabled || (format?.inCode && isTextFormat(action))}
         onClick={event => {
@@ -207,11 +223,11 @@ export function DocumentToolbar({ editor, format, onImage, onFile }: DocumentToo
         aria-expanded={menu === 'insert'} onClick={event => toggle(event.currentTarget, 'insert')}>
         <CirclePlus />
       </Button>
-      <div className="cn-format-group">
-        {tool({ action: 'undo', title: '撤销', icon: Undo2, disabled: !format?.canUndo })}
-        {tool({ action: 'redo', title: '重做', icon: Redo2, disabled: !format?.canRedo })}
-        {tool(clear)}
-      </div>
+      {group([
+        { action: 'undo', title: '撤销', icon: Undo2, disabled: !format?.canUndo },
+        { action: 'redo', title: '重做', icon: Redo2, disabled: !format?.canRedo },
+        clear,
+      ], 284)}
       <div className="cn-format-group">
         <Button variant="ghost" size="sm" className="cn-block-switch" title="段落样式" aria-label="段落样式"
           aria-expanded={menu === 'heading'} onClick={event => toggle(event.currentTarget, 'heading')}>

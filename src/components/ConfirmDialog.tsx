@@ -8,6 +8,8 @@ interface ConfirmDialogProps {
   confirmLabel: string
   cancelLabel?: string
   destructive?: boolean
+  busy?: boolean
+  error?: string
   onConfirm: () => void
   onCancel: () => void
 }
@@ -18,16 +20,18 @@ export function ConfirmDialog({
   confirmLabel,
   cancelLabel = '取消',
   destructive = false,
+  busy = false,
+  error,
   onConfirm,
   onCancel,
 }: ConfirmDialogProps) {
   const dialog = useRef<HTMLDivElement>(null)
-  useDialogFocus(dialog, true, onCancel)
+  useDialogFocus(dialog, true, () => { if (!busy) onCancel() })
 
   return (
     <div className="cn-modal-backdrop cn-modal-backdrop--confirm" onClick={event => {
       event.stopPropagation()
-      onCancel()
+      if (!busy) onCancel()
     }} role="presentation">
       <div
         ref={dialog}
@@ -41,14 +45,18 @@ export function ConfirmDialog({
         <div id="cn-confirm-title" className="cn-confirm-title">
           {title}
         </div>
-        <div className="cn-confirm-message" id="cn-confirm-message">{message}</div>
+        <div className="cn-confirm-message" id="cn-confirm-message">
+          {message}
+          {error && <div role="alert" className="cn-danger-text">{error}</div>}
+        </div>
         <div className="cn-confirm-actions">
-          <Button variant="ghost" size="sm" onClick={onCancel}>
+          <Button variant="ghost" size="sm" disabled={busy} onClick={onCancel}>
             {cancelLabel}
           </Button>
           <Button
             variant={destructive ? 'destructive' : 'default'}
             size="sm"
+            disabled={busy}
             onClick={onConfirm}
             data-initial-focus={destructive ? undefined : true}
           >

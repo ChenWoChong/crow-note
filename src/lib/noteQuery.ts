@@ -1,6 +1,6 @@
 import type { AppRoute, Note, SearchTypeFilter } from '../types/note'
 import { noteContainsImages, noteContainsTasks } from './markdownIndex.ts'
-import { noteContainsUrl } from './notes.ts'
+import { getColorLabel, noteContainsUrl } from './notes.ts'
 
 export type NoteSort = 'default' | 'updated' | 'created' | 'title'
 export interface NoteQuery {
@@ -8,6 +8,18 @@ export interface NoteQuery {
   color: string | null
   label: string | null
   type: SearchTypeFilter | null
+}
+
+export const SEARCH_TYPES: Record<SearchTypeFilter, string> = {
+  lists: '清单', images: '图片', urls: '网址',
+}
+
+export function filterNames(query: NoteQuery) {
+  return [
+    query.type && SEARCH_TYPES[query.type],
+    query.label,
+    query.color && getColorLabel(query.color),
+  ].filter((name): name is string => Boolean(name))
 }
 
 export const EMPTY_QUERY: NoteQuery = { text: '', color: null, label: null, type: null }

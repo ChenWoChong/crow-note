@@ -72,7 +72,7 @@ interface LinkPreview {
   display: string
 }
 
-export function extractLinks(text: string): LinkPreview[] {
+export function extractLinks(text: string, limit = 3): LinkPreview[] {
   const matches = markdownLinks(text)
   const seen = new Set<string>()
   const result: LinkPreview[] = []
@@ -91,7 +91,7 @@ export function extractLinks(text: string): LinkPreview[] {
     } catch {
       // Ignore malformed URLs
     }
-    if (result.length >= 3) break
+    if (result.length >= limit) break
   }
   return result
 }
@@ -111,12 +111,73 @@ export function stripMarkdownSyntax(markdown: string): string {
     .trim()
 }
 
-export function indexTitle(note: Note) {
+function summaryText(content: string) {
+  return stripMarkdownSyntax(content).replace(/\s+/g, ' ')
+}
+
+// Slice only the short fragment we need, without splitting supplementary characters.
+function firstChars(text: string, count: number) {
+  if (text.length <= count) return text
+  return Array.from(text.slice(0, count * 2)).slice(0, count).join('')
+}
+
+export function indexTitle(note: Note, body?: string) {
   const title = note.title.trim()
-  const summary = title || stripMarkdownSyntax(note.content).replace(/\s+/g, ' ')
+  const summary = title || (body ?? summaryText(note.content))
   const fallback = !summary && noteContainsImages(note) ? '图片' : note.fileName
-  const caption = title || (summary ? `${summary.match(/^.{1,5}/u)?.[0]}...` : fallback)
-  return { caption, description: summary.slice(0, 100) || caption }
+  const caption = title || (summary ? firstChars(summary, 5) + '...' : fallback)
+  return { caption, description: firstChars(summary, 100) || caption }
+}
+
+// Identical short captions need only a few words around the first difference.
+// In lexical order, the longest shared prefix is always with a neighbour.
+function distinctSummaries(values: string[], captions: string[], prefix: number) {
+  const groups = new Map<string, Set<string>>()
+  for (const [index, value] of values.entries()) {
+    if (!value) continue
+    const key = firstChars(captions[index], prefix)
+    const group = groups.get(key)
+    if (group) group.add(value)
+    else groups.set(key, new Set([value]))
+  }
+
+  const replacements = new Map<string, string>()
+  for (const group of groups.values()) {
+    if (group.size < 2) continue
+    const sorted = [...group].sort()
+    let preceding = 0
+    sorted.forEach((text, i) => {
+      const next = sorted[i + 1]
+      let following = 0
+      for (const char of text) {
+        if (!next?.startsWith(char, following)) break
+        following += char.length
+      }
+      const offset = Math.max(preceding, following)
+      preceding = following
+      const tail = firstChars(text.slice(offset), 4)
+      const end = offset + tail.length
+      // If this text is a prefix of its neighbour, show its actual ending.
+      const excerpt = offset <= 8 ? text.slice(0, end)
+        : firstChars(text, 4) + '…' + (tail.trim() || Array.from(text.slice(-8)).slice(-4).join(''))
+      replacements.set(text, excerpt.trimEnd() + (end < text.length ? '…' : ''))
+    })
+  }
+  return captions.map((caption, i) => replacements.get(values[i]) ?? caption)
+}
+
+export function indexTitles(notes: Note[]) {
+  const bodies = notes.map(note => note.title.trim() ? '' : summaryText(note.content))
+  const titles = notes.map((note, i) => indexTitle(note, bodies[i]))
+  const captions = distinctSummaries(bodies, titles.map(item => item.caption), 5)
+  return titles.map((item, i) => ({ ...item, caption: captions[i] }))
+}
+
+export function draftSummaries(drafts: SaveNotePayload[]) {
+  const bodies = drafts.map(item => summaryText(item.content))
+  const captions = drafts.map((item, i) => item.title.trim() || firstChars(bodies[i], 80) || '图片')
+  const values = drafts.map((item, i) => [item.title.trim(), bodies[i]].filter(Boolean).join(' · '))
+  return distinctSummaries(values, captions, 10)
 }
 
 export function formatEditedTime(timestamp: number): string {

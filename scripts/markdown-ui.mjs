@@ -242,7 +242,7 @@ test('代码输入不被正文快捷键转换，中文选词回车不提交语�
   assert.equal(await language(page).textContent(), 'js')
 })
 
-test('卡片取消保留语言草稿，重新编辑后保存到原文', async t => {
+test('卡片收起保留语言草稿，重新编辑后保存到原文', async t => {
   const page = await open(t, { mode: 'grid' })
   const card = page.locator('article[data-note-id="0"]')
   const edit = async name => {
@@ -255,7 +255,7 @@ test('卡片取消保留语言草稿，重新编辑后保存到原文', async t 
   await search.fill('rust')
   await page.getByRole('option', { name: 'Rust', exact: true }).click()
   await search.waitFor({ state: 'hidden' })
-  await page.locator('.is-inline').getByRole('button', { name: '取消', exact: true }).click()
+  await page.locator('.is-inline').getByRole('button', { name: '收起', exact: true }).click()
   const label = card.locator('.cn-code-language').first()
   await label.waitFor()
   assert.equal(await label.textContent(), 'js')
@@ -291,8 +291,15 @@ test('卡片标签排在链接下方，与无文字的收展箭头对齐', async
   const card = page.locator('article[data-note-id="0"]')
   const label = card.getByRole('button', { name: '排版精选 10' })
   const links = card.locator('.cn-card-links')
+  const sources = links.locator('a')
+  const summary = links.getByRole('button', { name: '1 个链接 · example.org' })
+  assert.equal(await sources.count(), 0)
+  await summary.click()
+  assert.equal(await sources.count(), 1)
+  await summary.click()
   for (const name of ['展开笔记', '收起笔记']) {
     const toggle = card.getByRole('button', { name })
+    assert.equal(await sources.count(), name === '收起笔记' ? 1 : 0)
     await toggle.scrollIntoViewIfNeeded()
     const [preview, chip, arrow] = await Promise.all([links, label, toggle].map(el => el.boundingBox()))
     assert.ok(chip.y >= preview.y + preview.height)
@@ -311,9 +318,9 @@ test('卡片菜单只保留五项，旧提醒不再触发，修改标签保留�
   const card = page.locator('article[data-note-id="0"]')
   await card.hover()
   await card.getByRole('button', { name: '更多' }).click()
-  assert.deepEqual(await card.getByRole('menuitem').allTextContents(), ['背景色', '标签', '复制', '归档', '删除'])
+  assert.deepEqual(await card.getByRole('menuitem').allTextContents(), ['背景色', '标签', '复制', '归档', '移至回收站'])
   await card.getByRole('menuitem', { name: '标签' }).click()
-  const picker = page.getByRole('dialog', { name: '修改标签' })
+  const picker = page.getByRole('dialog', { name: '为这篇笔记选标签' })
   await picker.getByRole('checkbox', { name: '排版' }).click()
   await page.keyboard.press('Escape')
   await picker.waitFor({ state: 'hidden' })
@@ -641,7 +648,9 @@ test('左下角只有一个设置入口，搜索切换分类、修改外观并�
   assert.equal(await toggle.getAttribute('aria-checked'), 'true')
   await dialog.getByRole('switch', { name: '显示侧栏' }).click()
   assert.equal(await page.locator('.cn-app').getAttribute('data-sidebar-collapsed'), 'true')
-  await dialog.getByRole('button', { name: '恢复默认外观' }).click()
+  const reset = dialog.getByRole('button', { name: '重置外观与布局' })
+  assert.match(await reset.getAttribute('aria-description'), /浅色.*侧栏.*笔记目录.*默认宽度/)
+  await reset.click()
   await page.waitForFunction(() => document.documentElement.dataset.theme === 'light')
   assert.equal(await page.locator('.cn-app').getAttribute('data-sidebar-collapsed'), 'false')
   await dialog.getByRole('button', { name: '云同步', exact: true }).click()
@@ -735,12 +744,35 @@ test('卡片末尾的任务列表和短段落到标签间距一致，不留编�
   })
   const other = page.locator('article[data-note-id="1"]')
   await other.locator('.ProseMirror p').waitFor()
-  for (const state of ['展开笔记', '收起笔记']) {
+  await card.hover()
+  for (const state of ['放宽卡片', '收起笔记']) {
     const distance = await gap(card)
     assert.ok(distance >= 6 && distance <= 16, '任务与底栏的间距 ' + distance)
     assert.ok(Math.abs(distance - await gap(other)) <= 1)
     await card.getByRole('button', { name: state }).click()
   }
+})
+
+test('搜索暂时收起新稿不会提交，清除条件后仍可撤销，侧栏新建跟随保存范围', async t => {
+  const page = await open(t, { mode: 'grid' })
+  await page.setViewportSize({ width: 820, height: 560 })
+  const top = page.locator('.cn-composer-frame')
+  const body = top.locator('.ProseMirror')
+  const create = page.locator('.cn-create')
+  assert.equal(await create.getAttribute('aria-label'), '新建笔记')
+  await body.click()
+  await page.keyboard.insertText('收起前的输入')
+  await page.locator('#cn-global-search-input').fill('准备')
+  await top.getByRole('button', { name: '暂时收起' }).click()
+  assert.equal(await create.getAttribute('aria-label'), '保存并新建')
+  assert.ok(await top.getByRole('button', { name: '展开草稿' }).isVisible())
+  await page.getByRole('button', { name: '清除全部条件' }).click()
+  await body.waitFor()
+  await body.click()
+  await page.keyboard.press('Meta+z')
+  await page.waitForFunction(() => document.querySelector('.cn-create').getAttribute('aria-label') === '新建笔记')
+  assert.doesNotMatch(await body.innerText(), /收起前的输入/)
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('crow-note:browser-workspace-v1')).notes.length), 2)
 })
 
 test('原地编辑时空白输入卡让出空间，点开仍能同时写两份草稿', async t => {
@@ -759,8 +791,19 @@ test('原地编辑时空白输入卡让出空间，点开仍能同时写两份�
   await top.locator('.cn-composer-collapsed').click()
   await top.locator('.ProseMirror:focus').waitFor()
   await page.keyboard.insertText('同时记一笔')
+  const newDraft = top.getByRole('button', { name: '保存新稿' })
+  const changes = page.locator('.is-inline').getByRole('button', { name: '保存修改' })
+  const background = button => button.evaluate(async el => {
+    await Promise.all(el.getAnimations().map(animation => animation.finished))
+    return getComputedStyle(el).backgroundColor
+  })
+  const primary = await background(newDraft)
+  assert.notEqual(await background(changes), primary)
   await inline.getByText('正文补充', { exact: true }).click()
+  assert.equal(await background(changes), primary)
+  assert.notEqual(await background(newDraft), primary)
   await page.keyboard.press('Escape')
+  await card.getByText('有草稿').waitFor()
   await top.getByText('同时记一笔').waitFor()
   await card.focus()
   await page.keyboard.press('F2')
@@ -1010,6 +1053,30 @@ for (const create of [false, true]) {
   })
 }
 
+test('列表写入失败就地显示原因，按重试写回原件并移除未另改的恢复稿', async t => {
+  const page = await open(t, { first: { revision: 'v1' } })
+  await nativeWorkspace(page)
+  await page.setViewportSize({ width: 820, height: 560 })
+  await page.evaluate(() => {
+    window.save = async () => { throw new Error('磁盘已满') }
+  })
+  await page.locator('.cn-note-title-input').fill('很长的文档标题'.repeat(8))
+  await page.keyboard.press('Meta+s')
+  const status = page.getByRole('button', { name: '未写入 · 已留草稿' })
+  await status.click()
+  assert.equal(await page.getByRole('alert').count(), 1)
+  await page.locator('.cn-write-failure').getByText(/磁盘已满/).waitFor()
+  await page.keyboard.press('Escape')
+  assert.equal(await status.getAttribute('aria-expanded'), 'false')
+  await page.evaluate(() => {
+    window.save = async payload => ({ ...payload, fileName: '0.md', updatedAt: 2, revision: 'v2' })
+  })
+  await page.getByRole('button', { name: '重试' }).click()
+  await page.locator('.cn-document-state').getByText(/已保存/).waitFor()
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('crow-note:drafts-v1:/local/Crow Note') || '[]').length), 0)
+  assert.equal(await page.getByRole('alert').count(), 0)
+})
+
 test('连续写入失败仅留一份恢复稿，迟到的成功不会删掉另改的副本', async t => {
   const page = await open(t, { first: { revision: 'v1' } })
   await nativeWorkspace(page)
@@ -1058,8 +1125,8 @@ test('标签改名保留原地编辑占位，原件另改时不推进草稿版�
   })
   const drafts = () => page.evaluate(() => JSON.parse(localStorage.getItem('crow-note:drafts-v1:/local/Crow Note') || '[]'))
   const rename = async (old, name) => {
-    await page.getByRole('button', { name: '修改标签', exact: true }).click()
-    const modal = page.getByRole('dialog', { name: '修改标签' })
+    await page.getByRole('button', { name: '管理全库标签', exact: true }).click()
+    const modal = page.getByRole('dialog', { name: '管理全库标签' })
     await modal.getByText(old, { exact: true }).click()
     await modal.getByLabel('重命名标签 ' + old).fill(name)
     await page.keyboard.press('Enter')
@@ -1113,9 +1180,75 @@ test('旧搜索地址、归档分区、目录和键盘导航使用相同结果�
   await page.getByRole('button', { name: '列表视图' }).click()
   await page.locator('.cn-entry').first().waitFor()
   assert.deepEqual(await order('.cn-entry'), ['0', '2', '1'])
+  assert.equal(await page.locator('.cn-index-section + .cn-entry').getAttribute('data-note-id'), '1')
   await search.press('Escape')
   await page.waitForFunction(() => location.hash === '#home')
   assert.deepEqual(await order('.cn-entry'), ['0', '2'])
+  assert.equal(await page.locator('.cn-index-section').count(), 0)
+})
+
+test('标签页归档项交错时只标记对应行，保持原排序', async t => {
+  const page = await open(t, { extra: 1 })
+  await page.evaluate(() => {
+    const key = 'crow-note:browser-workspace-v1'
+    const ws = JSON.parse(localStorage.getItem(key))
+    ws.labels = ['排版']
+    ws.notes.forEach((note, i) => {
+      note.labels = ws.labels
+      note.archived = i === 1
+    })
+    localStorage.setItem(key, JSON.stringify(ws))
+  })
+  await page.reload()
+  await page.locator('.cn-nav-labels').getByRole('button', { name: '排版' }).click()
+  const entries = page.locator('.cn-entry')
+  assert.deepEqual(await entries.evaluateAll(rows => rows.map(row => row.dataset.noteId)), ['0', '1', '2'])
+  assert.equal(await page.locator('.cn-index-section').count(), 0)
+  assert.equal(await entries.nth(1).getByLabel('已归档').count(), 1)
+  assert.equal(await entries.getByLabel('已归档').count(), 1)
+})
+
+test('回收站按关键词筛选后，清空仍明示全部数量和隐藏数量，取消不改变任何笔记', async t => {
+  const page = await open(t, { mode: 'grid', trash: true, extra: 1 })
+  const search = page.locator('#cn-global-search-input')
+  await search.fill('数据科学')
+  await page.getByRole('button', { name: '清空全部 3 篇' }).click()
+  const dialog = page.getByRole('alertdialog')
+  assert.match(await dialog.innerText(), /含未显示的 2 篇/)
+  assert.equal(await page.evaluate(() => document.activeElement.innerText), '取消')
+  await page.keyboard.press('Escape')
+  await search.clear()
+  assert.equal(await page.locator('article[data-note-id]').count(), 3)
+})
+
+test('批量打标签只补齐缺失项，可接着移除，完成保留选中集，撤销只回退最后一步', async t => {
+  const page = await open(t, { mode: 'grid', first: { labels: ['计划'] } })
+  await nativeWorkspace(page)
+  await page.evaluate(() => {
+    window.changes = []
+    window.save = async payload => {
+      window.changes.push([payload.id, payload.labels])
+      return { ...payload, fileName: payload.id + '.md', updatedAt: 2 }
+    }
+  })
+  await page.locator('article[data-note-id="0"]').focus()
+  await page.keyboard.press('Meta+a')
+  await page.getByText('已选择 2 项').waitFor()
+  assert.equal(await page.locator('.cn-card-action-rail').count(), 0)
+  await page.locator('.cn-header').getByTitle('标签').click()
+  const picker = page.getByRole('dialog', { name: '为 2 篇笔记选标签' })
+  const box = picker.getByRole('checkbox', { name: '计划' })
+  assert.equal(await box.getAttribute('aria-checked'), 'mixed')
+  await box.click()
+  await picker.locator('[aria-checked="true"]').waitFor()
+  assert.deepEqual(await page.evaluate(() => window.changes), [['1', ['计划']]])
+  await box.click()
+  await picker.locator('[aria-checked="false"]').waitFor()
+  await picker.getByRole('button', { name: '完成' }).click()
+  assert.equal(await page.locator('article.is-selected').count(), 2)
+  await page.locator('.cn-snackbar-undo').click()
+  await page.waitForFunction(() => window.changes.length === 5)
+  assert.deepEqual(await page.evaluate(() => window.changes.slice(-2).map(([, labels]) => labels)), [['计划'], ['计划']])
 })
 
 test('批量归档仅撤销成功项，保留失败项选中，全部失败不显示撤销', async t => {
@@ -1170,7 +1303,7 @@ test('全选跳过修改稿，保护分区重排，回收站禁止快捷修改�
   const editing = page.locator('.is-inline')
   await editing.locator('.ProseMirror').click()
   await page.keyboard.insertText('暂存')
-  await editing.getByRole('button', { name: '取消', exact: true }).click()
+  await editing.getByRole('button', { name: '收起', exact: true }).click()
   await card('2').focus()
   await page.keyboard.press('Shift+k')
   await page.getByText('请先保存或放弃该分区正在编辑的笔记').waitFor()
@@ -1443,15 +1576,22 @@ for (const mode of ['split', 'grid']) {
     assert.equal(await body.evaluate(el => document.activeElement === el), true)
     assert.equal(await body.locator('p').last().textContent(), '/')
     await page.keyboard.press('Backspace')
+    // The unfiltered / menu already contains both items. Wait for the actual
+    // query to leave a single selected command before sending Enter.
+    const match = options.locator('[role="option"][aria-selected="true"]:only-child')
     await page.keyboard.type('/tp')
-    await options.getByRole('option', { name: '图片', exact: true }).waitFor()
-    const picker = page.waitForEvent('filechooser')
-    await page.keyboard.press('Enter')
-    await (await picker).setFiles(fileURLToPath(new URL('../public/crow.png', import.meta.url)))
+    const [picker] = await Promise.all([
+      page.waitForEvent('filechooser'),
+      (async () => {
+        assert.equal(await match.getAttribute('aria-label'), '图片')
+        await page.keyboard.press('Enter')
+      })(),
+    ])
+    await picker.setFiles(fileURLToPath(new URL('../public/crow.png', import.meta.url)))
     await body.locator('img[alt="crow"]').waitFor()
     await page.keyboard.press('Enter')
     await page.keyboard.type('/task')
-    await options.getByRole('option', { name: '任务列表', exact: true }).waitFor()
+    assert.equal(await match.getAttribute('aria-label'), '任务列表')
     await page.keyboard.press('Enter')
     await body.getByRole('checkbox').waitFor()
     await page.keyboard.insertText('接着做')
@@ -1481,6 +1621,10 @@ test('卡片快捷链接作用于原选区，展开格式栏后可直接插入�
   await input.getByRole('button', { name: '更多', exact: true }).click()
   await input.getByText('显示格式栏').click()
   const toolbar = input.getByRole('toolbar', { name: '格式设置' })
+  assert.equal(await input.locator('.cn-composer-tools').getByRole('button', { name: '添加图片' }).count(), 0)
+  await input.getByRole('button', { name: '更多', exact: true }).click()
+  assert.equal(await input.getByRole('button', { name: '撤销', exact: true }).count(), 1)
+  await page.keyboard.press('Escape')
   await toolbar.getByRole('button', { name: '插入', exact: true }).click()
   await page.getByRole('searchbox', { name: '搜索插入内容' }).fill('table')
   await page.keyboard.press('Enter')

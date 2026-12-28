@@ -1,7 +1,7 @@
-import type { KeyboardEvent } from 'react'
+import { useLayoutEffect, useRef, type KeyboardEvent } from 'react'
 import { formatShortcut, isComposing } from '../lib/shortcuts'
 import { PaneEdge } from './PaneEdge'
-import { Archive, Pencil, FileText, Plus, Search, Settings, Trash2 } from 'lucide-react'
+import { Archive, Pencil, FileText, Plus, Search, Settings, Tag, Trash2 } from 'lucide-react'
 import type { useSidebar } from '../hooks/useSidebar'
 import { APP_NAME } from '../lib/brand'
 import { Button } from './ui/button'
@@ -15,6 +15,7 @@ interface AppSidebarProps {
   labels: string[]
   cloudError: string
   onOpenSettings: () => void
+  savesBeforeCreating: boolean
   onNew?: () => void
   onSearch: () => void
   onNavigate: (route: AppRoute) => void
@@ -29,6 +30,7 @@ export function AppSidebar({
   cloudError,
   onOpenSettings,
   onNew,
+  savesBeforeCreating,
   onSearch,
   onNavigate,
   onOpenEditLabels,
@@ -36,12 +38,21 @@ export function AppSidebar({
   const { collapsed, preview } = sidebar
 
   const isExpanded = !collapsed || preview
+  const createLabel = savesBeforeCreating ? '保存并新建' : '新建笔记'
+  const labelList = useRef<HTMLDivElement>(null)
+  const activeLabel = route.kind === 'label' ? route.label : null
+
+  useLayoutEffect(() => {
+    if (isExpanded && activeLabel) {
+      labelList.current?.querySelector('[aria-current]')?.scrollIntoView({ block: 'nearest' })
+    }
+  }, [activeLabel, isExpanded, labels])
 
   const navItemProps = (target: AppRoute, divider = false) => {
     const active = route.kind === target.kind &&
       (route.kind !== 'label' || (target.kind === 'label' && route.label === target.label))
     return {
-      className: `cn-nav-item${divider ? ' cn-nav-item--divider' : ''}${active ? ' is-active' : ''}`,
+      className: `cn-nav-item${target.kind === 'search' ? ' cn-nav-item--search' : ''}${divider ? ' cn-nav-item--divider' : ''}${active ? ' is-active' : ''}`,
       'aria-current': active ? 'page' as const : undefined,
     }
   }
@@ -84,14 +95,13 @@ export function AppSidebar({
             <span className="cn-logo-mark" aria-hidden="true" />
             {isExpanded && <span className="cn-brand-title">{APP_NAME}</span>}
           </div>
-          <Button className="cn-create" aria-label="新建笔记" title={formatShortcut('新建笔记 (⌘N)')} disabled={!onNew} onClick={onNew}>
-            <Plus />{isExpanded && <>新建笔记<kbd>{formatShortcut('⌘ N')}</kbd></>}
+          <Button className="cn-create" aria-label={createLabel} title={formatShortcut(createLabel + ' (⌘N)')} disabled={!onNew} onClick={onNew}>
+            <Plus />{isExpanded && <>{createLabel}<kbd>{formatShortcut('⌘ N')}</kbd></>}
           </Button>
           <button type="button" {...navItemProps({ kind: 'search' })}
             title="搜索" onClick={onSearch}>
             <span className="cn-nav-icon"><Search /></span>
             <span className="cn-nav-label">搜索</span>
-            {isExpanded && <kbd>{formatShortcut('⌘ K')}</kbd>}
           </button>
           <button
             type="button"
@@ -105,32 +115,47 @@ export function AppSidebar({
             <span className="cn-nav-label">全部笔记</span>
           </button>
 
-          <span className="cn-label-heading">标签</span>
-          {labels.map((label, index) => (
-            <button
-              key={label}
-              type="button"
-              {...navItemProps({ kind: 'label', label })}
-              onClick={() => onNavigate({ kind: 'label', label })}
-              title={label}
-            >
-              <span className="cn-nav-icon">
-                <i className="cn-label-dot" data-tone={index % 5} />
-              </span>
-              <span className="cn-nav-label">{label}</span>
+          {collapsed && labels.length > 0 ? (
+            <button type="button" className={`cn-label-heading cn-label-entry${activeLabel ? ' is-active' : ''}`}
+              aria-label={activeLabel ? '标签 · ' + activeLabel : '标签'} aria-expanded={preview}
+              onClick={() => {
+                sidebar.showPreview()
+                requestAnimationFrame(() => {
+                  const list = labelList.current
+                  const target = list?.querySelector<HTMLButtonElement>('[aria-current]') ?? list?.querySelector('button')
+                  target?.focus()
+                })
+              }}>
+              {preview ? '标签' : <Tag size={18} />}
             </button>
-          ))}
+          ) : labels.length > 0 && <span className="cn-label-heading">标签</span>}
+          <div className="cn-nav-labels" ref={labelList}>
+            {isExpanded && labels.map((label, index) => (
+              <button
+                key={label}
+                type="button"
+                {...navItemProps({ kind: 'label', label })}
+                onClick={() => onNavigate({ kind: 'label', label })}
+                title={label}
+              >
+                <span className="cn-nav-icon">
+                  <i className="cn-label-dot" data-tone={index % 5} />
+                </span>
+                <span className="cn-nav-label">{label}</span>
+              </button>
+            ))}
+          </div>
 
           <button
             type="button"
             className="cn-nav-item cn-nav-item--divider"
             onClick={onOpenEditLabels}
-            title="修改标签"
+            title="管理全库标签"
           >
             <span className="cn-nav-icon">
               <Pencil size={20} />
             </span>
-            <span className="cn-nav-label">修改标签</span>
+            <span className="cn-nav-label">管理全库标签</span>
           </button>
 
           <button

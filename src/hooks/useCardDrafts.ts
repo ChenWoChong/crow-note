@@ -126,7 +126,7 @@ function cardStore(vaultPath: string | null) {
 // A blank active slot can sit above a non-empty stack after Cmd+N.
 export function useCardDrafts(vaultPath: string | null, route: AppRoute) {
   const store = useMemo(() => cardStore(vaultPath), [vaultPath])
-  const { cards, error } = useSyncExternalStore(store.subscribe, store.snapshot)
+  const { cards, error, unreadable } = useSyncExternalStore(store.subscribe, store.snapshot)
   const { update, reserve, reserved } = store
   const current = cards[0] ?? blankCard(route)
   const isEditing = useCallback((path: string) => store.snapshot().cards.some(card => card.path === path), [store])
@@ -216,5 +216,6 @@ export function useCardDrafts(vaultPath: string | null, route: AppRoute) {
     }))
   }
 
-  return { cards, current, places: store.places, isEditing, read, patch, activate, editInline, closeInline, recover, finish, changeLabel, warning: error }
+  const inlineChanged = Boolean(cards[1]?.path && !reserved.has(cards[1]))
+  return { cards, current, inlineChanged, places: store.places, isEditing, read, patch, activate, editInline, closeInline, recover, finish, changeLabel, warning: error, unreadable }
 }

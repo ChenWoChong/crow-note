@@ -420,6 +420,14 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
             boldLabel: '粗体', italicLabel: '斜体', strikethroughLabel: '删除线',
             codeLabel: '行内代码', linkLabel: '链接',
             buildToolbar(builder) {
+              const link = builder.getGroup('function').group.items.find(item => item.key === 'link')
+              if (link && !mobile) {
+                const editExisting = link.onRun
+                link.onRun = ctx => {
+                  if (link.active(ctx)) return editExisting?.(ctx)
+                  setMenu({ view: ctx.get(editorViewCtx), query: null })
+                }
+              }
               builder.getGroup('formatting').addItem('heading', {
                 label: '二级标题',
                 icon: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 5v14M4 12h9M13 5v14M16 13a3 3 0 1 1 5 2l-5 5h6"/></svg>',

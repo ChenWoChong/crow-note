@@ -1,7 +1,8 @@
 import { isComposing } from '../lib/shortcuts'
-import { Check, Pencil, Plus, Tag, Trash2, X } from 'lucide-react'
+import { MoreHorizontal, Pencil, Plus, Tag, Trash2, X } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { useDialogFocus } from '../hooks/useDialogFocus'
+import { usePopover } from '../hooks/usePopover'
 import { ConfirmDialog } from './ConfirmDialog'
 import { Button } from './ui/button'
 
@@ -18,35 +19,41 @@ export function EditLabelsModal({
   onCreateLabel,
   onChangeLabel,
 }: EditLabelsModalProps) {
-  const [newLabel, setNewLabel] = useState('')
   const [editingLabel, setEditingLabel] = useState<string | null>(null)
-  const [editingValue, setEditingValue] = useState('')
+  const [value, setValue] = useState('')
   const [pendingDelete, setPendingDelete] = useState<string | null>(null)
   const [confirmMerge, setConfirmMerge] = useState(false)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const dialog = useRef<HTMLDivElement>(null)
   const newInput = useRef<HTMLInputElement>(null)
-  const duplicate = labels.includes(newLabel.trim())
-  const emptyRename = editingLabel !== null && !editingValue.trim()
-  const validation = emptyRename ? '标签名称不能为空' : duplicate ? '该标签已存在' : ''
-  useDialogFocus(dialog, true, () => {
-    if (busy) return
-    if (editingLabel) {
-      setEditingLabel(null)
-      setError('')
-      newInput.current?.focus()
-    } else onClose()
-  })
+  const menuAnchor = useRef<HTMLDivElement>(null)
+  const [menu, setMenu] = usePopover<string>(menuAnchor)
+  const clean = value.trim()
+  const pending = Boolean(editingLabel || clean)
+  const duplicate = !editingLabel && labels.includes(clean)
+  const validation = editingLabel && !clean ? '标签名称不能为空' : duplicate ? '该标签已存在' : ''
 
-  const save = async (action: () => Promise<void>, close = false) => {
+  const reset = () => {
+    setEditingLabel(null)
+    setValue('')
+    setError('')
+    requestAnimationFrame(() => newInput.current?.focus())
+  }
+  const cancel = () => {
+    if (busy) return
+    if (pending) reset()
+    else onClose()
+  }
+  useDialogFocus(dialog, true, cancel)
+
+  const save = async (action: () => Promise<void>) => {
     if (busy) return
     setBusy(true)
     setError('')
     try {
       await action()
-      if (close) onClose()
-      else newInput.current?.focus()
+      reset()
     } catch {
       setError('未能保存标签，请重试')
     } finally {
@@ -54,154 +61,108 @@ export function EditLabelsModal({
     }
   }
 
-  const submit = (oldName: string | null, close = false) => {
-    const clean = (oldName ? editingValue : newLabel).trim()
-    if (!clean) {
-      setError('标签名称不能为空')
-      return
-    }
-    if (!confirmMerge && oldName !== clean && labels.includes(clean)) {
-      if (oldName) setConfirmMerge(true)
-      else setError('该标签已存在')
+  const submit = () => {
+    if (busy || validation) return
+    if (!pending) return onClose()
+    if (editingLabel === clean) return reset()
+    if (editingLabel && !confirmMerge && labels.includes(clean)) {
+      setConfirmMerge(true)
       return
     }
     setConfirmMerge(false)
-    void save(async () => {
-      if (oldName) {
-        if (clean !== oldName) await onChangeLabel(oldName, clean)
-        setEditingLabel(null)
-      } else {
-        await onCreateLabel(clean)
-        setNewLabel('')
-      }
-    }, close)
+    void save(() => editingLabel ? onChangeLabel(editingLabel, clean) : onCreateLabel(clean))
+  }
+
+  const inputProps = {
+    className: 'cn-edit-labels-input',
+    value,
+    readOnly: busy,
+    'aria-invalid': Boolean(validation),
+    'aria-describedby': validation ? 'cn-label-validation' : undefined,
+    onChange: (event: React.ChangeEvent<HTMLInputElement>) => {
+      setValue(event.target.value)
+      setError('')
+    },
+    onKeyDown: (event: React.KeyboardEvent<HTMLInputElement>) => {
+      if (isComposing(event.nativeEvent) || event.key !== 'Enter' || event.repeat) return
+      event.preventDefault()
+      if (pending) submit()
+    },
   }
 
   return (
-    <div className="cn-modal-backdrop" onClick={() => !busy && onClose()} role="presentation">
+    <div className="cn-modal-backdrop" onClick={cancel} role="presentation">
       <div
         ref={dialog}
         className="cn-edit-labels-modal"
         onClick={(event) => event.stopPropagation()}
         role="dialog"
         aria-modal="true"
-        aria-label="修改标签"
+        aria-label="管理全库标签"
       >
-        <div className="cn-edit-labels-header">修改标签</div>
-
+        <div className="cn-edit-labels-header">管理全库标签</div>
         <div className="cn-edit-labels-row">
-          <Button
-            variant="ghost"
-            size="icon"
-            disabled={busy}
-            onClick={() => {
-              setNewLabel('')
-              setError('')
-              newInput.current?.focus()
-            }}
-            title={newLabel ? '清除' : '新建'}
-          >
-            {newLabel ? <X size={16} /> : <Plus size={16} />}
-          </Button>
-          <input
-            type="text"
-            className="cn-edit-labels-input"
-            placeholder="创建新标签"
-            aria-label="创建新标签"
-            aria-invalid={duplicate}
-            aria-describedby={duplicate ? 'cn-label-validation' : undefined}
-            value={newLabel}
-            ref={newInput}
-            data-initial-focus
-            readOnly={busy}
-            onChange={(event) => {
-              setNewLabel(event.target.value)
-              setError('')
-            }}
-            onKeyDown={(event) => {
-              if (isComposing(event.nativeEvent) || event.key !== 'Enter') return
-              event.preventDefault()
-              if (newLabel.trim() && !duplicate) submit(null)
-            }}
-          />
-          <Button
-            variant="ghost"
-            size="icon"
-            disabled={!newLabel.trim() || duplicate || busy}
-            onClick={() => submit(null)}
-            title="创建标签"
-          >
-            <Check size={16} />
-          </Button>
+          <Plus size={16} className="cn-label-marker" />
+          <input {...inputProps} type="text" placeholder="创建新标签" aria-label="创建新标签"
+            ref={newInput} data-initial-focus disabled={Boolean(editingLabel)}
+            value={editingLabel ? '' : value} aria-invalid={duplicate}
+            aria-describedby={duplicate ? 'cn-label-validation' : undefined} />
+          {!editingLabel && value && (
+            <Button variant="ghost" size="icon" disabled={busy} onClick={reset} aria-label="清除">
+              <X size={16} />
+            </Button>
+          )}
         </div>
 
         <div className="cn-edit-labels-list">
-          {labels.map((label) => {
-            const isEditing = editingLabel === label
+          {labels.map(label => {
+            const rename = () => {
+              if (pending || busy) return
+              setEditingLabel(label)
+              setValue(label)
+              setError('')
+            }
             return (
               <div key={label} className="cn-edit-labels-row cn-edit-labels-item">
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="cn-label-delete-swap"
-                  disabled={busy}
-                  onClick={() => setPendingDelete(label)}
-                  title="删除标签"
-                >
-                  <Tag size={15} className="cn-label-swap-tag" />
-                  <Trash2 size={15} className="cn-label-swap-trash" />
-                </Button>
-
-                {isEditing ? (
-                  <input
-                    type="text"
-                    className="cn-edit-labels-input"
-                    value={editingValue}
-                    aria-label={`重命名标签 ${label}`}
-                    aria-invalid={emptyRename}
-                    aria-describedby={emptyRename ? 'cn-label-validation' : undefined}
-                    autoFocus
-                    readOnly={busy}
-                    onChange={(event) => {
-                      setEditingValue(event.target.value)
-                      setError('')
-                    }}
-                    onKeyDown={(event) => {
-                      if (isComposing(event.nativeEvent) || event.key !== 'Enter') return
-                      event.preventDefault()
-                      submit(label)
-                    }}
-                  />
+                <Tag size={15} className="cn-label-marker" />
+                {editingLabel === label ? (
+                  <>
+                    <input {...inputProps} type="text" autoFocus aria-label={`重命名标签 ${label}`} />
+                    <Button variant="ghost" size="icon" disabled={busy} title="取消重命名" onClick={reset}>
+                      <X size={15} />
+                    </Button>
+                  </>
                 ) : (
-                  <span
-                    className="cn-edit-labels-name"
-                    title={label}
-                    onClick={() => {
-                      if (busy) return
-                      setEditingLabel(label)
-                      setEditingValue(label)
-                    }}
-                  >
-                    {label}
-                  </span>
+                  <>
+                    <button type="button" className="cn-edit-labels-name" title={label} disabled={pending || busy}
+                      onClick={rename}>{label}</button>
+                    {!pending && (
+                      <div className="cn-label-row-actions">
+                        <Button variant="ghost" size="icon-sm" disabled={busy}
+                          aria-label={`重命名标签 ${label}`} title="重命名标签" onClick={rename}>
+                          <Pencil size={15} />
+                        </Button>
+                        <div className="cn-popover-anchor" ref={menu === label ? menuAnchor : null}>
+                          <Button variant="ghost" size="icon-sm" disabled={busy}
+                            title="更多" aria-label={`${label}的更多操作`} aria-expanded={menu === label}
+                            aria-haspopup="menu" onClick={() => setMenu(menu === label ? null : label)}>
+                            <MoreHorizontal size={15} />
+                          </Button>
+                          {menu === label && (
+                            <div className="cn-popover cn-more-menu" role="menu">
+                              <button type="button" role="menuitem" className="cn-menu-item" onClick={() => {
+                                setMenu(null)
+                                setPendingDelete(label)
+                              }}>
+                                <Trash2 size={15} />删除全库标签
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    )}
+                  </>
                 )}
-
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  disabled={busy || (isEditing && (emptyRename || editingValue.trim() === label))}
-                  onClick={() => {
-                    if (isEditing) {
-                      submit(label)
-                    } else {
-                      setEditingLabel(label)
-                      setEditingValue(label)
-                    }
-                  }}
-                  title={isEditing ? '保存标签名' : '重命名标签'}
-                >
-                  {isEditing ? <Check size={15} /> : <Pencil size={15} />}
-                </Button>
               </div>
             )
           })}
@@ -211,12 +172,8 @@ export function EditLabelsModal({
           {(error || validation) && (
             <span id="cn-label-validation" className="cn-danger-text" role="status">{error || validation}</span>
           )}
-          <Button size="sm" disabled={busy || emptyRename || (!editingLabel && duplicate)} onClick={() => {
-            if (editingLabel) submit(editingLabel, !newLabel.trim())
-            else if (newLabel.trim()) submit(null, true)
-            else onClose()
-          }}>
-            完成
+          <Button size="sm" disabled={busy || Boolean(validation)} onClick={submit}>
+            {editingLabel ? '保存名称' : clean ? '创建标签' : '完成'}
           </Button>
         </div>
       </div>
@@ -224,15 +181,15 @@ export function EditLabelsModal({
       {confirmMerge && editingLabel && (
         <ConfirmDialog
           title="合并同名标签？"
-          message={`所有使用“${editingLabel}”的笔记将改用已有标签“${editingValue.trim()}”。`}
+          message={`所有使用“${editingLabel}”的笔记将改用已有标签“${clean}”。`}
           confirmLabel="合并"
           destructive
           onCancel={() => setConfirmMerge(false)}
-          onConfirm={() => submit(editingLabel)}
+          onConfirm={submit}
         />
       )}
 
-      {pendingDelete ? (
+      {pendingDelete && (
         <ConfirmDialog
           title="要删除标签吗？"
           message={`将从所有笔记中移除“${pendingDelete}”，笔记会保留。`}
@@ -240,14 +197,11 @@ export function EditLabelsModal({
           destructive
           onCancel={() => setPendingDelete(null)}
           onConfirm={() => {
-            void save(async () => {
-              await onChangeLabel(pendingDelete, null)
-              if (editingLabel === pendingDelete) setEditingLabel(null)
-            })
+            void save(() => onChangeLabel(pendingDelete, null))
             setPendingDelete(null)
           }}
         />
-      ) : null}
+      )}
     </div>
   )
 }

@@ -38,7 +38,7 @@ export interface NoteSelection {
   pinned: boolean
   archived: boolean
   color: string | null
-  labels: string[]
+  labelCounts: ReadonlyMap<string, number>
 }
 
 type Target = Note | NoteSelection
@@ -97,7 +97,7 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
   const [selectedIds, setSelectedIds] = useState(EMPTY_SELECTION)
   const { isEditing } = drafts
   const [loading, setLoading] = useState<'open' | 'refresh' | null>('open')
-  const [error, setError] = useState<string | null>(null)
+  const [failure, setFailure] = useState<{ message: string, refresh?: boolean } | null>(null)
   const [toast, setToast] = useState<AppToast | null>(null)
 
   const toastTimerRef = useRef<number | null>(null)
@@ -219,7 +219,7 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
   }, [viewMode])
 
   const loadRequest = useRef<Promise<NoteWorkspace> | null>(null)
-  const loadWorkspace = useCallback(async (target?: string) => {
+  const loadWorkspace = useCallback(async (target?: string, refresh = false) => {
     const request = readWorkspace(target, phoneLibrary)
     loadRequest.current = request
     try {
@@ -233,7 +233,7 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
       console.error(err)
       const fallback = phoneLibrary ? '无法打开本机笔记库' : '加载本地笔记库失败'
       const message = err instanceof Error ? err.message : typeof err === 'string' ? err : ''
-      setError(message || fallback)
+      setFailure({ message: message || fallback, refresh })
       return false
     } finally {
       if (request === loadRequest.current) {
@@ -252,8 +252,8 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
 
   const refreshWorkspace = useCallback(async () => {
     setLoading('refresh')
-    setError(null)
-    const refreshed = await loadWorkspace(vaultPath ?? undefined)
+    setFailure(null)
+    const refreshed = await loadWorkspace(vaultPath ?? undefined, true)
     if (refreshed && phoneLibrary) showToast('已刷新')
     return refreshed
   }, [loadWorkspace, phoneLibrary, showToast, vaultPath])
@@ -266,7 +266,7 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
     try {
       const selected = await pickVaultFolder()
       if (selected) {
-        setError(null)
+        setFailure(null)
         setLoading('open')
         await loadWorkspace(selected)
       }
@@ -276,7 +276,8 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
   }, [loadWorkspace, showToast])
 
   const upsertNote = useCallback(
-    async (note: SaveNotePayload, patch?: Partial<SaveNotePayload>): Promise<Note | null> => {
+    async (note: SaveNotePayload, patch?: Partial<SaveNotePayload>,
+      onFailure?: (message: string) => void): Promise<Note | null> => {
       if (!vaultPath) return null
       try {
         const saved = await saveNote(vaultPath, savePayload(note, patch))
@@ -291,8 +292,10 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
       } catch (err) {
         if (!currentWorkspace()) return null
         console.error(err)
-        setError(err instanceof DOMException && err.name === 'QuotaExceededError'
-          ? '存储空间不足，请释放空间后重试' : String(err))
+        const message = err instanceof DOMException && err.name === 'QuotaExceededError'
+          ? '存储空间不足，请释放空间后重试' : String(err)
+        if (onFailure) onFailure(message)
+        else setFailure({ message })
         return null
       }
     },
@@ -341,7 +344,7 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
       } catch (err) {
         if (!currentWorkspace()) return
         console.error(err)
-        setError(String(err))
+        setFailure({ message: String(err) })
       }
     },
     [currentWorkspace, localChange, publish, showToast, vaultPath],
@@ -357,7 +360,7 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
     } catch (err) {
       if (!currentWorkspace()) return
       console.error(err)
-      setError(String(err))
+      setFailure({ message: String(err) })
       await reloadNotes(vaultPath).catch(() => {})
     }
   }, [currentWorkspace, localChange, reloadNotes, showToast, vaultPath])
@@ -402,7 +405,7 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
       if (!href) throw new Error('无法定位库内附件')
       return href
     } catch {
-      if (currentWorkspace()) setError('添加附件失败，请检查笔记库和可用空间')
+      if (currentWorkspace()) setFailure({ message: '添加附件失败，请检查笔记库和可用空间' })
       return null
     }
   }
@@ -410,15 +413,22 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
   const selectable = useCallback((note: Note) => !note.trashed && !isEditing(note.path), [isEditing])
   const selected = selectedIds.size ? visibleNotes.filter(note => selectedIds.has(note.id) && selectable(note)) : []
   if (selected.length < selectedIds.size) setSelectedIds(new Set(selected.map(note => note.id)))
+  const labelCounts = new Map<string, number>()
+  for (const note of selected) {
+    for (const name of new Set(note.labels)) labelCounts.set(name, (labelCounts.get(name) ?? 0) + 1)
+  }
   const selection: NoteSelection = {
     notes: selected,
     pinned: selected.every(note => note.pinned),
     archived: selected.every(note => note.archived),
     color: selected.length && selected.every(note => note.color === selected[0].color) ? selected[0].color : null,
-    labels: selected[0]?.labels.filter(label => selected.every(note => note.labels.includes(label))) ?? [],
+    labelCounts,
   }
 
   const clearSelection = useCallback(() => setSelectedIds(EMPTY_SELECTION), [])
+  const selectOnly = useCallback((note: Note) => {
+    if (selectable(note)) setSelectedIds(new Set([note.id]))
+  }, [selectable])
   const toggleSelectNote = useCallback((note: Note) => {
     if (!selectable(note)) return
     setSelectedIds(previous => {
@@ -439,7 +449,8 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
   }
 
   const changeNotes = useCallback(async (
-    target: Target, patch: NoteChange | ((note: Note) => NoteChange), message?: string,
+    target: Target, patch: NoteChange | ((note: Note) => NoteChange | null), message?: string,
+    keepSelection = false,
   ) => {
     const batch = 'notes' in target
     const targets = batch ? target.notes : [target]
@@ -449,21 +460,24 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
       return
     }
     const results = await Promise.all(targets.map(async before => {
-      const saved = await upsertNote(before, typeof patch === 'function' ? patch(before) : patch)
+      const change = typeof patch === 'function' ? patch(before) : patch
+      if (!change) return undefined // Already labeled. Skip both writing and undo.
+      const saved = await upsertNote(before, change)
       return saved && { before, saved }
     }))
     if (!currentWorkspace()) return
-    const applied = results.filter(result => result !== null)
-    if (batch) {
+    const applied = results.filter(result => result != null)
+    const failed = results.filter(result => result === null).length
+    if (batch && (!keepSelection || failed)) {
       setSelectedIds(previous => {
         const remaining = new Set(previous)
-        for (const { saved } of applied) remaining.delete(saved.id)
+        targets.forEach((note, index) => {
+          if (results[index] !== null) remaining.delete(note.id)
+        })
         return remaining
       })
-    } else if (!applied.length) return
-
-    if (!message) return
-    const failed = targets.length - applied.length
+    }
+    if (!message || (!batch && !applied.length)) return
     const undo = () => {
       const byPath = new Map(currentWorkspace()?.notes.map(note => [note.path, note]))
       for (const { before, saved } of applied) {
@@ -492,11 +506,13 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
     changeNotes(target, { trashed: true, pinned: false }, '已移至回收站'), [changeNotes])
 
   const bulkColor = (color: string) => changeNotes(selection, { color }, '已更新背景颜色')
-  const bulkLabel = (label: string) => changeNotes(selection, note => ({
-    labels: selection.labels.includes(label)
-      ? note.labels.filter(value => value !== label)
-      : includeLabels(note.labels, [label]),
-  }), '已更新标签')
+  const bulkLabel = (label: string) => {
+    const remove = selection.labelCounts.get(label) === selected.length
+    return changeNotes(selection, note => {
+      if (remove) return { labels: note.labels.filter(value => value !== label) }
+      return note.labels.includes(label) ? null : { labels: [...note.labels, label] }
+    }, remove ? '已移除标签' : '已添加标签', true)
+  }
 
   return {
     toggleWindowFullscreen,
@@ -517,13 +533,14 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
     selectedIds, selection,
     selectCards,
     toggleSelectAll,
-    toggleSelectNote,
+    toggleSelectNote, selectOnly,
     clearSelection,
     bulkColor, bulkLabel,
     loading: loading === 'open',
     syncing: loading !== null,
-    error,
-    clearError: () => { if (latest.current.session === session) setError(null) },
+    error: failure?.message ?? null,
+    refreshFailed: failure?.refresh ?? false,
+    clearError: () => { if (latest.current.session === session) setFailure(null) },
     toast,
     showToast,
     dismissToast,

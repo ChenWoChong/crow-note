@@ -131,9 +131,12 @@ test('卡片只读展示混排任务，在正文修改后保留标题、格式�
   const boxes = card.getByRole('checkbox')
   assert.equal(await boxes.count(), 2)
   assert.equal(await boxes.first().isDisabled(), true)
+  const radius = item => item.evaluate(el => getComputedStyle(el, '::before').borderRadius)
+  assert.equal(await radius(boxes.first()), '50%')
   assert.equal((await workspace(page)).notes[0].content, content)
   const editor = await detail(page)
   const tasks = editor.getByRole('checkbox')
+  assert.notEqual(await radius(tasks.first()), '50%')
   await tasks.first().tap()
   await tasks.nth(1).tap()
   await button(editor, '完成').tap()
@@ -434,6 +437,42 @@ test('写入空间不足时保留原文和草稿，重试成功后恢复卡片�
   assert.equal(saved.length, 1)
   assert.equal(await page.getByRole('alert').count(), 0)
   await button(page, '写笔记').waitFor()
+})
+
+test('手机卡片仅标签超长也能展开，折叠时限定两行且标明剩余数量', async t => {
+  const labels = Array.from({ length: 16 }, (_, i) => '旅行计划' + i)
+  const page = await phone(t, { content: '在桥边见。', width: 320, first: { labels } })
+  const card = page.locator('#ios-note-0')
+  const tags = card.locator('.cn-ios-tags')
+  const visible = tags.locator('span:visible')
+  const count = await visible.count()
+  assert.ok(count > 0 && count < labels.length)
+  assert.equal(await tags.locator('small').innerText(), '另有 ' + (labels.length - count) + ' 个')
+  assert.ok(await tags.evaluate(el => new Set(Array.from(el.children).filter(c => c.offsetWidth).map(c => c.offsetTop)).size <= 2))
+  await button(card, '展开').tap()
+  assert.deepEqual(await visible.allTextContents(), labels)
+  await button(card, '收起').tap()
+  assert.equal(await visible.count(), count)
+  assert.equal(await page.locator('.cn-ios-editor').count(), 0)
+})
+
+test('手机暂存失败指向右上角保存，成功后清除提示', async t => {
+  const page = await phone(t)
+  await page.evaluate(() => {
+    const set = Storage.prototype.setItem
+    Storage.prototype.setItem = function(key, value) {
+      if (key.startsWith('crow-note:drafts-v1:')) throw new DOMException('已满', 'QuotaExceededError')
+      return set.call(this, key, value)
+    }
+  })
+  await button(page, '写笔记').tap()
+  await page.locator('.cn-ios-writing .ProseMirror').tap()
+  await page.keyboard.insertText('明天出发')
+  await page.getByText('草稿未暂存，请先点右上角保存', { exact: false }).waitFor()
+  await button(page, '保存').tap()
+  await button(page, '写笔记').waitFor()
+  assert.equal(await page.locator('.cn-ios-warning').count(), 0)
+  assert.ok((await workspace(page)).notes.some(note => note.content.trim() === '明天出发'))
 })
 
 test('320pt 长标题、长标签、代码与宽表格不撑宽卡片或正文，末条可见', async t => {

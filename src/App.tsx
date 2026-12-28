@@ -2,14 +2,14 @@ import { MarkdownVault } from './components/previewImageContext'
 import { useInteractionFeedback } from './hooks/useInteractionFeedback'
 import { Button } from './components/ui/button'
 import { PaneEdge } from './components/PaneEdge'
-import { Archive, Search, Tag, Trash2, X } from 'lucide-react'
+import { Archive, ChevronUp, Search, Tag, Trash2, X } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import { SettingsDialog, type SettingsPage } from './components/SettingsDialog'
 import { ConfirmDialog } from './components/ConfirmDialog'
 import { EditLabelsModal } from './components/EditLabelsModal'
 import { NoteIndex } from './components/NoteIndex'
 import { DraftRail } from './components/DraftRail'
-import { NoteCard } from './components/NoteCard'
+import { NoteCard, PinnedSummary } from './components/NoteCard'
 import { NoteComposer, type NoteComposerHandle } from './components/NoteComposer'
 import { AppHeader } from './components/AppHeader'
 import { NoteModal } from './components/NoteModal'
@@ -23,7 +23,7 @@ import { asRootDraft } from './lib/markdownIndex'
 import { hasCardContent } from './lib/notes'
 import { useNoteVault, type WorkspaceView } from './hooks/useNoteVault'
 import { APP_NAME } from './lib/brand'
-import { hasPrimaryModifier, isComposing, isEditableTarget, settingsShortcut } from './lib/shortcuts'
+import { formatShortcut, hasPrimaryModifier, isComposing, isEditableTarget, settingsShortcut } from './lib/shortcuts'
 import type { Note } from './types/note'
 
 export default function App() {
@@ -32,7 +32,7 @@ export default function App() {
   const indexPane = useSidebar('index', sidebar.occupied)
   const [editLabelsOpen, setEditLabelsOpen] = useState(false)
   const [settings, setSettings] = useState<SettingsPage | null>(null)
-  const [confirmEmptyTrash, setConfirmEmptyTrash] = useState<Note[] | null>(null)
+  const [confirmEmptyTrash, setConfirmEmptyTrash] = useState<{ notes: Note[], hidden: number } | null>(null)
   const [pendingDeleteForever, setPendingDeleteForever] = useState<Note | null>(null)
   const [focusedNoteId, setFocusedNoteId] = useState<string | null>(null)
 
@@ -63,13 +63,13 @@ export default function App() {
     selectedIds, selection,
     selectCards,
     toggleSelectAll,
-    toggleSelectNote,
+    toggleSelectNote, selectOnly,
     clearSelection,
     bulkColor, bulkLabel,
     cloud, externalEdits, drafts, notes, sort, setSort, attachFile,
     loading,
     syncing,
-    error,
+    error, refreshFailed,
     clearError,
     toast,
     showToast,
@@ -91,6 +91,8 @@ export default function App() {
   const [expandedPaths, setExpandedPaths] = useState(new Set<string>())
   const [fullscreen, setFullscreen] = useState(false)
   const [compact, setCompact] = useState(false)
+  const [draftCollapsed, setDraftCollapsed] = useState(false)
+  const [activeEditor, setActiveEditor] = useState(0)
   const [inlineEdit, setInlineEdit] = useState<{ path: string, focusTop?: boolean } | null>(null)
   const [discard, setDiscard] = useState<number | null>(null)
   // Both composers share one draft stack. Lock it until the owner's write finishes.
@@ -100,14 +102,21 @@ export default function App() {
   const split = viewMode === 'split'
   const busy = operation !== null
   const canCreate = route.kind !== 'trash' && route.kind !== 'archive'
+  const [foldedPin, setFoldedPin] = useState<string | null>(null)
+  const singlePin = pinnedNotes.length === 1 ? pinnedNotes[0] : null
+  if (foldedPin && foldedPin !== singlePin?.path) setFoldedPin(null)
   const toggleCard = useCallback((path: string) => {
+    if (path === foldedPin) {
+      setFoldedPin(null)
+      return
+    }
     setExpandedPaths(old => {
       const next = new Set(old)
       if (next.has(path)) next.delete(path)
       else next.add(path)
       return next
     })
-  }, [])
+  }, [foldedPin])
 
   const scope = JSON.stringify([vaultPath, route])
   const [lastScope, setLastScope] = useState(scope)
@@ -119,6 +128,8 @@ export default function App() {
     setFocusedNoteId(null)
     setFullscreen(false)
     setCompact(false)
+    setDraftCollapsed(false)
+    setFoldedPin(null)
     setExpandedPaths(new Set())
   }
 
@@ -128,6 +139,7 @@ export default function App() {
     setInlineEdit(null)
     setFullscreen(false)
     setCompact(hasSearchCriteria)
+    if (!hasSearchCriteria) setDraftCollapsed(false)
     setFocusedNoteId(null)
   }
 
@@ -179,16 +191,22 @@ export default function App() {
     ? drafts.cards.findIndex(card => card.path && card.path === readingNote?.path && !readingNote.trashed)
     : fullscreen && inlineNote ? 1 : 0
   const hasDraft = hasCardContent(drafts.cards[draftIndex] ?? drafts.current)
-  const compactTop = !hasDraft && (compact || Boolean(inlineNote && !inlineEdit?.focusTop))
+  const compactTop = hasDraft ? draftCollapsed && hasSearchCriteria && !fullscreen && !split
+    : compact || Boolean(inlineNote && !inlineEdit?.focusTop)
+  const dualEditors = Boolean(inlineNote && hasDraft && !compactTop && !fullscreen && !split)
   const readDraft = () => drafts.read(draftIndex)
   const showComposer = Boolean(vaultPath) && (split ? draftIndex >= 0 :
     canCreate || (route.kind === 'archive' && drafts.cards.length > 0))
   const editorNote = showComposer ? undefined : readingNote
+  const createIndex = inlineNote ? 1 : draftIndex
+  const savesBeforeCreating = !split && showComposer && hasCardContent(drafts.cards[createIndex] ?? drafts.current)
+  const trash = route.kind === 'trash' ? notes.filter(note => note.trashed) : []
 
   const startSession = useCallback((focusRail = false) => {
     if (!focusRail && document.activeElement instanceof HTMLElement) document.activeElement.blur()
     setSession(value => ({ id: value.id + 1, focusRail }))
     setInlineEdit(null)
+    setDraftCollapsed(false)
     setCompact(false)
     setFullscreen(false)
     setFocusedNoteId(null)
@@ -204,8 +222,10 @@ export default function App() {
   const editCard = useCallback((note: Note) => {
     if (busy || note.trashed) return
     setExpandedPaths(paths => paths.has(note.path) ? paths : new Set(paths).add(note.path))
+    setFoldedPin(null)
     editInline(note)
     setInlineEdit({ path: note.path })
+    setActiveEditor(1)
     setFocusedNoteId(null)
     clearSelection()
   }, [busy, editInline, clearSelection])
@@ -278,7 +298,7 @@ export default function App() {
     }
   }
 
-  async function createNote(checklist = false, index = inlineNote ? 1 : draftIndex) {
+  async function createNote(checklist = false, index = createIndex) {
     if (busy || !vaultPath) return
     await Promise.resolve()
     const target = canCreate ? route : { kind: 'home' as const }
@@ -367,7 +387,7 @@ export default function App() {
     target.addEventListener('blur', stop, options)
     for (const type of ['wheel', 'pointerdown', 'keydown']) window.addEventListener(type, stop, options)
     return stop
-  }, [focusedNoteId])
+  }, [focusedNoteId, foldedPin])
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -547,15 +567,34 @@ export default function App() {
 
   const renderSection = (sectionNotes: Note[], heading?: string) => {
     if (sectionNotes.length === 0) return null
+    const pin = sectionNotes === pinnedNotes ? singlePin : null
+    if (pin && foldedPin === pin.path) {
+      return (
+        <section aria-label="已固定">
+          <PinnedSummary note={pin} selected={selectedIds.has(pin.id)} editing={drafts.isEditing(pin.path)}
+            onSelectToggle={toggleSelectNote} onFocusNote={setFocusedNoteId} onOpen={toggleCard} />
+        </section>
+      )
+    }
     return (
       <section className="cn-section">
-        {heading ? <div className="cn-section-heading">{heading}</div> : null}
+        {pin && pin !== inlineNote ? (
+          <button type="button" className="cn-section-heading cn-pin-fold" aria-expanded
+            title="收起已固定的笔记" onClick={() => {
+              setFocusedNoteId(pin.id)
+              setFoldedPin(pin.path)
+            }}>
+            已固定 <ChevronUp size={14} />
+          </button>
+        ) : heading ? <div className="cn-section-heading">{heading}</div> : null}
         <CardGrid notes={sectionNotes} expandedPaths={expandedPaths} renderCard={(note) => (
           note === inlineNote && !fullscreen ? renderComposer(1, true) :
           <NoteCard
             key={note.id}
             note={note}
             selected={selectedIds.has(note.id)}
+            bulkMode={selectedIds.size > 1 || (selectedIds.size === 1 && !selectedIds.has(note.id))}
+            onSelectOnly={selectOnly}
             onFocusNote={setFocusedNoteId}
             searchQuery={query.text}
             allLabels={labels}
@@ -628,12 +667,20 @@ export default function App() {
           startSession()
         }}
         onCloseInline={inline ? leaveInline : undefined}
+        inlineChanged={inline && drafts.inlineChanged}
+        saveEmphasis={dualEditors ? activeEditor === index ? 'primary' : 'secondary' : undefined}
+        onActivate={() => setActiveEditor(index)}
+        onCollapse={!inline && !split && !fullscreen && hasSearchCriteria && hasDraft ? () => {
+          setDraftCollapsed(true)
+          document.getElementById('cn-global-search-input')?.focus()
+        } : undefined}
         onDiscard={() => setDiscard(index)}
         onSave={(blank, archive) => saveCard(blank, archive, index)}
         pending={operation && (operation.index === index ? operation.type : 'blocked')}
         compact={!inline && compactTop && !(operation?.type === 'upload' && operation.index === index)}
         onExpand={() => {
           setCompact(false)
+          setDraftCollapsed(false)
           if (inlineNote) setInlineEdit({ path: inlineNote.path, focusTop: true })
         }}
         fullscreen={fullscreen}
@@ -642,6 +689,7 @@ export default function App() {
           setFullscreen(value)
         }}
         listPage={split}
+        indexExpanded={!indexPane.collapsed}
         autoFocus={!settings && (inline || (!split && !session.focusRail && (!inlineNote || inlineEdit?.focusTop || fullscreen)))}
         allLabels={labels}
         onCreateLabel={addLabel}
@@ -707,6 +755,7 @@ export default function App() {
             route={route}
             labels={labels}
             cloudError={cloud.error}
+            savesBeforeCreating={savesBeforeCreating}
             onNew={vaultPath ? () => void createNote() : undefined}
             onSearch={enterSearchMode}
             onOpenSettings={() => setSettings('general')}
@@ -755,9 +804,9 @@ export default function App() {
                   <button
                     type="button"
                     className="cn-trash-empty-btn"
-                    onClick={() => setConfirmEmptyTrash(notes.filter(n => n.trashed))}
+                    onClick={() => setConfirmEmptyTrash({ notes: trash, hidden: trash.length - visibleNotes.length })}
                   >
-                    清空回收站
+                    {hasSearchCriteria ? `清空全部 ${trash.length} 篇` : '清空回收站'}
                   </button>
                 ) : null}
               </div>
@@ -801,6 +850,8 @@ export default function App() {
                     exitSearchMode()
                     enterSearchMode()
                   }}>清除搜索条件</Button>
+                ) : canCreate && split && !sidebar.collapsed ? (
+                  <span className="cn-empty-hint">点击侧栏「新建笔记」或按 <kbd>{formatShortcut('⌘N')}</kbd></span>
                 ) : canCreate && (split || compact) ? (
                   <Button size="sm" onClick={() => void createNote()}>新建笔记</Button>
                 ) : null}
@@ -822,16 +873,14 @@ export default function App() {
         {editorNote ? (
           <NoteModal
             key={[vaultPath, editorNote.id, readerVersion].join(':')}
+            indexExpanded={!indexPane.collapsed}
             externalVersion={externalEdits.get(editorNote.id)}
             holdSync={cloud.hold}
             onSave={upsertNote}
-            onRecover={(input, previous) => {
+            draftWarning={drafts.warning}
+            onRecover={(input, previous, lateFailure) => {
               const backup = drafts.recover(input && asRootDraft(input, vaultPath, editorNote.path), previous)
-              if (backup) showToast('原文未写入，输入已保留在卡片草稿中')
-              else {
-                clearError()
-                dismissToast()
-              }
+              if (lateFailure && backup) showToast(`原文未写入，输入已留在卡片草稿中。${lateFailure}`)
               return backup
             }}
             onCreated={saved => {
@@ -870,6 +919,7 @@ export default function App() {
           canPickVault={canPickVaultFolder} onOpenVault={openVault}
           busy={busy || syncing || Boolean(drafts.warning)}
           error={error || drafts.warning}
+          refreshFailed={refreshFailed}
           onRefresh={async () => {
             const refreshed = await refreshWorkspace()
             if (refreshed) setReaderVersion(version => version + 1)
@@ -884,12 +934,12 @@ export default function App() {
       {confirmEmptyTrash ? (
         <ConfirmDialog
           title="要清空回收站吗？"
-          message={`将从本地磁盘永久删除这 ${confirmEmptyTrash.length} 篇笔记。${cloud.url ? '同步后也会删除云端原文和历史版本。' : ''}此操作无法撤销。`}
+          message={`将从本地磁盘永久删除全部 ${confirmEmptyTrash.notes.length} 篇笔记${confirmEmptyTrash.hidden ? `，含未显示的 ${confirmEmptyTrash.hidden} 篇` : ''}。${cloud.url ? '同步后也会删除云端原文和历史版本。' : ''}此操作无法撤销。`}
           confirmLabel="清空回收站"
           destructive
           onCancel={() => setConfirmEmptyTrash(null)}
           onConfirm={() => {
-            void emptyTrash(confirmEmptyTrash)
+            void emptyTrash(confirmEmptyTrash.notes)
             setConfirmEmptyTrash(null)
           }}
         />
@@ -899,7 +949,7 @@ export default function App() {
         <ConfirmDialog
           title="要永久删除笔记吗？"
           message={`将从本地磁盘永久删除“${pendingDeleteForever.title || pendingDeleteForever.fileName}”。${cloud.url ? '同步后也会删除云端原文和历史版本。' : ''}此操作无法撤销。`}
-          confirmLabel="删除"
+          confirmLabel="永久删除"
           destructive
           onCancel={() => setPendingDeleteForever(null)}
           onConfirm={() => {
@@ -910,8 +960,8 @@ export default function App() {
       ) : null}
 
       <div className="cn-feedback">
-        {drafts.warning && <div className="cn-error-banner" role="alert"><span>{drafts.warning}</span></div>}
-        {error && vaultPath && (
+        {!settings && drafts.warning && <div className="cn-error-banner" role="alert"><span>{drafts.warning}</span></div>}
+        {!settings && error && vaultPath && (
           <div className="cn-error-banner" role="alert">
             <span>{error}</span>
             <Button variant="ghost" size="icon-sm" aria-label="关闭错误提示" onClick={clearError}>

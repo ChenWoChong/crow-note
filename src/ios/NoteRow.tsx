@@ -1,6 +1,7 @@
 import { ChevronDown, ChevronUp, Pin } from 'lucide-react'
 import { memo, useLayoutEffect, useRef, useState } from 'react'
 import { NoteMilkdown } from '../components/NoteMilkdown'
+import { useLabelLimit } from '../hooks/useLabelLimit'
 import { clipPreviewControls, useMarkdownPreview } from '../hooks/useMarkdownPreview'
 import { dayKey } from '../lib/noteDate'
 import { noteContainsImages } from '../lib/markdownIndex'
@@ -28,7 +29,8 @@ export const NoteRow = memo(function NoteRow({ note, covered, open }: {
   const { bodyRef, renderBody, hasBody, markdown: body } = useMarkdownPreview(note, expanded, '', covered)
   const markdown = expanded || body.content.includes('![') ? body.content : body.content.slice(0, maxPreview)
   const plain = stripMarkdownSyntax(note.content).slice(0, 240)
-  const canExpand = expanded || clipped || body.content.length > markdown.length
+  const { ref: tags, visible, hidden } = useLabelLimit(note.labels, expanded ? 0 : 2)
+  const canExpand = expanded || clipped || hidden > 0 || body.content.length > markdown.length
   useLayoutEffect(() => {
     if (expanded || !card.current) return
     const title = card.current.querySelector<HTMLElement>('.cn-ios-card-title')
@@ -87,8 +89,9 @@ export const NoteRow = memo(function NoteRow({ note, covered, open }: {
       {body.images.length > 0 && <Photos images={body.images} preview />}
       {!note.title && !hasBody && !note.images.length && <p>{fallback}</p>}
       {(note.labels.length > 0 || canExpand) && <footer className="cn-ios-card-footer">
-        {note.labels.length > 0 && <div className="cn-ios-tags">
-          {note.labels.map(label => <span key={label}>{label}</span>)}
+        {note.labels.length > 0 && <div className="cn-ios-tags cn-fit-labels" ref={tags}>
+          {note.labels.map((label, i) => <span key={label} hidden={i >= visible}>{label}</span>)}
+          <small hidden={!hidden}>另有 {hidden || note.labels.length} 个</small>
         </div>}
         {canExpand && <button className="cn-ios-more" aria-expanded={expanded} onClick={toggleExpanded}>
           {expanded ? '收起' : '展开'}{expanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}

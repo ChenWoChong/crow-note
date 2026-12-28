@@ -1,6 +1,8 @@
+import { useState } from 'react'
+import { Input } from './ui/input'
 import { CheckSquare, Image as ImageIcon, Link2, Tag } from 'lucide-react'
 import { getNoteSurface, NOTE_COLORS } from '../lib/notes'
-import type { NoteQuery } from '../lib/noteQuery'
+import { SEARCH_TYPES, type NoteQuery } from '../lib/noteQuery'
 import type { SearchTypeFilter } from '../types/note'
 
 interface SearchExploreViewProps {
@@ -10,10 +12,8 @@ interface SearchExploreViewProps {
   onQueryChange: (patch: Partial<NoteQuery>) => void
 }
 
-const TYPE_ITEMS: { id: SearchTypeFilter; label: string; icon: typeof CheckSquare }[] = [
-  { id: 'lists', label: '清单', icon: CheckSquare },
-  { id: 'images', label: '图片', icon: ImageIcon },
-  { id: 'urls', label: '网址', icon: Link2 },
+const TYPE_ITEMS: [SearchTypeFilter, typeof CheckSquare][] = [
+  ['lists', CheckSquare], ['images', ImageIcon], ['urls', Link2],
 ]
 
 export function SearchExploreView({
@@ -22,6 +22,14 @@ export function SearchExploreView({
   query,
   onQueryChange,
 }: SearchExploreViewProps) {
+  const [filter, setFilter] = useState('')
+  const manyLabels = labels.length > 8
+  const matching = manyLabels
+    ? labels.filter(name => name.toLowerCase().includes(filter.trim().toLowerCase()))
+    : labels
+  const choices = query.label && matching.includes(query.label)
+    ? [query.label, ...matching.filter(name => name !== query.label)]
+    : matching
   const swatches = NOTE_COLORS.filter(
     (swatch) => swatch.id === query.color || availableColors.includes(swatch.id),
   )
@@ -31,7 +39,7 @@ export function SearchExploreView({
       <section className="cn-search-section">
         <div className="cn-search-section-header">类型</div>
         <div className="cn-search-tile-grid cn-search-types">
-          {TYPE_ITEMS.map(({ id, label, icon: Icon }) => (
+          {TYPE_ITEMS.map(([id, Icon]) => (
             <button
               key={id}
               type="button"
@@ -40,17 +48,21 @@ export function SearchExploreView({
               onClick={() => onQueryChange({ type: query.type === id ? null : id })}
             >
               <Icon size={15} />
-              <span className="cn-search-tile-label">{label}</span>
+              <span className="cn-search-tile-label">{SEARCH_TYPES[id]}</span>
             </button>
           ))}
         </div>
       </section>
 
       {labels.length > 0 ? (
-        <section className="cn-search-section">
-          <div className="cn-search-section-header">标签</div>
+        <section className="cn-search-section cn-search-labels">
+          {manyLabels ? (
+            <Input className="cn-filter-label-input" type="text" placeholder="搜索标签" aria-label="搜索标签"
+              value={filter} onChange={event => setFilter(event.target.value)} />
+          ) : <div className="cn-search-section-header">标签</div>}
           <div className="cn-search-tile-grid">
-            {labels.map((label) => (
+            {!choices.length && <span role="status">没有匹配的标签</span>}
+            {choices.map((label) => (
               <button
                 key={label}
                 type="button"

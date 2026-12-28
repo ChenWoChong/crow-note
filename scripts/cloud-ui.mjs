@@ -81,8 +81,10 @@ async function open(t, mobile, theme, live = false) {
           case 'cloud_configure': {
             const { kind, target, manual, credentials } = action
             if (kind === 'mode') profiles[0].manual = manual
-            else if (kind === 'forget') profiles = profiles.filter(p => p.target.url !== target.url)
-            else {
+            else if (kind === 'forget') {
+              if (window.removeError) throw new Error('未能移除凭据')
+              profiles = profiles.filter(p => p.target.url !== target.url)
+            } else {
               if (credentials?.session) throw new Error('上一个服务的临时凭据仍在使用')
               if (credentials?.secret === 'wrong') throw new Error('密钥错误，原连接未变')
               window.reused = !credentials && profiles.some(p => p.target.url === target.url)
@@ -95,6 +97,7 @@ async function open(t, mobile, theme, live = false) {
           case 'cloud_wait': return new Promise(resolve => { window.wake = resolve })
           case 'cloud_sync':
             window.syncCount++
+            if (window.syncError) throw new Error('暂时离线')
             if (live) {
               window.transfers.push(notes[0]?.content)
               if (window.incoming) {
@@ -143,6 +146,11 @@ for (const mobile of [false, true]) for (const theme of ['light', 'dark']) {
       await field('provider').selectOption(provider)
       assert.equal(await field('token').getAttribute('type'), 'password')
       assert.ok(await body.evaluate(el => el.scrollWidth <= el.clientWidth + 1))
+      if (provider === 's3') {
+        assert.equal(await field('style').isVisible(), false)
+        await body.getByText('高级设置', { exact: true }).click()
+        assert.equal(await field('prefix').inputValue(), 'crow-note')
+      }
       if (mobile) assert.ok(await body.locator('input, select, button').evaluateAll(items =>
         items.every(item => item.getBoundingClientRect().height >= 44)))
     }
@@ -154,6 +162,7 @@ for (const mobile of [false, true]) for (const theme of ['light', 'dark']) {
     await body.getByText('WebDAV', { exact: true }).waitFor()
     assert.equal(await count(), 0)
     await click('实时通知')
+    await click('仍要配置通知')
     await field('relayUrl').fill('https://notify.crow.test')
     assert.equal(await field('relayToken').getAttribute('type'), 'password')
     await field('relayToken').fill('distinct-relay-token')
@@ -171,6 +180,10 @@ for (const mobile of [false, true]) for (const theme of ['light', 'dark']) {
     await body.getByText(/已同步 · 上传 1/).waitFor()
     await click('版本历史')
     await body.getByText('旧版本.md').waitFor()
+    assert.equal(await body.getByRole('button', { name: '恢复副本' }).count(), 0)
+    await body.getByText('旧版本.md').click()
+    await click('恢复副本')
+    await page.getByText('已恢复为 恢复的副本.md').waitFor()
     await click('添加连接')
     await field('provider').selectOption('oss')
     await field('bucket').fill('my-notes')
@@ -203,14 +216,30 @@ for (const mobile of [false, true]) for (const theme of ['light', 'dark']) {
     await click('实时通知')
     await body.getByText('https://notify.crow.test', { exact: true }).waitFor()
     await click('停用通知')
+    await click('仍要配置通知')
     await field('relayUrl').waitFor()
     assert.equal(await field('relayUrl').inputValue(), '')
     assert.equal(await count(), 2)
     await click('收起实时通知')
     await click('切换并同步')
     assert.equal(await count(), 3)
-    await click('移除')
-    await click('确认移除')
+    const more = body.getByRole('button', { name: /^更多操作/ })
+    await more.click()
+    await body.getByRole('menuitem', { name: '移除凭据' }).click()
+    const confirm = page.getByRole('alertdialog')
+    await confirm.waitFor()
+    await page.evaluate(() => { window.removeError = true })
+    await click('移除凭据')
+    await confirm.getByRole('alert').filter({ hasText: '未能移除凭据' }).waitFor()
+    await page.keyboard.press('Escape')
+    assert.equal(await more.evaluate(el => document.activeElement === el), true)
+    await click('断开连接')
+    assert.equal(await confirm.getByRole('alert').count(), 0)
+    await click('取消')
+    await page.evaluate(() => { window.removeError = false })
+    await more.click()
+    await body.getByRole('menuitem', { name: '移除凭据' }).click()
+    await click('移除凭据')
     await click('断开连接')
     await click('取消')
     await click('断开连接')
@@ -223,6 +252,43 @@ for (const mobile of [false, true]) for (const theme of ['light', 'dark']) {
   })
 }
 
+test('Mac · 设置搜索按连接状态直达对应存储服务和历史，手动同步错误留在状态行', async t => {
+  const page = await open(t, false, 'light')
+  const search = page.getByLabel('搜索设置')
+  const click = name => page.getByRole('button', { name, exact: true }).click()
+  const form = page.locator('.cn-cloud-body')
+  const field = name => form.locator('[name="' + name + '"]')
+  await search.fill('版本历史')
+  await page.getByText('连接后可查看版本历史').waitFor()
+  assert.equal(await field('provider').count(), 0)
+  await click('选择服务')
+  await field('provider').waitFor()
+  await search.fill('WebDAV')
+  await click('填写连接')
+  assert.equal(await field('provider').inputValue(), 'webdav')
+  await field('url').fill('https://cloud.example.org/notes')
+  await field('access').fill('writer')
+  await field('token').fill('local-test')
+  await field('mode').selectOption('manual')
+  await click('验证并连接')
+  await search.fill('恢复副本')
+  await click('打开')
+  await form.getByText('旧版本.md').waitFor()
+  assert.equal(await form.getByRole('button', { name: '恢复副本' }).count(), 0)
+  await page.evaluate(() => { window.syncError = true })
+  await click('立即同步')
+  await form.getByRole('alert').filter({ hasText: '暂时离线' }).waitFor()
+  assert.equal(await form.getByRole('alert').count(), 1)
+  assert.ok(await form.getByRole('alert').evaluate(el => el.nextElementSibling.classList.contains('cn-cloud-actions')))
+  await click('实时通知')
+  await form.getByRole('button', { name: '仍要配置通知' }).waitFor()
+  await form.getByRole('alert').filter({ hasText: '暂时离线' }).waitFor()
+  await page.evaluate(() => { window.syncError = false })
+  await click('立即同步')
+  await form.getByText(/已同步 ·/).waitFor()
+  assert.equal(await form.getByRole('alert').count(), 0)
+})
+
 test('Mac · 无权读取时保留上次刷新结果，重新打开后可重试，不显示空库', async t => {
   const page = await open(t, false, 'light', true)
   const error = '无法读取笔记库，请检查文件夹访问权限或重新选择笔记库。'
@@ -232,10 +298,15 @@ test('Mac · 无权读取时保留上次刷新结果，重新打开后可重试�
   await page.evaluate(message => { sessionStorage.vaultError = message }, error)
   await button('设置').click()
   await button('刷新笔记库').click()
-  await page.locator('.cn-settings-main').getByText(error).waitFor()
+  await page.locator('.cn-settings-row').getByText(error).waitFor()
+  assert.equal(await page.getByText(error).count(), 1)
   assert.equal(await page.getByText('已刷新', { exact: true }).count(), 0)
   await button('关闭').click()
+  await page.locator('.cn-feedback').getByText(error).waitFor()
   await note.waitFor()
+  await button('设置').click()
+  await page.locator('.cn-settings-row').getByText(error).waitFor()
+  await button('关闭').click()
 
   await page.reload()
   await page.getByRole('main').getByText(error).waitFor()

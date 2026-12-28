@@ -4,34 +4,66 @@ import { useAttachmentInputs, type AttachmentProps } from '../hooks/useAttachmen
 import { DocumentRail } from './DocumentRail'
 import { Copy, RotateCcw, Trash2 } from 'lucide-react'
 import { useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
+import { usePopover } from '../hooks/usePopover'
 import { useDocumentSave } from '../hooks/useDocumentSave'
 import { formatEditedTime, hasCardContent } from '../lib/notes'
 import { focusToolbarFirstButton, hasPrimaryModifier, isComposing, isEditorMenuTarget, isTaskShortcut } from '../lib/shortcuts'
 import type { Note, SaveNotePayload } from '../types/note'
 import { DocumentInfo, DocumentStatus, DocumentTitle, DocumentToolbar } from './DocumentToolbar'
 import { NoteMilkdown, type NoteEditorHandle, type EditorFormat } from './NoteMilkdown'
-import { Badge } from './ui/badge'
+import { LabelStrip } from './LabelStrip'
 import { Button } from './ui/button'
 
 interface NoteModalProps extends AttachmentProps {
   note: Note
+  indexExpanded: boolean
   externalVersion?: number
   holdSync: () => () => void
   onClose: () => void
-  onSave: (note: SaveNotePayload, patch?: Partial<SaveNotePayload>) => Promise<Note | null>
+  draftWarning: string
+  onSave: (note: SaveNotePayload, patch?: Partial<SaveNotePayload>,
+    onFailure?: (message: string) => void) => Promise<Note | null>
   onCreated?: (saved: Note) => void
-  onRecover: (input: SaveNotePayload | null, previous: SaveNotePayload | null) => SaveNotePayload | null
+  onRecover: (input: SaveNotePayload | null, previous: SaveNotePayload | null, lateFailure?: string) => SaveNotePayload | null
   onRestore: (note: Note) => Promise<void>
   onRequestDeleteForever: (note: Note) => void
   onCopyText: (note: Note) => void
 }
 
+function WriteFailure({ message, recovered, warning, retry }: {
+  message: string
+  recovered: boolean
+  warning: string
+  retry: () => Promise<boolean>
+}) {
+  const anchor = useRef<HTMLSpanElement>(null)
+  const [details, setDetails] = usePopover<'cause'>(anchor)
+  const status = !recovered ? '未写入' : warning ? '未写入 · 未暂存' : '未写入 · 已留草稿'
+  return (
+    <span className="cn-write-failure">
+      <span className="cn-popover-anchor" ref={anchor}>
+        <Button size="sm" variant="ghost" aria-expanded={Boolean(details)}
+          aria-label={status + '，查看原因'} title="查看未写入原因" onClick={() => setDetails(details ? null : 'cause')}>
+          <span role="alert">{status}</span>
+        </Button>
+        {details && <span className="cn-popover" role="status">
+          {message || '无法写入笔记，请重试。'}
+          {recovered && !warning && ' 可从卡片草稿继续编辑。'}
+        </span>}
+      </span>
+      <Button size="sm" variant="outline" onClick={() => void retry()}>重试</Button>
+    </span>
+  )
+}
+
 export function NoteModal({
   note,
   externalVersion,
+  indexExpanded,
   holdSync,
   onClose,
   onSave,
+  draftWarning,
   onCreated,
   onRecover,
   onRestore,
@@ -44,8 +76,17 @@ export function NoteModal({
   const scroll = useRef<HTMLDivElement>(null)
   const modalRef = useRef<HTMLDivElement>(null)
   const editorRef = useRef<NoteEditorHandle>(null)
+  const writeError = useRef('')
+  const [failure, setFailure] = useState({ message: '', recovered: false })
   const { draft: input, change, flush, status: saveState, composition } = useDocumentSave({
-    note, initial: note, externalVersion, holdSync, onSave, onRecover,
+    note, initial: note, externalVersion, holdSync,
+    onSave: (value, patch) => onSave(value, patch, message => { writeError.current = message }),
+    onRecover: (value, previous) => {
+      const message = writeError.current
+      const backup = onRecover(value, previous, modalRef.current ? undefined : message)
+      if (value && modalRef.current) setFailure({ message, recovered: Boolean(backup) })
+      return backup
+    },
     onCreated: saved => { if (modalRef.current) onCreated?.(saved) },
   })
   const { title, content } = input
@@ -109,7 +150,10 @@ export function NoteModal({
 
   const changed = title !== note.title || content !== note.content ||
     (note.path ? saveState !== 'clean' && draft.images !== note.images : hasCardContent(draft))
-  const status = note.trashed ? '回收站 · 只读' : changed ? '待保存' : !note.path ? null : (
+  const status = note.trashed ? '回收站 · 只读' : saveState === 'failed' ? (
+    <WriteFailure message={failure.message} recovered={failure.recovered}
+      warning={draftWarning} retry={flush} />
+  ) : saveState === 'saving' ? '保存中…' : changed ? '待保存' : !note.path ? null : (
     <time title={formatEditedTime(note.updatedAt)}>
       已保存 {new Date(note.updatedAt).toLocaleTimeString('zh-CN', { hour12: false })}
     </time>
@@ -135,11 +179,11 @@ export function NoteModal({
 
         <div className="cn-note-toolbar cn-note-toolbar--modal cn-document-header">
           <DocumentInfo name={title.trim() || note.fileName || '新建笔记'} color={note.color}
-            path={note.path} status={status} />
+            collapseName={indexExpanded && Boolean(title.trim())} path={note.path} status={status} />
           <div className="cn-note-toolbar-actions cn-document-actions">
             {note.trashed ? (
               <>
-                <Button variant="ghost" size="icon" title="彻底删除" aria-label="彻底删除"
+                <Button variant="ghost" size="icon" title="永久删除" aria-label="永久删除"
                   onClick={() => onRequestDeleteForever(note)}>
                   <Trash2 />
                 </Button>
@@ -170,15 +214,7 @@ export function NoteModal({
               onEnter={() => editorRef.current?.focus('start')}
               onChange={title => change({ title })} />
 
-            {note.labels.length > 0 ? (
-              <div className="cn-chip-row">
-                {note.labels.map((label) => (
-                  <Badge key={label} variant="secondary" className="cn-chip" title={label}>
-                    <span>{label}</span>
-                  </Badge>
-                ))}
-              </div>
-            ) : null}
+            {note.labels.length > 0 && <LabelStrip labels={note.labels} document />}
 
             <div className="cn-modal-body" onClick={event => {
               if (!note.trashed && event.target === event.currentTarget) editorRef.current?.focus('end')

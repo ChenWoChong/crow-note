@@ -10,7 +10,8 @@ export function PaneEdge({ pane }: { pane: ReturnType<typeof useSidebar> }) {
   return (
     <button type="button" className="cn-sidebar-edge" data-resizing={resizing}
       aria-label={label} aria-expanded={!collapsed} aria-controls={name === 'sidebar' ? 'cn-navigation' : 'cn-index'}
-      title={label + ' · 拖动调宽，双击分隔线重置'}
+      aria-keyshortcuts="Enter Space ArrowLeft ArrowRight"
+      title={label + ' · 回车或空格切换，← → 或拖动调宽，双击分隔线重置'}
       {...pane.pointerHandlers}
       onPointerDown={event => {
         window.clearTimeout(pending.current)

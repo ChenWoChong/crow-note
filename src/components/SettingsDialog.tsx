@@ -5,11 +5,11 @@ import {
 import { useRef, useState, type ReactNode } from 'react'
 import type { CloudSync } from '../hooks/useCloudSync'
 import { useDialogFocus } from '../hooks/useDialogFocus'
-import { providers } from '../lib/cloud'
+import { providers, type Provider } from '../lib/cloud'
 import type { useSidebar } from '../hooks/useSidebar'
 import { formatShortcut, isComposing, isEditableTarget, settingsShortcut, SHORTCUT_GROUPS } from '../lib/shortcuts'
 import type { ThemeMode } from '../types/note'
-import { CloudSettings } from './CloudSettings'
+import { CloudSettings, type CloudSection } from './CloudSettings'
 import { Button } from './ui/button'
 import { Input } from './ui/input'
 
@@ -32,6 +32,7 @@ interface SettingsProps {
   onRefresh: () => Promise<boolean>
   busy: boolean
   error?: string | null
+  refreshFailed: boolean
   theme: ThemeMode
   onTheme: (theme: ThemeMode) => void
   sidebar: Pane
@@ -42,7 +43,7 @@ interface SettingsProps {
 interface Group {
   page: SettingsPage
   title: string
-  items: { label: string; detail?: string; keywords?: string; control: ReactNode }[]
+  items: { label: string; detail?: string; error?: string | null; keywords?: string; control: ReactNode }[]
 }
 
 function Toggle({ label, checked, onChange }: {
@@ -56,12 +57,13 @@ function Toggle({ label, checked, onChange }: {
 }
 
 export function SettingsDialog({
-  page, onNavigate, onClose, vaultPath, isDefaultVault, canPickVault, onOpenVault, onRefresh, busy, error,
+  page, onNavigate, onClose, vaultPath, isDefaultVault, canPickVault, onOpenVault, onRefresh, busy, error, refreshFailed,
   theme, onTheme, sidebar, indexPane, cloud,
 }: SettingsProps) {
   const dialog = useRef<HTMLDivElement>(null)
   const search = useRef<HTMLInputElement>(null)
   const [query, setQuery] = useState('')
+  const [cloudSection, setCloudSection] = useState<CloudSection>()
   const [refreshing, setRefreshing] = useState(false)
   const [refreshed, setRefreshed] = useState<string | null>(null)
   const needle = query.trim().toLowerCase()
@@ -95,7 +97,7 @@ export function SettingsDialog({
           ) : <span className="cn-settings-hint">浏览器预览</span>,
         },
         {
-          label: '刷新笔记库', detail: '重新读取本地文件的最新更改',
+          label: '刷新笔记库', detail: '重新读取本地文件的最新更改', error: refreshFailed ? error : null,
           control: <>
             {refreshed && refreshed === vaultPath && <span className="cn-settings-hint" role="status">已刷新</span>}
             <Button variant="outline" size="icon" className={refreshing ? 'is-spinning' : ''}
@@ -139,8 +141,30 @@ export function SettingsDialog({
     const items = group.items.filter(item => matches([item.label, item.detail, item.keywords].join(' ')))
     return items.length ? [{ ...group, items }] : []
   })
-  const showCloud = needle ? matches('云同步 自动 手动 连接 服务地址 访问令牌 密钥 存储桶 实时通知 版本历史 恢复副本 亚马逊 ' +
-    Object.values(providers).map(p => p.name).join(' ')) : page === 'sync'
+  const cloudItems = [
+    {
+      label: '云同步连接', section: 'connection',
+      detail: cloud.current?.target.url ?? '选择存储服务并验证凭据',
+      keywords: '自动 手动 连接 服务地址 访问令牌 密钥 存储桶 凭据',
+    },
+    { label: '实时通知', section: 'relay', detail: cloud.current ? '自动同步时接收其他设备的更新' : '连接后可配置实时通知' },
+    { label: '版本历史', section: 'history', detail: cloud.current ? '查看此连接保存的版本' : '连接后可查看版本历史' },
+    { label: '恢复副本', section: 'history', detail: cloud.current ? '从历史版本新建一篇笔记，保留原文' : '连接后可从版本历史恢复副本' },
+  ] as const
+  const cloudMatches: { label: string; detail: string; section: CloudSection }[] = needle
+    ? cloudItems.filter(item => matches(item.label) || ('keywords' in item && matches(item.keywords)))
+    : []
+  if (needle) {
+    for (const id of Object.keys(providers) as Provider[]) {
+      const label = providers[id].name
+      if (!matches(label + ' ' + id + (id === 'aws' ? ' 亚马逊' : ''))) continue
+      const current = cloud.current?.target
+      cloudMatches.push(current?.provider === id
+        ? { label, detail: current.url, section: 'connection' }
+        : { label, detail: '选择此服务并填写连接信息', section: { provider: id } })
+    }
+  }
+  const showCloud = !needle && page === 'sync'
   const keys = Object.keys(pages) as SettingsPage[]
   return (
     <div className="cn-modal-backdrop cn-settings-backdrop" role="presentation"
@@ -172,7 +196,10 @@ export function SettingsDialog({
         <div className="cn-settings-sidebar">
           <div className="cn-settings-search">
             <Search size={16} />
-            <Input type="search" ref={search} value={query} onChange={event => setQuery(event.target.value)}
+            <Input type="search" ref={search} value={query} onChange={event => {
+              setCloudSection(undefined)
+              setQuery(event.target.value)
+            }}
               placeholder="搜索" aria-label="搜索设置" autoComplete="off" spellCheck={false} />
             {query ? (
               <Button variant="ghost" size="icon-sm" aria-label="清除搜索" onClick={clear}><X size={14} /></Button>
@@ -192,7 +219,7 @@ export function SettingsDialog({
               const { icon: Icon, name } = pages[id]
               return (
                 <Button key={id} variant="ghost" aria-current={!needle && page === id ? 'page' : undefined}
-                  onClick={() => { setQuery(''); onNavigate(id) }}>
+                  onClick={() => { setQuery(''); setCloudSection(undefined); onNavigate(id) }}>
                   <Icon size={16} />{name}
                   {id === 'sync' && cloud.error && <i className="cn-settings-alert" title={cloud.error} />}
                 </Button>
@@ -205,12 +232,15 @@ export function SettingsDialog({
           <div className="cn-settings-top">
             <span>设置</span><span aria-hidden="true">/</span><strong>{needle ? '搜索结果' : pages[page].name}</strong>
             {!needle && page === 'general' && (
-              <Button variant="ghost" size="sm" onClick={() => {
-                onTheme('light')
-                sidebar.reset()
-                indexPane.reset()
-              }}>
-                <RotateCcw size={14} />恢复默认外观
+              <Button variant="ghost" size="sm"
+                title="切换为浅色，展开侧栏和笔记目录并恢复默认宽度"
+                aria-description="切换为浅色，展开侧栏和笔记目录并恢复默认宽度"
+                onClick={() => {
+                  onTheme('light')
+                  sidebar.reset()
+                  indexPane.reset()
+                }}>
+                <RotateCcw size={14} />重置外观与布局
               </Button>
             )}
             <Button variant="ghost" size="icon-sm" title="关闭" aria-label="关闭" onClick={onClose}><X size={16} /></Button>
@@ -222,23 +252,48 @@ export function SettingsDialog({
                 <section key={group.page + group.title}>
                   <h2>{group.title}</h2>
                   <div className="cn-settings-card">
-                    {group.items.map(({ label, detail, control }) => (
+                    {group.items.map(({ label, detail, error: rowError, control }) => (
                       <div key={label} className="cn-settings-row">
-                        <div><strong>{label}</strong>{detail && <p>{detail}</p>}</div>
+                        <div>
+                          <strong>{label}</strong>
+                          {rowError ? <p className="cn-refresh-error" role="alert">{rowError}</p> : detail && <p>{detail}</p>}
+                        </div>
                         {control}
                       </div>
                     ))}
                   </div>
                 </section>
               ))}
-              {error && results.some(group => group.page === 'general') && <p className="cn-danger-text" role="alert">{error}</p>}
+              {error && !refreshFailed && <p className="cn-danger-text" role="alert">{error}</p>}
+              {cloudMatches.length > 0 && (
+                <section>
+                  <h2>云同步</h2>
+                  <div className="cn-settings-card">
+                    {cloudMatches.map(item => (
+                      <div className="cn-settings-row" key={item.label}>
+                        <div>
+                          <strong>{item.label}</strong>
+                          <p>{cloud.available ? item.detail : '请在 Mac 或 iPhone 客户端连接云同步。'}</p>
+                        </div>
+                        {cloud.available && (
+                          <Button variant="outline" size="sm" onClick={() => {
+                            setCloudSection(cloud.current || typeof item.section === 'object' ? item.section : 'provider')
+                            setQuery('')
+                            onNavigate('sync')
+                          }}>{typeof item.section === 'object' ? '填写连接' : cloud.current ? '打开' : '选择服务'}</Button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              )}
               {showCloud && (
                 <section>
                   <h2>连接</h2>
-                  {vaultPath ? <CloudSettings key={vaultPath} vault={vaultPath} cloud={cloud} /> : <p>请先选择笔记库</p>}
+                  {vaultPath ? <CloudSettings key={vaultPath} vault={vaultPath} cloud={cloud} initialSection={cloudSection} /> : <p>请先选择笔记库</p>}
                 </section>
               )}
-              {!results.length && !showCloud && <p className="cn-settings-hint" role="status">没有匹配的设置</p>}
+              {!results.length && !showCloud && !cloudMatches.length && <p className="cn-settings-hint" role="status">没有匹配的设置</p>}
             </div>
           </div>
         </div>

@@ -10,22 +10,39 @@ const plain = { autoCapitalize: 'none', autoComplete: 'off', spellCheck: false, 
 export function RelaySettings({ cloud }: { cloud: CloudSync }) {
   // Load the public address only on demand. A saved token never returns to the view.
   const [url, setUrl] = useState<string | null>()
+  const [configuring, setConfiguring] = useState(false)
   const open = url !== undefined
+  const manual = cloud.current?.manual
   return (
     <div className="cn-cloud-history">
-      <Button variant="ghost" size="sm" disabled={cloud.busy} aria-expanded={open}
-        onClick={() => open ? setUrl(undefined) : void cloud.relay({ kind: 'status' }, setUrl)}>
+      <Button variant="ghost" size="sm" disabled={cloud.busy} aria-expanded={open} data-cloud-section="relay"
+        onClick={() => {
+          setConfiguring(false)
+          if (open) setUrl(undefined)
+          else void cloud.relay({ kind: 'status' }, setUrl)
+        }}>
         {open ? '收起实时通知' : '实时通知'}
       </Button>
+      {open && manual && <p>仅手动同步时不会自动接收通知。切换到自动同步后生效。</p>}
       {open && (url ? <>
         <p>已启用通知服务</p>
         <p>{url}</p>
         <div className="cn-cloud-actions">
-          <Button variant="ghost" size="sm" disabled={cloud.busy} onClick={() => setUrl(null)}>更换通知服务</Button>
+          <Button variant="ghost" size="sm" disabled={cloud.busy} onClick={() => {
+            setConfiguring(true)
+            setUrl(null)
+          }}>更换通知服务</Button>
           <Button variant="outline" size="sm" disabled={cloud.busy}
-            onClick={() => void cloud.relay({ kind: 'disable' }, setUrl)}>停用通知</Button>
+            onClick={() => void cloud.relay({ kind: 'disable' }, value => {
+              setConfiguring(false)
+              setUrl(value)
+            })}>停用通知</Button>
         </div>
-      </> : (
+      </> : manual && !configuring ? (
+        <Button variant="outline" size="sm" disabled={cloud.busy} onClick={() => setConfiguring(true)}>
+          仍要配置通知
+        </Button>
+      ) : (
         <form autoComplete="off" onSubmit={event => {
           event.preventDefault()
           const data = new FormData(event.currentTarget)
@@ -45,24 +62,27 @@ export function RelaySettings({ cloud }: { cloud: CloudSync }) {
           </fieldset>
         </form>
       ))}
-      {open && cloud.current?.manual && <p>仅手动同步时不会自动接收通知。</p>}
+      {!cloud.busy && cloud.errorSource === 'relay' && cloud.error &&
+        <div className="cn-cloud-error" role="alert">{cloud.error}</div>}
     </div>
   )
 }
 
 function Location({ preset }: { preset: Preset }) {
   const { url, account, bucket, region, address } = preset
+  const [prefix, setPrefix] = useState('crow-note')
+  const [style, setStyle] = useState('path')
+  const directory = (
+    <label>库目录
+      <Input {...plain} name="prefix" value={prefix} onChange={event => setPrefix(event.target.value)}
+        placeholder="留空使用桶根目录" />
+    </label>
+  )
   return (
     <>
       {url && address && <p>可填写 MinIO、Backblaze B2、Wasabi 等兼容服务的区域端点，需支持条件写入。</p>}
       {url && <label>{url[0]}
         <Input {...plain} name="url" type="url" required placeholder={url[1]} />
-      </label>}
-      {url && address && <label>桶寻址方式
-        <select name="style">
-          <option value="path">路径式 · 端点/桶名</option>
-          <option value="host">虚拟主机式 · 桶名.端点</option>
-        </select>
       </label>}
       {account && <label>{account[0]}
         <Input {...plain} required name="account" placeholder={account[1]} />
@@ -74,10 +94,26 @@ function Location({ preset }: { preset: Preset }) {
         {region && <label>区域 ID
           <Input {...plain} name="region" required placeholder={region} defaultValue={preset.defaultRegion} />
         </label>}
-        <label>库目录
-          <Input {...plain} name="prefix" defaultValue="crow-note" placeholder="留空使用桶根目录" />
-        </label>
+        {!url && directory}
       </div>}
+      {url && address && (
+        <details className="cn-cloud-advanced">
+          <summary>高级设置
+            {(style !== 'path' || prefix !== 'crow-note') && (
+              <span>{style === 'host' ? '虚拟主机式' : '路径式'} · {prefix.trim() || '桶根目录'}</span>
+            )}
+          </summary>
+          <div className="cn-cloud-fields">
+            <label>桶寻址方式
+              <select name="style" value={style} onChange={event => setStyle(event.target.value)}>
+                <option value="path">路径式 · 端点/桶名</option>
+                <option value="host">虚拟主机式 · 桶名.端点</option>
+              </select>
+            </label>
+            {directory}
+          </div>
+        </details>
+      )}
       {preset.checkVersioning && <p>请使用从未开启版本控制的专用桶，确保同名写入不会覆盖其他设备的版本。</p>}
     </>
   )
@@ -97,10 +133,10 @@ export function Mode({ manual, onChange, disabled }: {
   )
 }
 
-export function CloudConnection({ cloud, renew, close }: {
-  cloud: CloudSync, renew?: CloudProfile, close: () => void,
+export function CloudConnection({ cloud, renew, defaultProvider, close }: {
+  cloud: CloudSync, renew?: CloudProfile, defaultProvider?: Provider, close: () => void,
 }) {
-  const [provider, setProvider] = useState<Provider>(renew?.target.provider ?? 'aws')
+  const [provider, setProvider] = useState<Provider>(renew?.target.provider ?? defaultProvider ?? 'aws')
   const preset: Preset = providers[provider]
   const [manual, setManual] = useState(renew?.manual ?? false)
   const [temporary, setTemporary] = useState(false)
@@ -129,12 +165,11 @@ export function CloudConnection({ cloud, renew, close }: {
       <fieldset disabled={cloud.busy}>
         {renew ? <><strong>{preset.name} · 更新凭据</strong><p>{renew.target.url}</p></> : <>
           <label>存储服务
-            <select name="provider" value={provider} onChange={e => setProvider(e.target.value as Provider)}>
+            <select name="provider" data-cloud-section="provider" value={provider} onChange={e => setProvider(e.target.value as Provider)}>
               {Object.entries(providers).map(([value, { name }]) => <option value={value} key={value}>{name}</option>)}
             </select>
           </label>
           <Location key={provider} preset={preset} />
-          {preview && <output className="cn-cloud-address">{preview}</output>}
         </>}
         <div key={provider}>
           <div className="cn-cloud-fields cn-cloud-keys">
@@ -159,7 +194,10 @@ export function CloudConnection({ cloud, renew, close }: {
         <Mode manual={manual} onChange={setManual} disabled={cloud.busy} />
         <p>{manual ? '连接时只验证服务并初始化目录，点「立即同步」才会传输笔记。' :
           '连接后自动双向合并已保存的笔记、标签和附件，草稿留在本机。'}服务端可读取内容，请仅连接可信的私有存储。</p>
-        {error && <div role="alert" className="cn-cloud-error">{error}</div>}
+        {preview && <output className="cn-cloud-address">目标 · {preview}</output>}
+        {(error || (!cloud.busy && cloud.error && (!cloud.profiles.length || cloud.errorSource === 'connection'))) && (
+          <div role="alert" className="cn-cloud-error">{error || cloud.error}</div>
+        )}
         <div className="cn-cloud-actions">
           {cloud.profiles.length > 0 && <Button type="button" variant="ghost" onClick={close}>取消</Button>}
           <Button className="cn-cloud-primary" type="submit">

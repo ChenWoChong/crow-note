@@ -1,3 +1,4 @@
+import type { NoteSelection } from '../hooks/useNoteVault'
 import { isComposing } from '../lib/shortcuts'
 import {
   Archive, ArchiveRestore, ArrowLeft, Check, ChevronRight, Copy,
@@ -73,43 +74,49 @@ export function ColorPalettePopover({
 
 interface LabelPickerPopoverProps {
   allLabels: string[]
-  selectedLabels: string[]
-  onToggleLabel: (label: string) => void
+  selectedLabels?: string[]
+  selection?: NoteSelection
+  selectedFirst?: boolean
+  onDone?: () => void
+  onToggleLabel: (label: string) => Promise<unknown> | void
   onCreateAndAddLabel: (label: string) => Promise<void> | void
   onBack?: () => void
 }
 
 export function LabelPickerPopover({
   allLabels,
-  selectedLabels,
+  selectedLabels = [],
+  selection,
+  selectedFirst,
+  onDone,
   onToggleLabel,
   onCreateAndAddLabel,
   onBack,
 }: LabelPickerPopoverProps) {
   const [query, setQuery] = useState('')
   const trimmed = query.trim()
-  const filtered = allLabels.filter((label) =>
-    label.toLowerCase().includes(trimmed.toLowerCase()),
-  )
+  const count = selection?.notes.length ?? 1
+  const title = selection ? `为 ${count} 篇笔记选标签` : '为这篇笔记选标签'
+  // Keep the order stable while the user checks several items.
+  const [first] = useState(() => new Set(selectedFirst ? selectedLabels : []))
+  const ordered = first.size ? [...first, ...allLabels.filter(label => !first.has(label))] : allLabels
+  const filtered = ordered.filter(label => label.toLowerCase().includes(trimmed.toLowerCase()))
   const exactMatch = allLabels.find((label) => label.toLowerCase() === trimmed.toLowerCase())
-  const [creating, setCreating] = useState(false)
+  const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
 
-  const chooseLabel = async () => {
-    if (!trimmed || creating) return
-    if (exactMatch) {
-      onToggleLabel(exactMatch)
-      setQuery('')
-      return
-    }
-    setCreating(true)
+  const chooseLabel = async (label = exactMatch) => {
+    if (saving || (!label && !trimmed)) return
+    setSaving(true)
+    setError('')
     try {
-      await onCreateAndAddLabel(trimmed)
+      if (label) await onToggleLabel(label)
+      else await onCreateAndAddLabel(trimmed)
       setQuery('')
     } catch {
-      setError('未能创建标签，请重试')
+      setError('未能保存标签，请重试')
     } finally {
-      setCreating(false)
+      setSaving(false)
     }
   }
 
@@ -118,9 +125,10 @@ export function LabelPickerPopover({
       className="cn-popover cn-label-popover"
       onClick={(event) => event.stopPropagation()}
       role="dialog"
-      aria-label="修改标签"
+      aria-label={title}
+      aria-busy={saving}
     >
-      <PanelHeading title="修改标签" onBack={onBack} />
+      <PanelHeading title={title} onBack={onBack} />
 
       <div className="cn-label-search-row">
         <input
@@ -130,7 +138,7 @@ export function LabelPickerPopover({
           placeholder="搜索或新建标签"
           value={query}
           autoFocus
-          readOnly={creating}
+          readOnly={saving}
           onChange={(event) => {
             setQuery(event.target.value)
             setError('')
@@ -147,15 +155,21 @@ export function LabelPickerPopover({
 
       <div className="cn-label-options">
         {filtered.map((label) => {
-          const checked = selectedLabels.includes(label)
+          const applied = selection ? selection.labelCounts.get(label) ?? 0 : Number(selectedLabels.includes(label))
+          const partial = applied > 0 && applied < count
+          const hint = partial ? `${applied}/${count} 篇已有` : undefined
           return (
-            <label key={label} className="cn-label-option" title={label}>
+            <label key={label} className="cn-label-option" title={hint ? label + ' · ' + hint : label}>
               <Checkbox
                 aria-label={label}
-                checked={checked}
-                onCheckedChange={() => onToggleLabel(label)}
+                aria-description={hint}
+                aria-disabled={saving}
+                checked={applied === count}
+                indeterminate={partial}
+                onCheckedChange={() => void chooseLabel(label)}
               />
-              <span>{label}</span>
+              <span className="cn-label-name">{label}</span>
+              {partial && <small>{hint}</small>}
             </label>
           )
         })}
@@ -167,8 +181,8 @@ export function LabelPickerPopover({
           type="button"
           className="cn-label-create-btn"
           title={`创建“${trimmed}”`}
-          onClick={chooseLabel}
-          disabled={creating}
+          onClick={() => void chooseLabel()}
+          disabled={saving}
         >
           <Plus size={14} />
           <span>
@@ -176,6 +190,7 @@ export function LabelPickerPopover({
           </span>
         </button>
       ) : null}
+      {onDone && <Button className="cn-label-done" variant="ghost" size="sm" onClick={onDone}>完成</Button>}
     </div>
   )
 }
@@ -216,7 +231,7 @@ export function NoteMoreMenu({
           const labels = note.labels.includes(label)
             ? note.labels.filter(l => l !== label)
             : [...note.labels, label]
-          void onPatch(note, { labels })
+          return onPatch(note, { labels })
         }}
         onCreateAndAddLabel={async label => {
           await onCreateLabel(label)
@@ -247,7 +262,7 @@ export function NoteMoreMenu({
       {action('复制', Copy, onCopyText)}
       <hr />
       {action(note.archived ? '取消归档' : '归档', note.archived ? ArchiveRestore : Archive, onToggleArchive)}
-      {action('删除', Trash2, onDelete)}
+      {action('移至回收站', Trash2, onDelete)}
     </div>
   )
 }

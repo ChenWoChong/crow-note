@@ -14,11 +14,11 @@ import {
   Trash2,
   X,
 } from 'lucide-react'
-import { useEffect, useRef } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { usePopover } from '../hooks/usePopover'
 import type { NoteSelection, WorkspaceView } from '../hooks/useNoteVault'
 import { routeTitle } from '../lib/notes'
-import type { NoteQuery, NoteSort } from '../lib/noteQuery'
+import { filterNames, type NoteQuery, type NoteSort } from '../lib/noteQuery'
 import type { AppRoute } from '../types/note'
 import { ColorPalettePopover, LabelPickerPopover } from './NotePopovers'
 import { SearchExploreView } from './SearchExploreView'
@@ -57,11 +57,36 @@ interface AppHeaderProps {
   onClearSelection: () => void
   onBulkPin: () => void
   onBulkColor: (color: string) => void
-  onBulkToggleLabel: (label: string) => void
+  onBulkToggleLabel: (label: string) => Promise<void>
   onBulkCreateLabel: (label: string) => Promise<void>
   onBulkArchive: () => void
   onBulkTrash: () => void
   allLabels: string[]
+}
+
+function FilterSummary({ names }: { names: string[] }) {
+  const line = useRef<HTMLSpanElement>(null)
+  const [short, setShort] = useState(false)
+  const full = names.join(' · ')
+  useLayoutEffect(() => {
+    const field = line.current!
+    const measure = () => setShort(field.scrollWidth > field.clientWidth)
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(field)
+    return () => observer.disconnect()
+  }, [full])
+
+  return (
+    <span className="cn-filter-summary" aria-hidden="true">
+      <span ref={line} className={short ? 'is-measuring' : ''}>{full}</span>
+      {short && <>
+        <span>{names[0]}</span>
+        {names.length > 1 && <small>+{names.length - 1}</small>}
+        <span className="cn-filter-details">{full}</span>
+      </>}
+    </span>
+  )
 }
 
 export function AppHeader({
@@ -114,7 +139,8 @@ export function AppHeader({
     }
   }, [selectedCount, onClearSelection, onEnterSearch, setMenu])
 
-  const filterCount = [query.type, query.color, query.label].filter(Boolean).length
+  const filters = filterNames(query)
+  const filterCount = filters.length
   const dragRegion = windowDragRegion(onToggleWindowFullscreen)
   const searchLabel = route.kind === 'home' || route.kind === 'search' ? '搜索全部笔记' : '搜索' + routeTitle(route)
 
@@ -177,15 +203,10 @@ export function AppHeader({
             {menu === 'label' ? (
               <LabelPickerPopover
                 allLabels={allLabels}
-                selectedLabels={selection.labels}
-                onToggleLabel={(label) => {
-                  onBulkToggleLabel(label)
-                  setMenu(null)
-                }}
-                onCreateAndAddLabel={async label => {
-                  await onBulkCreateLabel(label)
-                  setMenu(null)
-                }}
+                selection={selection}
+                onToggleLabel={onBulkToggleLabel}
+                onCreateAndAddLabel={onBulkCreateLabel}
+                onDone={() => setMenu(null)}
               />
             ) : null}
           </div>
@@ -201,7 +222,7 @@ export function AppHeader({
             variant="ghost"
             size="icon-lg"
             onClick={onBulkTrash}
-            title="删除"
+            title={`将 ${selectedCount} 篇笔记移至回收站`}
           >
             <Trash2 size={19} />
           </Button>
@@ -226,25 +247,31 @@ export function AppHeader({
           <Button variant="ghost" size="icon-sm" aria-label="搜索" title={formatShortcut('搜索 (⌘K)')} onClick={onEnterSearch}>
             <Search />
           </Button>
-          <Input
-            ref={searchInputRef}
-            id="cn-global-search-input"
-            type="text"
-            className="cn-search-input"
-            aria-label={searchLabel}
-            placeholder={searchLabel}
-            value={query.text}
-            onChange={(event) => onQueryChange({ text: event.target.value })}
-            onKeyDown={(event) => {
-              if (event.key === 'Escape' && !isComposing(event.nativeEvent)) {
-                event.stopPropagation()
-                onExitSearch()
-                searchInputRef.current?.blur()
-              }
-            }}
-          />
+          <div className="cn-search-field">
+            {!query.text && filterCount > 0 && <FilterSummary names={filters} />}
+            <Input
+              ref={searchInputRef}
+              id="cn-global-search-input"
+              type="text"
+              className="cn-search-input"
+              aria-label={searchLabel}
+              aria-description={filters.join(' · ') || undefined}
+              title={filters.join(' · ') || undefined}
+              placeholder={filterCount ? '' : searchLabel}
+              value={query.text}
+              onChange={(event) => onQueryChange({ text: event.target.value })}
+              onKeyDown={(event) => {
+                if (event.key === 'Escape' && !isComposing(event.nativeEvent)) {
+                  event.stopPropagation()
+                  onExitSearch()
+                  searchInputRef.current?.blur()
+                }
+              }}
+            />
+          </div>
+          {!query.text && !filterCount && <kbd>{formatShortcut('⌘K')}</kbd>}
           {(query.text || filterCount > 0) && (
-            <Button variant="ghost" size="icon-sm" title="清除搜索条件" aria-label="清除搜索"
+            <Button variant="ghost" size="icon-sm" title="清除全部条件" aria-label="清除全部条件"
               onClick={() => {
                 onExitSearch()
                 searchInputRef.current?.focus()
@@ -257,7 +284,7 @@ export function AppHeader({
           <Button variant="ghost" size="icon" title="筛选" aria-label="筛选" aria-expanded={menu === 'filters'}
             className={filterCount ? 'is-active' : ''} onClick={() => toggleMenu('filters')}>
             <Funnel />
-            {filterCount > 0 && <span className="cn-filter-count">{filterCount}</span>}
+            {query.text && filterCount > 0 && <span className="cn-filter-count">{filterCount}</span>}
           </Button>
           {menu === 'filters' && (
             <SearchExploreView

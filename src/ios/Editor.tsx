@@ -72,6 +72,9 @@ export function Editor({ vault, note, initial, close }: EditorProps) {
   }, [draft.title])
 
   const changed = draft.content !== original.content || draft.title !== original.title
+  const warning = !vault.drafts.warning || vault.drafts.unreadable ? vault.drafts.warning
+    : status === 'failed' ? '草稿未暂存，请先点右上角重试。'
+    : note ? '恢复稿未暂存，请先完成保存。' : '草稿未暂存，请先点右上角保存。'
   const state = status === 'failed' ? '未保存' : status === 'saving' || status === 'pending' ? '正在保存…'
     : note ? changed ? '已保存' : dayKey(new Date(note.createdAt))
     : !hasContent ? '新笔记' : vault.drafts.warning ? '未暂存' : '已暂存'
@@ -89,7 +92,7 @@ export function Editor({ vault, note, initial, close }: EditorProps) {
           {status === 'failed' ? '重试' : note ? '完成' : '保存'}
         </button>}
       </header>
-      {vault.drafts.warning && <div role="alert" className="cn-ios-warning">{vault.drafts.warning}</div>}
+      {warning && <div role="alert" className="cn-ios-warning">{warning}</div>}
       <div ref={scroll} className="cn-ios-writing" inert={busy} {...composition}
         onPasteCapture={files.onPaste} onDragOverCapture={files.onDragOver} onDropCapture={files.onDrop}
         onFocusCapture={event => {
