@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import {
-  appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync,
+  appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync,
   rmSync, symlinkSync, unlinkSync, writeFileSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -24,6 +24,33 @@ function sandbox(t) {
   }
   return { home, vault, target, trash, run }
 }
+
+test('install:local 仅在安装成功后导入，debug 覆盖 release 时也补齐样本', {
+  skip: process.platform !== 'darwin',
+}, (t) => {
+  const { home, target } = sandbox(t)
+  const apps = join(home, 'Applications')
+  mkdirSync(apps)
+  copyFileSync(join(import.meta.dirname, '../package.json'), join(home, 'package.json'))
+  symlinkSync(import.meta.dirname, join(home, 'scripts'))
+  const install = profile => spawnSync('npm', ['run', 'install:local'], {
+    cwd: home, encoding: 'utf8',
+    env: { ...process.env, HOME: home, CROW_NOTE_PROFILE: profile, CROW_NOTE_APPLICATIONS: apps },
+  })
+  assert.notEqual(install('release').status, 0)
+  assert.ok(!existsSync(target))
+  const file = join(target, '01-074-lenet.md')
+  for (const profile of ['release', 'debug']) {
+    const app = join(home, 'src-tauri', 'target', profile, 'bundle', 'macos', 'Crow Note.app')
+    mkdirSync(app, { recursive: true })
+    writeFileSync(join(app, 'profile'), profile)
+    const result = install(profile)
+    assert.equal(result.status, 0, result.stderr)
+    assert.equal(readFileSync(join(apps, 'Crow Note.app', 'profile'), 'utf8'), profile)
+    assert.ok(existsSync(file))
+    if (profile === 'release') unlinkSync(file)
+  }
+})
 
 test('首次安装导入 10 篇和 12 张图片，重复安装保留编辑，移除后直到主动恢复才重新导入', (t) => {
   const { vault, target, trash, run } = sandbox(t)
