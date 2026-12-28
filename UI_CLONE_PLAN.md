@@ -1,6 +1,6 @@
 # UI Clone Plan · Yuque Desktop Reference
 
-状态：执行中  
+状态：完成（P0、P1、P2 全部完成并通过最终验收）
 分支：`feat/ui-ux-clone`  
 隔离副本：`crow-test-note`（Bundle ID `com.wochong.crownote.clone`）
 
@@ -103,3 +103,40 @@
 - P2-2：逐项复核本机语雀“更多”菜单后的视觉：菜单改为白色／深色表面、细边线、8 px 圆角、36 px 行高与纯文字菜单项，删除项独立使用危险色；筛选浮层统一 10 px 横向内距、34 px 选项行高与 4 px 分区节律；标签选择行增加 32 px 最小高度、圆角和 pressed 状态；确认弹窗补 1 px 边框、16 px / 600 标题与 32 px 操作按钮，标签编辑弹窗同步边框、标题字重和验证提示布局。卡片“更多”菜单、颜色弹窗与标签弹窗进入时聚焦当前项／首项，Esc 关闭后归还触发按钮；文档插入、段落样式、更多格式菜单补 `aria-haspopup`、menu/menuitem 语义、方向键／Home／End 导航与焦点归还。定向回归“卡片菜单、筛选排序与危险确认保持轻量样式和焦点归还”及 `npm run lint && npm run build` 通过；截图 `/tmp/crow-p22-menu-panel-*.png`、`/tmp/crow-p22-filter-*.png`、`/tmp/crow-p22-confirm-panel-light.png` 已核对。
 - P2-3：将统一动效节奏收敛为 `--cn-motion` 160 ms 与 `--cn-motion-fast` 120 ms，并让导航换底、卡片投影与操作显隐、弹层进入、侧栏／目录预览等使用同一缓动；弹层增加 120 ms 轻量进入，减少动态效果与拖动状态统一归零。列表工作区在 split 模式从首帧起即保留目录槽位，初次加载及卡片／文档切换不再播放 0 → 256 px 栏宽动画；手动收展仍保留 160 ms 过渡。折叠目录悬停预览改为目录主体宽度过渡、标题栏宽度过渡与分隔线 `transform` 位移，避免 `display` 切换造成的对齐跳变；拖动时工作区、侧栏槽位、目录标题栏均无过渡。宽屏与窄屏目录自动定位改为仅在各自滚动容器内校正可视区，不再调用会波及祖先的 `scrollIntoView`；章节跳转继续使用平滑滚动，并在减少动态效果时即时落位。定向回归“首帧和视图切换不闪动栏宽”“目录跳转平滑，宽屏目录自动定位不扰动正文滚动”及焦点／最小窗／窄屏目录/P2-2 回归 8 项、`npm run lint && npm run build` 通过；浅深色截图 `/tmp/crow-p23-split-*.png`、`/tmp/crow-p23-preview-*.png` 已核对。
 - P2-4：空状态统一为 64 px 图标容器、15 px 主标题、13 px 辅助说明与 32 px 操作按钮，保留搜索“清除搜索条件”和空库“新建笔记”；空库、归档、回收站、标签与搜索无结果分别提供简短说明。修复列表模式空库/无结果时空状态挤在 256 px 目录列内的问题：目录列保留轻量提示，主区右侧渲染居中空状态；空回收站说明与顶部信息条去重。回收站信息条改为中性浅底、细边线、8 px 圆角的信息卡，在 split 下位于 78 px 目录头下方并适配目录栏宽度，保持只读、还原与清空二次确认。Toast 与错误条统一为浅深色表面、1 px 边线、8 px 圆角与轻阴影，保留绿色撤销、关闭按钮、`role="alert"` 及损坏草稿警告；空库说明与错误条分别新增图标，减少动态效果下旋转图标停止。新增空库/归档/回收站/标签空页（浅深色）、列表空库与搜索清除、列表回收站提示条与清空、Toast/错误条（浅深色）、损坏草稿警告共 7 项回归；受布局影响的首帧栏宽、宽屏目录、最小窗、列表编辑与回收站用例 8 项、`npm run lint && npm run build` 通过；截图 `/tmp/crow-p24-grid-empty-*.png`、`/tmp/crow-p24-split-empty-*.png`、`/tmp/crow-p24-search-empty2.png`、`/tmp/crow-p24-split-trash2.png`、`/tmp/crow-p24-toast2.png`、`/tmp/crow-p24-drafts-warning2.png`、`/tmp/crow-p24-error-banner.png`、`/tmp/crow-p24-trash-empty-grid.png` 已核对。
+- `c09c2eb` 规范同步：`FEATURES.md` 补齐侧栏搜索、宽屏常驻目录、clone 默认库路径与隔离身份；`ARCHITECTURE.md` 补齐 Bundle ID、Application Support、Keychain、SQLite、WKWebView 与浏览器存储前缀隔离，并明确 `.crow-note/` 契约保持不变；`DESIGN.md` 对齐实际 200 / 256 px 栏宽、78 / 52 / 44 px 头栏、15 px 正文、36 / 52 px 文档标题、280 px 宽屏目录、160 / 120 ms 动效、空状态及 Toast／错误条规范。
+- `735c5bf` 回归脚本修复：草稿恢复 UI 用例改为点击正文段落而非编辑器中心，避免点击落入交互式代码块导致既有测试偶发超时；产品保存与恢复行为未改动。
+
+## 7. 最终验收记录
+
+### 7.1 自动化验证
+
+- `npm run lint`：通过，无 ESLint 错误。
+- `npm run build`：通过，TypeScript 与 Vite 生产构建成功。
+- `cargo test --manifest-path src-tauri/Cargo.toml`：35 passed，1 ignored。
+- Node 单元测试合集：43 passed，覆盖 sample notes、Markdown、卡片拖选、查询、序列化、日期、云会话、云同步与工作区。
+- `CROW_PLAYWRIGHT=/tmp/crow-pw/node_modules/playwright/index.mjs node --test scripts/markdown-ui.mjs`：72 / 72 passed。
+- `CROW_PLAYWRIGHT=/tmp/crow-pw/node_modules/playwright/index.mjs node --test scripts/cloud-ui.mjs`：10 / 10 passed。
+- `npm run build:ios`：通过；`CROW_PLAYWRIGHT=/tmp/crow-pw/node_modules/playwright/index.mjs node --test scripts/ios-markdown-ui.mjs`：19 / 19 passed。
+- Tauri release `.app` 构建、ad-hoc 签名、`codesign --verify --deep --strict`、本机安装与启动检查均通过。
+
+### 7.2 隔离应用验收
+
+- Worktree：`/Users/wochong/Documents/code/wochong/crow-test-note`；分支：`feat/ui-ux-clone`。
+- 独立应用：`/Applications/crow-test-note.app`；显示名 `crow-test-note`；Bundle ID `com.wochong.crownote.clone`。
+- 默认库：`~/Library/Application Support/com.wochong.crownote.clone/crow-test-note`；WKWebView 数据目录为 `~/Library/WebKit/com.wochong.crownote.clone`；Keychain service 为 `com.wochong.crownote.clone.sync`。
+- 构建产物与已安装应用二进制 SHA-256 一致：`c0f22de34f3a3c579217c1346c057332db44b87e166bc8d81fd3faae58fc6757`。
+- 启动验收时原应用 `/Applications/Crow Note.app` 与隔离副本可同时运行；验证期间副本进程保持存活，未生成新的崩溃报告，系统日志未见应用 error／fault。原始 `crow-note` 工作目录、原 `.app` 与原本地数据目录未被覆盖。
+
+### 7.3 最终视觉截图
+
+- 参考界面：`reference/yuque/yuque-window.png`；本机语雀菜单与搜索截图：`/tmp/yuque-note-menu.png`、`/tmp/yuque-menu-crop.png`、`/tmp/yuque-search-open.png`。
+- 最终隔离应用窗口：`/tmp/crow-final-native-window.png`（列表／分屏模式，核对 `crow-test-note` 标题、200 px 侧栏、256 px 目录、78 / 52 / 44 px 头栏与正文纸面）与 `/tmp/crow-final-native-grid-window.png`（卡片网格、输入纸面与中性画布）。
+
+### 7.4 已知局限与待人工确认
+
+- 目标参考中的 AI Writing、Collections、Share 等在线能力不在本地 Markdown 应用范围内，导航槽位只映射为真实存在的本地功能，不提供无后端空按钮。
+- 品牌块使用 crate 自有的抽象鸟羽符号，不复制语雀商标；仅还原色彩关系、尺寸与信息层级。
+- 宽屏右侧常驻目录在编辑器容器宽度 ≥1100 px 时显示；更窄窗口沿用短刻度、Hover／键盘展开方式，未强行固定显示以免挤压正文。
+- 视觉使用语义表面、细边线、轻阴影与成对浅深色 Token，未引入原生 Vibrancy／毛玻璃材质，也没有新增 UI 或 CSS 第三方依赖。
+- 右侧常驻目录首项保留“返回文档顶部”锚点；语雀在线云文档与本地 Markdown 的完整内容模型不同，因此不保证逐像素或逐交互完全一致。
+- 云同步仍沿用既有 Crow Note 协议、目录与默认服务名称；本轮只改造视觉与交互，不替换同步后端或改变数据契约。
