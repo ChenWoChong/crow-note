@@ -2,6 +2,46 @@ use super::{digest, modified_millis};
 use crate::models::Note;
 use std::path::Path;
 
+// Read the URL and the text after a Markdown link's closing parenthesis.
+// The sync scanner and the file-name preview must agree about where it ends.
+pub(super) fn inline_destination(rest: &str) -> Option<(&str, &str)> {
+    let rest = rest.trim_start();
+    let (url, suffix) = if let Some(angle) = rest.strip_prefix('<') {
+        angle.split_once('>')?
+    } else {
+        let mut depth = 0;
+        let end = rest.find(|ch: char| {
+            match ch {
+                '(' => depth += 1,
+                ')' if depth == 0 => return true,
+                ')' => depth -= 1,
+                _ => return ch.is_whitespace(),
+            }
+            false
+        })?;
+        rest.split_at(end)
+    };
+    let suffix = suffix.trim_start();
+    if let Some(after) = suffix.strip_prefix(')') {
+        return Some((url, after));
+    }
+    // A title can contain ')' and escaped quotes.
+    let closing = match suffix.as_bytes().first()? {
+        b'(' => ')',
+        b'"' => '"',
+        b'\'' => '\'',
+        _ => return None,
+    };
+    let mut escaped = false;
+    for (i, ch) in suffix.char_indices().skip(1) {
+        if !escaped && ch == closing {
+            return Some((url, suffix[i + 1..].trim_start().strip_prefix(')')?));
+        }
+        escaped = !escaped && ch == '\\';
+    }
+    None
+}
+
 // Return slices of the original bytes. The editor alone trims body newlines.
 pub(crate) fn split_frontmatter(text: &str) -> Option<(&str, &str)> {
     let rest = text

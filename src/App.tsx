@@ -1,3 +1,4 @@
+import { MarkdownVault } from './components/previewImageContext'
 import { useInteractionFeedback } from './hooks/useInteractionFeedback'
 import { Button } from './components/ui/button'
 import { PaneEdge } from './components/PaneEdge'
@@ -18,6 +19,7 @@ import { CardGrid } from './components/CardGrid'
 import { useCardMarquee } from './hooks/useCardMarquee'
 import { blankCard } from './hooks/useCardDrafts'
 import { copyNoteText } from './lib/documentText'
+import { asRootDraft } from './lib/markdownIndex'
 import { hasCardContent } from './lib/notes'
 import { useNoteVault, type WorkspaceView } from './hooks/useNoteVault'
 import { APP_NAME } from './lib/brand'
@@ -84,7 +86,6 @@ export default function App() {
     emptyTrash,
     addLabel,
     changeLabel,
-    attachImageFromFile,
   } = useNoteVault()
 
   const [expandedPaths, setExpandedPaths] = useState(new Set<string>())
@@ -178,6 +179,7 @@ export default function App() {
     ? drafts.cards.findIndex(card => card.path && card.path === readingNote?.path && !readingNote.trashed)
     : fullscreen && inlineNote ? 1 : 0
   const hasDraft = hasCardContent(drafts.cards[draftIndex] ?? drafts.current)
+  const compactTop = !hasDraft && (compact || Boolean(inlineNote && !inlineEdit?.focusTop))
   const readDraft = () => drafts.read(draftIndex)
   const showComposer = Boolean(vaultPath) && (split ? draftIndex >= 0 :
     canCreate || (route.kind === 'archive' && drafts.cards.length > 0))
@@ -247,7 +249,8 @@ export default function App() {
     if (draft.path && (!original || original.trashed || original.id !== draft.id ||
       original.updatedAt !== draft.updatedAt || (draft.revision && draft.revision !== original.revision))) {
       showToast('原笔记已更改或不存在，已保留草稿', () => {
-        drafts.activate({ ...draft, draftPosition: undefined, id: undefined, path: undefined, revision: undefined, trashed: false })
+        drafts.activate({ ...asRootDraft(draft, vaultPath, draft.path), draftPosition: undefined,
+          id: undefined, path: undefined, revision: undefined, trashed: false })
         startSession()
       }, '复制为新草稿')
       return
@@ -628,8 +631,11 @@ export default function App() {
         onDiscard={() => setDiscard(index)}
         onSave={(blank, archive) => saveCard(blank, archive, index)}
         pending={operation && (operation.index === index ? operation.type : 'blocked')}
-        compact={!inline && compact && !hasDraft && operation?.type !== 'upload'}
-        onExpand={() => setCompact(false)}
+        compact={!inline && compactTop && !(operation?.type === 'upload' && operation.index === index)}
+        onExpand={() => {
+          setCompact(false)
+          if (inlineNote) setInlineEdit({ path: inlineNote.path, focusTop: true })
+        }}
         fullscreen={fullscreen}
         onFullscreen={value => {
           if (value) setInlineEdit(inline && inlineNote ? { path: inlineNote.path } : null)
@@ -639,7 +645,6 @@ export default function App() {
         autoFocus={!settings && (inline || (!split && !session.focusRail && (!inlineNote || inlineEdit?.focusTop || fullscreen)))}
         allLabels={labels}
         onCreateLabel={addLabel}
-        onAttachImage={attachImageFromFile}
         onAttachFile={file => attachFile(file, draft.path)}
         onUploadChange={uploading => setOperation(uploading ? { index, type: 'upload' } : null)}
       />
@@ -650,12 +655,14 @@ export default function App() {
   const archiveOnly = !split && !fullscreen && route.kind === 'archive' && !hasDraft && inlineNote
   const composer = showComposer && !archiveOnly && renderComposer(draftIndex)
 
-  return (
+  const workspace = (
     <div className="cn-app" {...feedback} style={{
       '--cn-sidebar-open': sidebar.width + 'px',
       '--cn-index-width': indexPane.width + 'px',
       '--cn-index-slot': indexPane.occupied + 'px',
     } as CSSProperties} data-sidebar-collapsed={sidebar.collapsed} data-resizing={sidebar.resizing || indexPane.resizing} data-split={split}
+      onDragOver={event => { if (event.dataTransfer.types.includes('Files')) event.preventDefault() }}
+      onDrop={event => { if (event.dataTransfer.files.length) event.preventDefault() }}
       onPointerDownCapture={event => {
         if (!(event.target as Element).closest('[data-note-id]')) setFocusedNoteId(null)
       }}
@@ -722,7 +729,7 @@ export default function App() {
           {!split && composer && (
             <div className="cn-composer-frame">
               {composer}
-              {!fullscreen && drafts.cards.filter(hasCardContent).length > 1 && (hasDraft || !compact) && (
+              {!fullscreen && drafts.cards.filter(hasCardContent).length > 1 && !compactTop && (
                 <DraftRail cards={drafts.cards} key={vaultPath} onSwitch={(card, keyboard) => {
                   if (busy || card.draftPosition === drafts.current.draftPosition) return
                   drafts.activate(card)
@@ -808,7 +815,7 @@ export default function App() {
             holdSync={cloud.hold}
             onSave={upsertNote}
             onRecover={(input, previous) => {
-              const backup = drafts.recover(input, previous)
+              const backup = drafts.recover(input && asRootDraft(input, vaultPath, editorNote.path), previous)
               if (backup) showToast('原文未写入，输入已保留在卡片草稿中')
               else {
                 clearError()
@@ -825,7 +832,6 @@ export default function App() {
             onRestore={restoreFromTrash}
             onRequestDeleteForever={setPendingDeleteForever}
             onCopyText={handleCopyNoteText}
-            onAttachImage={attachImageFromFile}
             onAttachFile={file => attachFile(file, editorNote.path)}
           />
         ) : null}
@@ -932,4 +938,5 @@ export default function App() {
       </div>
     </div>
   )
+  return <MarkdownVault value={vaultPath}>{workspace}</MarkdownVault>
 }

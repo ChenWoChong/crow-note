@@ -59,6 +59,7 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
     title: '编辑器',
     items: [
       { keys: 'Esc', desc: '关闭菜单或退出编辑，保留草稿' },
+      { keys: '/', desc: '空段落中快捷插入，↑ ↓ 选择，Enter 确认' },
       { keys: '⌘ + Enter / ⌘ + s', desc: '保存当前卡片或文档' },
       { keys: '⌘ + Shift + 8 / 9', desc: '切换任务列表' },
       { keys: '⌘ + ] / [', desc: '增加或减少列表缩进' },
@@ -110,9 +111,8 @@ export function isEditableTarget(target: EventTarget | null): boolean {
 
 export function focusToolbarFirstButton(container: HTMLElement | null): boolean {
   if (!container) return false
-  const btn = container.querySelector<HTMLButtonElement>(
-    '.cn-note-toolbar button:not(:disabled), .cn-format-bar button:not(:disabled)',
-  )
+  const btn = container.querySelector<HTMLButtonElement>('.cn-format-bar button:enabled') ??
+    container.querySelector<HTMLButtonElement>('.cn-note-toolbar button:enabled')
   if (!btn) return false
   btn.focus()
   return true

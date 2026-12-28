@@ -1,5 +1,5 @@
 import { useCardPopover } from '../hooks/usePopover'
-import { Attachment } from './ImagePreview'
+import { NoteImages } from './ImagePreview'
 import {
   Check,
   ChevronDown,
@@ -59,7 +59,7 @@ function highlightText(text: string, query: string): ReactNode {
 }
 
 function useCardPreview(note: Note, expanded: boolean, editing: boolean, searchQuery: string) {
-  const { bodyRef, hasBody, renderBody } = useMarkdownPreview(note, expanded, searchQuery)
+  const { bodyRef, hasBody, renderBody, markdown } = useMarkdownPreview(note, expanded, searchQuery)
   const cardRef = useRef<HTMLElement>(null)
   const previousExpanded = useRef(expanded)
   useEffect(() => {
@@ -89,7 +89,7 @@ function useCardPreview(note: Note, expanded: boolean, editing: boolean, searchQ
     }
   }, [expanded, note.title, note.content, editing, searchQuery, renderBody, bodyRef])
 
-  return { cardRef, bodyRef, hasBody, renderBody }
+  return { cardRef, bodyRef, hasBody, renderBody, markdown }
 }
 
 export const NoteCard = memo(function NoteCard({
@@ -113,7 +113,7 @@ export const NoteCard = memo(function NoteCard({
   onCopyText,
   onCreateLabel,
 }: NoteCardProps) {
-  const { cardRef, bodyRef, hasBody, renderBody } = useCardPreview(note, expanded, editing, searchQuery)
+  const { cardRef, bodyRef, hasBody, renderBody, markdown } = useCardPreview(note, expanded, editing, searchQuery)
   const menuTrigger = useRef<HTMLElement>(null)
   const [popover, setPopover] = useCardPopover<NotePanel>(cardRef, menuTrigger)
 
@@ -228,14 +228,6 @@ export const NoteCard = memo(function NoteCard({
         </div>
       ) : null}
 
-      {note.images.length > 0 ? (
-        <div className="cn-card-images">
-          {note.images.map((src, idx) => (
-            <Attachment key={idx} src={src} card />
-          ))}
-        </div>
-      ) : null}
-
       <div className="cn-card-inner">
         {editing && !note.trashed ? (
           <Badge variant="secondary" className="cn-card-editing">编辑中</Badge>
@@ -250,7 +242,7 @@ export const NoteCard = memo(function NoteCard({
           <div className="cn-card-body" ref={bodyRef}>
             {renderBody && <NoteMilkdown
               key={note.path}
-              initialValue={note.content}
+              initialValue={markdown.content}
               notePath={note.path}
               readOnly
               onToggleTask={canModify ? toggleTask : undefined}
@@ -260,6 +252,7 @@ export const NoteCard = memo(function NoteCard({
         ) : null}
       </div>
 
+      <NoteImages images={markdown.images} />
       <CardLinks title={note.title} content={note.content} />
 
       <div className="cn-card-toolbar">

@@ -107,6 +107,26 @@ fn only_syncs_managed_assets_and_rejects_external_images() -> Result<()> {
 }
 
 #[test]
+fn markdown_images_sync_in_place_with_titles_and_encoded_names() -> Result<()> {
+    let temp = Sandbox::new();
+    let root = &temp.0;
+    let assets = root.join(".crow-note/assets");
+    fs::create_dir_all(&assets)?;
+    fs::create_dir_all(root.join("nested"))?;
+    fs::write(assets.join("湖 (1).png"), "picture")?;
+    let path = root.join("nested/note.md");
+    let raw = "上文\n\n![湖面](../.crow-note/assets/%E6%B9%96%20%281%29.png \"南岸 月色\")\n\n下文\n";
+    fs::write(&path, raw)?;
+    let entries = replica::scan(root)?;
+    let local = &entries[&digest("note")];
+    assert_eq!(local.doc.text, raw);
+    assert_eq!(local.doc.assets["湖 (1).png"], digest("picture"));
+    assert_eq!(replica::validate_snapshot(root, &local.doc)?, digest("note"));
+    assert_eq!(replica::verify(root, local)?, path);
+    Ok(())
+}
+
+#[test]
 fn sync_and_history_recognize_a_header_ending_at_eof() -> Result<()> {
     let temp = Sandbox::new();
     let root = &temp.0;
@@ -216,13 +236,19 @@ fn two_devices() -> Result<()> {
         "附件.txt".into(),
         b"file contents".to_vec(),
     )?;
+    let picture = save_note_image(
+        a.root.to_string_lossy().into(),
+        "湖.png".into(),
+        b"inline".to_vec(),
+    )?;
+    let picture_url = picture.split_once("/assets/").unwrap().1.replace('湖', "%E6%B9%96");
     let link = attachment
         .split_once("/assets/")
         .unwrap()
         .1
         .replace("附件", "%E9%99%84%E4%BB%B6");
     let text = |time, s| {
-        note(&id, time, &format!("{s}\n\n[附件](.crow-note/assets/{link})"))
+        note(&id, time, &format!("{s}\n\n照片![湖](.crow-note/assets/{picture_url} \"湖面\")说明\n\n[附件](.crow-note/assets/{link})"))
             .replace("pinned:", &format!("images: [\"{image}\"]\npinned:"))
     };
     let b_text = |time, s| text(time, s).replace("/one/", "/two/");
@@ -236,6 +262,7 @@ fn two_devices() -> Result<()> {
     let ws = load_workspace(b.root.to_string_lossy().into())?;
     assert_eq!(ws.labels, vec!["中文标签"]);
     assert_eq!(fs::read(&ws.notes[0].images[0])?, b"sample");
+    assert_eq!(fs::read(picture.replace("/one/", "/two/"))?, b"inline");
     assert_eq!(fs::read(attachment.replace("/one/", "/two/"))?, b"file contents");
     assert_eq!(b.run(true)?.pushed, 0);
     eprintln!("PASS initial sync, portable images, labels and idle sync");

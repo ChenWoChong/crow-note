@@ -11,6 +11,8 @@ Crow Note 是一款本地优先的 Markdown 笔记应用。**在 Mac 上，用�
 
 [看这篇笔记从草稿到归档的四张实拍](FEATURES.md#11-先分清暂存和保存) · [查看快捷键](DESIGN.md#快捷键)
 
+**一张卡片就是一篇 Markdown。** 在两段话之间粘贴一张照片，切到列表后，照片仍在原处。也可以拖入图片，或在空段落输入 `/图片`。卡片只露出常用工具，点「更多 → 显示格式栏」可用全文的格式命令。长文左侧的短线展开为[章节目录](assets/design/document-outline.png)。
+
 ![Mac 卡片工作区，顶部写新笔记，下方浏览历史记录](assets/design/fusion-light.png)
 
 ## 在 iPhone 上写和读
@@ -27,7 +29,7 @@ Crow Note 是一款本地优先的 Markdown 笔记应用。**在 Mac 上，用�
 
 **打开已有 Markdown 目录前，建议先备份整个目录，包括隐藏的 `.crow-note/`。** 未启用同步时，打开和刷新只读取笔记。保存笔记、全库改名或删除标签会重建相关文件的 YAML 文件头，可能丢失自定义字段和注释。全库标签操作还会影响回收站里的匹配文件。[查看已知限制](FEATURES.md#2-已知限制与待确认事项)。
 
-导入的图片和文件放在 `.crow-note/assets/`。图片附件记在文件头的 `images` 里，普通文件用正文链接引用。已有的 `![湖面](./images/lake.png)` 仍相对该篇文档解析，移动文档时请同时移动配图。
+导入的图片和文件放在 `.crow-note/assets/`，正文就地写入 `![湖面](.crow-note/assets/lake.png)` 或 `[资料](.crow-note/assets/notes.pdf)`。已有的 `![湖面](./images/lake.png)` 仍相对该篇文档解析，移动文档时请同时移动配图。旧版独立图片按原序显示在正文后，打开不会改写文件。[查看同一篇笔记的卡片和全文，以及旧图处理规则](docs/MARKDOWN_EDITOR.md)
 
 ## 从源码运行
 

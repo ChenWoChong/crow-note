@@ -1,3 +1,4 @@
+import { MarkdownVault } from '../components/previewImageContext'
 import { ChevronLeft, Cloud, CloudAlert, CloudCheck, SquarePen } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { CloudSettings } from '../components/CloudSettings'
@@ -37,7 +38,7 @@ export function MobileApp() {
   const { cloud, drafts, route, setRoute } = vault
   const root = useViewport()
   const [writing, setWriting] = useState<Writing | null>(null)
-  const [picture, setPicture] = useState('')
+  const [picture, setPicture] = useState<{ images: string[], index: number } | null>(null)
   const [syncing, setSyncing] = useState(false)
   const covered = !!writing || syncing
   usePhoneAppearance(appearance, vault.setTheme)
@@ -53,7 +54,7 @@ export function MobileApp() {
 
   const open = useCallback((note: Note) => setWriting({ id: note.id }), [])
   const draft = drafts.cards.find(hasCardContent)
-  const summary = draft && (draft.title.trim() || stripMarkdownSyntax(draft.content.slice(0, 150)).trim() || '图片笔记')
+  const summary = draft && (draft.title.trim() || stripMarkdownSyntax(draft.content).slice(0, 150) || '图片笔记')
   const start = () => {
     if (draft && draft !== drafts.current) drafts.activate(draft)
     setWriting({ initial: drafts.read(0) })
@@ -67,7 +68,7 @@ export function MobileApp() {
     })
   }
 
-  return (
+  const page = (
     <div className="cn-ios" ref={root} onClickCapture={event => {
       const target = event.target as Element
       if (target.closest('button:enabled')) feedback('tap')
@@ -76,10 +77,11 @@ export function MobileApp() {
         event.preventDefault()
         event.stopPropagation()
         if (!openNoteLink(link.getAttribute('href') ?? '', library)) vault.showToast('无法打开此链接')
-      } else if (target instanceof HTMLImageElement && target.closest('.cn-markdown')) {
+      } else if (target instanceof HTMLImageElement && target.closest('.cn-md-image') && target.src) {
         event.preventDefault()
         event.stopPropagation()
-        setPicture(target.src)
+        const pictures = Array.from(target.closest('.cn-markdown')!.querySelectorAll<HTMLImageElement>('.cn-md-image img[src]'))
+        setPicture({ images: pictures.map(img => img.src), index: pictures.indexOf(target) })
       }
     }}>
       <div className="cn-ios-stack" inert={covered}>
@@ -101,8 +103,9 @@ export function MobileApp() {
       </div>
       {initial && <Editor note={opened} initial={initial} vault={vault} close={close} />}
       {syncing && <SyncPanel vault={vault} close={() => setSyncing(false)} />}
-      {picture && <PhotoViewer images={[picture]} index={0} resolved close={() => setPicture('')} />}
+      {picture && <PhotoViewer {...picture} resolved close={() => setPicture(null)} />}
       <Notice vault={vault} />
     </div>
   )
+  return <MarkdownVault value={vault.vaultPath}>{page}</MarkdownVault>
 }

@@ -3,6 +3,7 @@ import { memo, useLayoutEffect, useRef, useState } from 'react'
 import { NoteMilkdown } from '../components/NoteMilkdown'
 import { clipPreviewControls, useMarkdownPreview } from '../hooks/useMarkdownPreview'
 import { dayKey } from '../lib/noteDate'
+import { noteContainsImages } from '../lib/markdownIndex'
 import { getNoteSurface, stripMarkdownSyntax } from '../lib/notes'
 import type { Note } from '../types/note'
 import { Photos } from './Photos'
@@ -24,10 +25,10 @@ export const NoteRow = memo(function NoteRow({ note, covered, open }: {
   const [expanded, setExpanded] = useState(false)
   const [clipped, setClipped] = useState<'body' | 'other' | null>(null)
   const card = useRef<HTMLElement>(null)
-  const { bodyRef, renderBody, hasBody } = useMarkdownPreview(note, expanded, '', covered)
-  const markdown = expanded ? note.content : note.content.slice(0, maxPreview)
-  const plain = stripMarkdownSyntax(note.content.slice(0, 240))
-  const canExpand = expanded || clipped || note.content.length > maxPreview
+  const { bodyRef, renderBody, hasBody, markdown: body } = useMarkdownPreview(note, expanded, '', covered)
+  const markdown = expanded || body.content.includes('![') ? body.content : body.content.slice(0, maxPreview)
+  const plain = stripMarkdownSyntax(note.content).slice(0, 240)
+  const canExpand = expanded || clipped || body.content.length > markdown.length
   useLayoutEffect(() => {
     if (expanded || !card.current) return
     const title = card.current.querySelector<HTMLElement>('.cn-ios-card-title')
@@ -59,7 +60,7 @@ export const NoteRow = memo(function NoteRow({ note, covered, open }: {
       el.scrollIntoView({ block: 'start' })
     }
   }
-  const fallback = note.images.length ? '图片笔记' : '无标题笔记'
+  const fallback = !note.title && !plain && noteContainsImages(note) ? '图片笔记' : '无标题笔记'
   const label = (note.title || plain).slice(0, 60) || fallback
   return (
     <article className="cn-ios-card" id={'ios-note-' + note.id} ref={card}
@@ -74,7 +75,6 @@ export const NoteRow = memo(function NoteRow({ note, covered, open }: {
         {note.pinned && <Pin size={14} aria-label="已置顶" />}
         <time>{noteTime(note.createdAt)}</time>
       </button>
-      {note.images.length > 0 && <Photos images={note.images} preview />}
       {note.title && <h2 className="cn-ios-card-title">{note.title}</h2>}
       {hasBody && (
         <div className="cn-ios-brief" ref={bodyRef}>
@@ -84,6 +84,7 @@ export const NoteRow = memo(function NoteRow({ note, covered, open }: {
             : <p className="cn-ios-excerpt" aria-hidden>{plain}</p>}
         </div>
       )}
+      {body.images.length > 0 && <Photos images={body.images} preview />}
       {!note.title && !hasBody && !note.images.length && <p>{fallback}</p>}
       {(note.labels.length > 0 || canExpand) && <footer className="cn-ios-card-footer">
         {note.labels.length > 0 && <div className="cn-ios-tags">

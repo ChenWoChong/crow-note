@@ -1,3 +1,4 @@
+import { useEditorMarkdown } from '../hooks/useMarkdownPreview'
 import { NoteImages } from './ImagePreview'
 import { useAttachmentInputs, type AttachmentProps } from '../hooks/useAttachmentInputs'
 import { DocumentRail } from './DocumentRail'
@@ -36,7 +37,6 @@ export function NoteModal({
   onRestore,
   onRequestDeleteForever,
   onCopyText,
-  onAttachImage,
   onAttachFile,
 }: NoteModalProps) {
   const [focusEditor] = useState(!note.path)
@@ -50,6 +50,7 @@ export function NoteModal({
   })
   const { title, content } = input
   const draft = { ...note, ...input }
+  const markdown = useEditorMarkdown(draft, note, externalVersion)
 
   const handleClose = async () => {
     await flush()
@@ -60,7 +61,7 @@ export function NoteModal({
   const handleModalKeyDownCapture = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     if (isComposing(event.nativeEvent) || isEditorMenuTarget(event.target)) return
     if (event.key === 'Escape') {
-      if (event.target instanceof Element && event.target.closest('.cn-outline')) return
+      if (event.target instanceof Element && event.target.closest('.cn-outline, .cn-format-bar')) return
       event.preventDefault()
       event.stopPropagation()
       void handleClose()
@@ -99,9 +100,9 @@ export function NoteModal({
   }
 
   const files = useAttachmentInputs({
-    editor: editorRef, disabled: note.trashed, onAttachImage, onAttachFile,
-    onImages(images) {
-      change(current => ({ images: [...current.images, ...images] }))
+    editor: editorRef, disabled: note.trashed, onAttachFile, holdSync,
+    onInserted(afterLeave) {
+      if (afterLeave !== undefined) change({ content: afterLeave, images: markdown.images })
       void flush()
     },
   })
@@ -125,6 +126,8 @@ export function NoteModal({
         }}
         onKeyDownCapture={handleModalKeyDownCapture}
         onPasteCapture={note.trashed ? undefined : files.onPaste}
+        onDragOverCapture={files.onDragOver}
+        onDropCapture={files.onDrop}
         role="region"
         aria-label={title || '编辑笔记'}
       >
@@ -164,7 +167,7 @@ export function NoteModal({
           <DocumentRail scroll={scroll} />
           <div ref={scroll} className="cn-modal-scroll">
             <DocumentTitle title={title} readOnly={note.trashed}
-              onEnter={() => editorRef.current?.focus()}
+              onEnter={() => editorRef.current?.focus('start')}
               onChange={title => change({ title })} />
 
             {note.labels.length > 0 ? (
@@ -177,25 +180,25 @@ export function NoteModal({
               </div>
             ) : null}
 
-            <NoteImages images={draft.images} onRemove={note.trashed ? undefined : images => {
-              change({ images })
-              void flush()
-            }} />
-
             <div className="cn-modal-body" onClick={event => {
-              if (!note.trashed && event.target === event.currentTarget) editorRef.current?.focus()
+              if (!note.trashed && event.target === event.currentTarget) editorRef.current?.focus('end')
             }}>
               <NoteMilkdown
                 ref={editorRef}
+                insert={files}
                 onFormatChange={setFormat}
-                initialValue={note.content}
+                initialValue={markdown.content}
                 externalVersion={externalVersion}
                 notePath={note.path}
                 autoFocus={focusEditor && !note.trashed}
                 readOnly={note.trashed}
-                onChange={content => change({ content })}
+                onChange={content => change({ content, images: markdown.images })}
               />
             </div>
+            <NoteImages images={markdown.images} onRemove={note.trashed ? undefined : images => {
+              change({ images })
+              void flush()
+            }} />
           </div>
           <DocumentStatus content={content} fileName={note.fileName} />
         </div>

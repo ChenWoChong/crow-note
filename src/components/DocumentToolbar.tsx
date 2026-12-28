@@ -5,7 +5,8 @@ import { isTextFormat } from '../lib/markdown'
 import { getColorLabel, getNoteSurface } from '../lib/notes'
 import { formatShortcut, hasPrimaryModifier, isComposing } from '../lib/shortcuts'
 import type { EditorFormat, NoteEditorHandle } from './NoteMilkdown'
-import { blocks, clear, codeBlock, divider, files, link, listTools, quote, table, task, textTools, type Tool } from './formatTools'
+import { InsertMenu } from './InsertMenu'
+import { blocks, clear, codeBlock, divider, link, listTools, quote, table, task, textTools, type Tool } from './formatTools'
 import { Button } from './ui/button'
 
 interface DocumentInfoProps {
@@ -59,7 +60,7 @@ interface DocumentToolbarProps {
   onFile: () => void
 }
 
-type Menu = 'insert' | 'heading' | 'overflow' | 'link'
+type Menu = 'insert' | 'heading' | 'overflow'
 
 export function DocumentToolbar({ editor, format, onImage, onFile }: DocumentToolbarProps) {
   const toolbar = useRef<HTMLDivElement>(null)
@@ -83,10 +84,28 @@ export function DocumentToolbar({ editor, format, onImage, onFile }: DocumentToo
   useLayoutEffect(() => {
     const popover = panel.current
     const button = trigger.current
-    if (!popover || !button) return
-    popover.style.left = Math.max(6, Math.min(button.offsetLeft, width - popover.offsetWidth - 8)) + 'px'
-    if (menu !== 'link' && button.matches(':focus-visible')) {
+    const bar = toolbar.current
+    if (!popover || !button || !bar) return
+    const region = bar.closest('.cn-main')
+    const position = () => {
+      const anchor = bar.getBoundingClientRect()
+      const bounds = region?.getBoundingClientRect()
+      const above = anchor.top - (bounds?.top ?? 0) - 10
+      const below = (bounds?.bottom ?? innerHeight) - anchor.bottom - 10
+      const up = below < popover.scrollHeight && above > below
+      popover.style.maxHeight = Math.min(400, Math.max(0, up ? above : below)) + 'px'
+      popover.style.top = up ? -popover.offsetHeight - 3 + 'px' : 'calc(100% + 2px)'
+      popover.style.left = Math.max(6, Math.min(button.offsetLeft, width - popover.offsetWidth - 8)) + 'px'
+    }
+    position()
+    region?.addEventListener('scroll', position)
+    window.addEventListener('resize', position)
+    if (menu !== 'insert' && button.matches(':focus-visible')) {
       popover.querySelector('button')?.focus({ preventScroll: true })
+    }
+    return () => {
+      region?.removeEventListener('scroll', position)
+      window.removeEventListener('resize', position)
     }
   }, [menu, width])
 
@@ -95,8 +114,24 @@ export function DocumentToolbar({ editor, format, onImage, onFile }: DocumentToo
     const outside = (event: Event) => {
       if (!toolbar.current?.contains(event.target as Node)) setMenu(null)
     }
-    const escape = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || isComposing(event)) return
+    const navigate = (event: KeyboardEvent) => {
+      if (isComposing(event) || event.defaultPrevented) return
+      if (event.key !== 'Escape') {
+        if (menu === 'insert' || hasPrimaryModifier(event) || event.altKey || event.shiftKey) return
+        const buttons = Array.from(panel.current?.querySelectorAll<HTMLButtonElement>('button:enabled') ?? [])
+        const index = buttons.findIndex(el => el === event.target)
+        const count = buttons.length
+        const moves: Record<string, number> = {
+          Home: 0, End: count - 1, ArrowDown: (index + 1) % count, ArrowUp: index <= 0 ? count - 1 : index - 1,
+        }
+        const item = buttons[moves[event.key]]
+        if (!item) return
+        event.preventDefault()
+        event.stopPropagation()
+        item.focus({ preventScroll: true })
+        item.scrollIntoView({ block: 'nearest' })
+        return
+      }
       event.preventDefault()
       event.stopPropagation()
       setMenu(null)
@@ -104,11 +139,11 @@ export function DocumentToolbar({ editor, format, onImage, onFile }: DocumentToo
     }
     document.addEventListener('pointerdown', outside)
     document.addEventListener('focusin', outside)
-    document.addEventListener('keydown', escape, true)
+    document.addEventListener('keydown', navigate, true)
     return () => {
       document.removeEventListener('pointerdown', outside)
       document.removeEventListener('focusin', outside)
-      document.removeEventListener('keydown', escape, true)
+      document.removeEventListener('keydown', navigate, true)
     }
   }, [menu])
 
@@ -120,7 +155,7 @@ export function DocumentToolbar({ editor, format, onImage, onFile }: DocumentToo
     setMenu(null)
     if (action === 'image') return onImage()
     if (action === 'file') return onFile()
-    if (action === 'link') return setMenu('link')
+    if (action === 'link') return editor.current?.openLink()
     const current = editor.current
     if (action === 'undo' || action === 'redo') current?.[action]()
     else current?.exec(action)
@@ -152,6 +187,19 @@ export function DocumentToolbar({ editor, format, onImage, onFile }: DocumentToo
   }
   return (
     <div className="cn-format-bar cn-document-toolbar" role="toolbar" aria-label="格式设置" ref={toolbar}
+      onKeyDown={event => {
+        if (menu || isComposing(event.nativeEvent) || hasPrimaryModifier(event.nativeEvent) ||
+            event.altKey || event.shiftKey || !(event.target instanceof HTMLButtonElement)) return
+        if (!['Escape', 'ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
+        event.preventDefault()
+        event.stopPropagation()
+        if (event.key === 'Escape') return editor.current?.focus()
+        const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('button:enabled'))
+        const index = buttons.indexOf(event.target)
+        const next = event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1
+          : index + (event.key === 'ArrowRight' ? 1 : -1)
+        buttons[(next + buttons.length) % buttons.length]?.focus({ preventScroll: true })
+      }}
       onMouseDown={event => {
         if (!(event.target instanceof HTMLInputElement)) event.preventDefault()
       }}>
@@ -183,7 +231,7 @@ export function DocumentToolbar({ editor, format, onImage, onFile }: DocumentToo
       {menu && (
         <div ref={panel} className="cn-popover cn-format-popover" data-panel={menu}
           onClick={event => event.stopPropagation()}>
-          {menu === 'insert' && files.map(item => tool(item, true))}
+          {menu === 'insert' && <InsertMenu inCode={format?.inCode} run={run} />}
           {menu === 'overflow' && overflow.map(item => tool(item, true))}
           {menu === 'heading' && blocks.map((action, index) => {
             const label = index ? '标题 ' + index : '正文'
@@ -193,19 +241,6 @@ export function DocumentToolbar({ editor, format, onImage, onFile }: DocumentToo
               </button>
             )
           })}
-          {menu === 'link' && (
-            <form onSubmit={event => {
-              event.preventDefault()
-              const href = new FormData(event.currentTarget).get('url') as string
-              editor.current?.insertLink('', href.trim())
-              setMenu(null)
-              editor.current?.focus()
-            }}>
-              <input type="url" name="url" autoFocus required placeholder="https://" aria-label="链接地址"
-                pattern="https?://.+" title="输入 http 或 https 链接" />
-              <Button size="sm" type="submit">插入</Button>
-            </form>
-          )}
         </div>
       )}
     </div>

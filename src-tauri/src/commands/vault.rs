@@ -105,6 +105,34 @@ fn sanitize_slug(raw: &str) -> String {
     }
 }
 
+fn new_note_stem(title: &str, content: &str) -> String {
+    if !title.trim().is_empty() {
+        return sanitize_slug(title);
+    }
+    let mut line = content.lines().next().unwrap_or_default();
+    if !line.contains("![") {
+        return sanitize_slug(line);
+    }
+    // A picture's alt text belongs in a human-readable name. Its encoded
+    // asset path and optional title would crowd out the rest of the line.
+    let mut caption = String::new();
+    while let Some((text, image)) = line.split_once("![") {
+        caption.push_str(text);
+        caption.push(' ');
+        line = image;
+        let Some((alt, rest)) = image.split_once("](") else { break };
+        if alt.contains("![") {
+            continue;
+        }
+        let Some((_, after)) = markdown::inline_destination(rest) else { continue };
+        caption.push_str(alt);
+        caption.push(' ');
+        line = after;
+    }
+    caption.push_str(line);
+    sanitize_slug(&caption)
+}
+
 fn read_labels_file(vault_dir: &Path) -> Vec<String> {
     let path = vault_dir.join(LABELS_PATH);
     if let Ok(raw) = fs::read_to_string(&path) {
@@ -231,7 +259,7 @@ fn cleanup_unused_assets(vault_dir: &Path, candidate_paths: &[String]) {
     for file in files {
         let Ok(raw) = fs::read_to_string(&file) else { return };
         let note = parse_note_markdown(&file, &raw);
-        let Ok(links) = replica::linked_assets(&note.content) else { return };
+        let Ok(links) = replica::protected_assets(&note.content) else { return };
         let images = note.images.iter().map(|image| vault_dir.join(image));
         for path in images.chain(links.iter().map(|name| assets_dir.join(name))) {
             if let Ok(canon) = path.canonicalize() {
@@ -241,6 +269,9 @@ fn cleanup_unused_assets(vault_dir: &Path, candidate_paths: &[String]) {
     }
 
     for candidate in candidate_paths {
+        if Path::new(candidate).is_symlink() {
+            continue;
+        }
         let Ok(canon_candidate) = fs::canonicalize(candidate) else {
             continue;
         };
@@ -299,11 +330,7 @@ pub fn save_note(vault_path: String, payload: SaveNotePayload) -> Result<Note, S
             (path, previous.images)
         }
         None => {
-            let stem = sanitize_slug(if payload.title.trim().is_empty() {
-                payload.content.lines().next().unwrap_or("note")
-            } else {
-                &payload.title
-            });
+            let stem = new_note_stem(&payload.title, &payload.content);
             (available_path(&vault_dir, &stem, "md"), Vec::new())
         }
     };
@@ -345,11 +372,16 @@ pub fn save_note(vault_path: String, payload: SaveNotePayload) -> Result<Note, S
 
     write_note(&mut note).map_err(|e| format!("写入笔记失败 {}: {e}", target_path.display()))?;
 
-    let removed_images: Vec<String> = previous_images
-        .into_iter()
-        .filter(|img| !note.images.contains(img))
-        .collect();
-    cleanup_unused_assets(&vault_dir, &removed_images);
+    // Clearing the gallery is also how the editor adopts inline Markdown.
+    // A removed picture may still be in its undo history. Only an explicit
+    // removal from a remaining legacy gallery is safe to clean up on save.
+    if !note.images.is_empty() {
+        let removed_images: Vec<String> = previous_images
+            .into_iter()
+            .filter(|img| !note.images.contains(img))
+            .collect();
+        cleanup_unused_assets(&vault_dir, &removed_images);
+    }
 
     Ok(note)
 }
@@ -381,6 +413,7 @@ fn delete_confirmed(root: &Path, targets: Vec<DeleteTarget>, store: Option<&Stor
             remove().map_err(|e| format!("永久删除失败: {e}"))?;
         }
         images.extend(note.images);
+        images.extend(replica::inline_pictures(root, &path, &note.content));
     }
     cleanup_unused_assets(root, &images);
     Ok(())
@@ -596,6 +629,37 @@ mod tests {
     }
 
     #[test]
+    fn confirmed_trash_cleans_inline_pictures_but_keeps_shared_and_unrelated_files() {
+        let root = std::env::temp_dir().join(format!("crow-inline-{}", Uuid::new_v4()));
+        let assets = root.join(ASSETS_DIR);
+        let nested = root.join("nested");
+        fs::create_dir_all(&assets).unwrap();
+        fs::create_dir_all(&nested).unwrap();
+        for name in ["湖 (2).png", "shared.png", "ref.png", "link.png", "sample.png", "file.pdf"] {
+            fs::write(assets.join(name), b"test").unwrap();
+        }
+        let other = "---\narchived: true\n---\n![图](.crow-note/assets/shared.png \"说明\")\n\n[查看](.crow-note/assets/link.png)";
+        fs::write(root.join("other.md"), other).unwrap();
+        fs::write(root.join("reference.md"), "![图][来源]\n\n[来源]: .crow-note/assets/ref.png \"共享\"").unwrap();
+        let path = nested.join("delete.md");
+        let raw = concat!(
+            "---\ntrashed: true\n---\n前![图](../.crow-note/assets/%E6%B9%96%20%282%29.png \"月色\")后\n",
+            "![共享](../.crow-note/assets/shared.png)\n![链接](../.crow-note/assets/link.png)\n",
+            "![引用](../.crow-note/assets/ref.png)\n",
+            "[下载](../.crow-note/assets/file.pdf)\n",
+            "~~~md\n![示例](../.crow-note/assets/sample.png)\n~~~\n",
+        );
+        fs::write(&path, raw).unwrap();
+        let target = DeleteTarget { path, revision: digest(raw) };
+        delete_confirmed(&root, vec![target], None).unwrap();
+        assert!(!assets.join("湖 (2).png").exists());
+        for name in ["shared.png", "ref.png", "link.png", "sample.png", "file.pdf"] {
+            assert!(assets.join(name).exists(), "{name}");
+        }
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn confirmed_deletion_uses_the_persisted_id_only_while_connected() {
         let root = std::env::temp_dir().join(Uuid::new_v4().to_string());
         fs::create_dir(&root).unwrap();
@@ -728,6 +792,23 @@ mod tests {
         assert_eq!(saved.revision, Some(digest(fs::read(&first.path).unwrap())));
         assert!(save(edit).is_err());
 
+        let mut untitled = payload.clone();
+        untitled.title.clear();
+        for (content, expected) in [
+            ("前文![湖面 (2)](.crow-note/assets/%E6%B9%96-2.png)后文", "前文-湖面-2-后文.md"),
+            ("![岸边](images/photo(2).png \"傍晚\") 和 ![山](<images/a b.png>)", "岸边-和-山.md"),
+            (r#"![合照](.crow-note/assets/photo.png "展览 (二) \"北门\"")结束"#, "合照-结束.md"),
+            ("![](.crow-note/assets/123.png)\n\n第二行", "note.md"),
+            ("![湖面](.crow-note/assets/other.png)", "湖面.md"),
+            ("![湖面](.crow-note/assets/another.png)", "湖面-2.md"),
+        ] {
+            untitled.content = content.into();
+            let saved = save(untitled.clone()).unwrap();
+            assert_eq!(saved.file_name, expected);
+            assert_eq!(saved.content, content);
+            assert!(saved.title.is_empty());
+        }
+
         let missing = vault.join("removed");
         payload.path = Some(missing.join("note.md").to_string_lossy().into_owned());
         assert!(save(payload.clone()).is_err());
@@ -825,6 +906,19 @@ mod tests {
             make_payload("n3", None, true, vec![asset_trash.clone()]),
         )
         .unwrap();
+
+        // Deleting the only projected image may be the first body edit. The
+        // next save may be Undo, which writes the same file as a Markdown URL.
+        let legacy = save_note_image(vault_str.clone(), "legacy.png".into(), vec![7]).unwrap();
+        let before = save_note(vault_str.clone(), make_payload("old", None, false, vec![legacy.clone()])).unwrap();
+        let path = before.path;
+        save_note(vault_str.clone(), make_payload("old", Some(path.clone()), false, vec![])).unwrap();
+        assert!(Path::new(&legacy).exists());
+        let mut undo = make_payload("old", Some(path.clone()), false, vec![]);
+        undo.content = format!("![]({})", Path::new(&legacy).strip_prefix(&vault_dir).unwrap().display());
+        let after = save_note(vault_str.clone(), undo).unwrap();
+        assert!(after.images.is_empty() && !fs::read_to_string(path).unwrap().contains("images:"));
+        assert_eq!(fs::read(legacy).unwrap(), vec![7]);
 
         // A partial scan is never enough evidence to remove a file.
         let unreadable = vault_dir.join("broken.md");

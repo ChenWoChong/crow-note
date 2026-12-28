@@ -1,4 +1,6 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { MarkdownVault } from '../components/previewImageContext'
+import { markdownBody } from '../lib/markdownIndex'
 import type { ChangeTask } from '../lib/markdownTasks'
 import type { Note, SaveNotePayload } from '../types/note'
 
@@ -7,13 +9,28 @@ export function searchPattern(needle: string) {
   return new RegExp(`(${escaped})`, 'gi')
 }
 
+type MarkdownSource = Pick<Note, 'content' | 'images'> & { path?: string }
+
+// Project once per document loaded into Milkdown. Removing a broken legacy
+// path can make the remaining gallery convertible, but those images are not
+// part of the current document until it is reopened or externally reloaded.
+export function useEditorMarkdown(draft: MarkdownSource, source = draft, version?: number) {
+  const vault = useContext(MarkdownVault)
+  const load = (value: MarkdownSource) => ({ version, ...markdownBody(value.content, value.images, vault, source.path) })
+  const [loaded, setLoaded] = useState(() => load(draft))
+  if (loaded.version !== version) setLoaded(load(source))
+  return { content: loaded.content, images: loaded.images.length ? draft.images : loaded.images }
+}
+
 export function useMarkdownPreview(note: Note, expanded: boolean, searchQuery: string, covered = false) {
+  const vault = useContext(MarkdownVault)
+  const markdown = useMemo(() => markdownBody(note.content, note.images, vault, note.path), [note, vault])
   const [nearby, setNearby] = useState(false)
   const bodyRef = useRef<HTMLDivElement>(null)
 
   // Keep full editors off the scroll path for large vaults. Retain measured
   // heights when releasing a preview so the masonry rows stay in place.
-  const hasBody = Boolean(note.content)
+  const hasBody = Boolean(markdown.content)
   useLayoutEffect(() => {
     const body = bodyRef.current
     // The keyboard can pan the inert feed behind a document. Resume with
@@ -68,7 +85,7 @@ export function useMarkdownPreview(note: Note, expanded: boolean, searchQuery: s
     }
   }, [searchQuery, hasBody, expanded, nearby])
 
-  return { bodyRef, hasBody, renderBody: expanded || nearby }
+  return { bodyRef, hasBody, renderBody: expanded || nearby, markdown }
 }
 
 export function useCardTasks(note: Note, onPatch: (note: Note, patch: Partial<SaveNotePayload>) => Promise<Note | null>) {
@@ -94,13 +111,13 @@ export function useCardTasks(note: Note, onPatch: (note: Note, patch: Partial<Sa
 // partially visible checkbox must never change an item the reader cannot see.
 export function clipPreviewControls(body: HTMLElement, clipped: boolean) {
   if (!clipped) {
-    body.querySelectorAll<HTMLElement>('a[inert], .cn-markdown-actions[inert], .cn-md-task > button[inert]')
+    body.querySelectorAll<HTMLElement>('a[inert], .cn-markdown-actions[inert], .cn-md-task > button[inert], .cn-md-image img[inert]')
       .forEach(el => { el.inert = false })
     return
   }
   const bottom = body.getBoundingClientRect().bottom + 1
-  for (const el of body.querySelectorAll<HTMLElement>('a, .cn-markdown-actions, .cn-md-task > button')) {
+  for (const el of body.querySelectorAll<HTMLElement>('a, .cn-markdown-actions, .cn-md-task > button, .cn-md-image img[tabindex]')) {
     const rect = el.getBoundingClientRect()
-    el.inert = (el.matches('a') ? rect.top : rect.bottom) > bottom
+    el.inert = (el.matches('a, img') ? rect.top : rect.bottom) > bottom
   }
 }

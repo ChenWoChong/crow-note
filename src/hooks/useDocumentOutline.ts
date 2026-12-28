@@ -5,7 +5,7 @@ interface Section {
   title: string
   top: number
   parent: number
-  depth: number
+  indented: boolean
   level: number
 }
 
@@ -19,8 +19,11 @@ function outline(body: HTMLElement) {
   const title = body.querySelector<HTMLElement>('.cn-document-title, [data-document-title]')
   const name = title?.dataset.title?.trim()
   if (title && name && name !== headings[0]?.textContent?.trim()) {
-    sections.push({ element: title, title: name, top: 0, parent: -1, depth: 0, level: 0 })
+    sections.push({ element: title, title: name, top: 0, parent: -1, indented: false, level: 0 })
   }
+  // A single opening H1 often names the whole article. Its chapters share
+  // the left edge. Deeper levels still belong to their true folding parent.
+  const lead = headings[0]?.tagName === 'H1' && !Array.from(headings).slice(1).some(el => el.tagName === 'H1')
   const parents: number[] = []
   for (const element of headings) {
     const text = element.textContent?.trim()
@@ -30,7 +33,7 @@ function outline(body: HTMLElement) {
     const parent = parents.at(-1) ?? -1
     parents.push(sections.length)
     sections.push({
-      element, title: text, level, parent, depth: parents.length - 1,
+      element, title: text, level, parent, indented: parents.length > (lead ? 2 : 1),
       top: Math.max(0, element.getBoundingClientRect().top - origin),
     })
   }

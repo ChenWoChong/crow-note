@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { EMPTY_QUERY, queryNotes, sortNotes } from '../src/lib/noteQuery.ts'
-import { parseHashRoute, toHashRoute } from '../src/lib/notes.ts'
+import { extractLinks, indexTitle, parseHashRoute, toHashRoute } from '../src/lib/notes.ts'
+import { asRootDraft, markdownBody } from '../src/lib/markdownIndex.ts'
 
 test('旧地址和不完整标签回到首页，现有路由和带特殊字符的标签可往返', () => {
   for (const hash of ['', '#', '#/notes', '#reminders', '#unknown', '#label/', '#label/%E4%B8']) {
@@ -51,12 +52,53 @@ test('首页和旧搜索仅在有条件时搜索归档，标签、归档和回�
 
 test('关键词匹配标题、原文和标签，类型筛选区分混排任务、代码、附件和链接', () => {
   assert.deepEqual(ids(find('home', { type: 'lists' }).visibleNotes), ['active', 'old'])
-  assert.deepEqual(ids(find('home', { type: 'images' }).visibleNotes), ['link'])
+  assert.deepEqual(ids(find('home', { type: 'images' }).visibleNotes), ['top', 'link'])
   assert.deepEqual(ids(find('home', { type: 'urls', text: ' EXAMPLE ' }).visibleNotes), ['link'])
   assert.deepEqual(ids(find('home', { text: '计划' }).visibleNotes), ['active', 'old'])
   const combined = { text: '[x]', type: 'lists', label: '计划', color: 'sage' }
   assert.deepEqual(ids(find('home', combined).visibleNotes), ['active'])
   assert.deepEqual(ids(find('home', { ...combined, color: 'sand' }).visibleNotes), [])
+})
+
+test('图片筛选按 Markdown 语义识别插图，兼容旧附件，忽略代码、转义和文件链接', () => {
+  const input = [
+    make('task', { content: '> - [ ] 前 ![图](../.crow-note/assets/a.png "说明") 后' }),
+    make('ref', { content: '![图][湖面]\n\n[湖面]: images/lake.png' }),
+    make('code', { content: '`![图](image.png)`\n\n~~~md\n![图](a.png)\n~~~' }),
+    make('link', { content: '[文件](.crow-note/assets/a.png) 和 \\![图](image.png)' }),
+    make('old', { images: ['old.png'] }),
+  ]
+  assert.deepEqual(ids(queryNotes(input, { kind: 'home' }, { ...EMPTY_QUERY, type: 'images' }).visibleNotes),
+    ['task', 'ref', 'old'])
+})
+
+test('卡片不把图片和代码示例重复列为网址，无说明纯图片的目录有可读名称', () => {
+  const text = ['![湖面](https://img.example/1.png)', '`https://code.example`',
+    '[照片集](https://example.org/index)', '![图][图源]', '[图源]: https://cdn.example/image.png',
+    'https://example.com/docs', 'https://example.com/docs'].join('\n\n')
+  assert.deepEqual(extractLinks(text).map(link => link.url), ['https://example.org/index', 'https://example.com/docs'])
+  assert.equal(indexTitle(make('1', { title: '', content: '![](image.png)' })).caption, '图片')
+  assert.equal(indexTitle(make('2', { title: '', content: '![][原图]\n\n[原图]: ./image.png' })).caption, '图片')
+  const escaped = '![风景\\]图](data:image/png;base64,AAAA "外景 (上海)")'
+  assert.equal(indexTitle(make('3', { title: '', content: escaped + '\n\n正文' })).description, '风景]图 正文')
+  const sample = '![河面](./原图(2).png "傍晚")与![][山]\n\n[山]: ../hill.png'
+  assert.equal(indexTitle(make('4', { title: '', content: sample })).description, '河面与')
+})
+
+test('旧图无法完整转换时保留原值，恢复稿只改写正文中原件使用的受管链接', () => {
+  const root = '/local/Crow Note'
+  const path = root + '/a/b/file.md'
+  const images = [root + '/.crow-note/assets/1.png']
+  assert.deepEqual(markdownBody('~~~', images, root, path), { content: '~~~', images })
+  const external = [...images, '/outside/other.png']
+  assert.deepEqual(markdownBody('正文', external, root, path), { content: '正文', images: external })
+  const src = '../../.crow-note/assets/1.png'
+  const sample = '`![例子](' + src + ')`\n\n![其他](../other.png)'
+  const original = make('0', { content: sample + '\n\n![湖面](' + src + ' "月色")' })
+  assert.equal(asRootDraft(original, root, path).content, sample + '\n\n![湖面](.crow-note/assets/1.png "月色")')
+  assert.equal(asRootDraft(original, root, root + '/file.md'), original)
+  const wrapped = make('1', { content: `[![图](${src})](${src} "查看")\n\n[原图]: <${src}>` })
+  assert.equal(asRootDraft(wrapped, root, path).content, wrapped.content.replaceAll('../../', ''))
 })
 
 test('默认顺序兼容零值、负权重和同权重，显示排序保留置顶和原数组', () => {

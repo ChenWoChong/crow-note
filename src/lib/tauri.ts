@@ -175,9 +175,10 @@ export async function saveNoteImage(
   vaultPath: string,
   fileName: string,
   bytes: Uint8Array,
+  type?: string,
 ): Promise<string> {
   if (!isTauri()) {
-    const blob = new Blob([bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer])
+    const blob = new Blob([bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer], { type })
     return new Promise((resolve, reject) => {
       const reader = new FileReader()
       reader.onload = () => resolve(String(reader.result))

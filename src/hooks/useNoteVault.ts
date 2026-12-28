@@ -6,6 +6,7 @@ import { includeLabels, replaceNote, undoChange, type NoteChange } from '../lib/
 import { savePayload } from '../lib/notePayload'
 import { EMPTY_QUERY, queryNotes, sortNotes, type NoteQuery, type NoteSort } from '../lib/noteQuery'
 import { parseHashRoute, toHashRoute } from '../lib/notes'
+import { managedLink } from '../lib/markdownIndex'
 import {
   canPickVaultFolder,
   cloudApi,
@@ -390,25 +391,19 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
     if (query.label === name) updateQuery({ label: clean ?? null })
   }
 
-  const attachImageFromFile = useCallback(
-    async (file: File): Promise<string | null> => {
-      if (!vaultPath) return null
-      try {
-        const buffer = await file.arrayBuffer()
-        return await saveNoteImage(vaultPath, file.name, new Uint8Array(buffer))
-      } catch {
-        if (currentWorkspace()) setError('添加附件失败，请检查笔记库和可用空间')
-        return null
-      }
-    },
-    [currentWorkspace, vaultPath],
-  )
-
   const attachFile = async (file: File, path?: string) => {
-    const saved = await attachImageFromFile(file)
-    if (!saved || saved.startsWith('data:') || !vaultPath) return saved
-    const depth = path ? path.slice(vaultPath.length + 1).split('/').length - 1 : 0
-    return '../'.repeat(depth) + saved.slice(vaultPath.length + 1).split('/').map(encodeURIComponent).join('/')
+    if (!vaultPath || !currentWorkspace()) return null
+    try {
+      const buffer = await file.arrayBuffer()
+      const saved = await saveNoteImage(vaultPath, file.name, new Uint8Array(buffer), file.type)
+      if (!currentWorkspace()) return null
+      const href = managedLink(saved, vaultPath, path)
+      if (!href) throw new Error('无法定位库内附件')
+      return href
+    } catch {
+      if (currentWorkspace()) setError('添加附件失败，请检查笔记库和可用空间')
+      return null
+    }
   }
 
   const selectable = useCallback((note: Note) => !note.trashed && !isEditing(note.path), [isEditing])
@@ -543,6 +538,5 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
     emptyTrash,
     addLabel,
     changeLabel,
-    attachImageFromFile,
   }
 }

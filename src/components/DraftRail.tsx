@@ -1,3 +1,4 @@
+import { stripMarkdownSyntax } from '../lib/notes'
 import { isComposing } from '../lib/shortcuts'
 import { useLayoutEffect, useRef, type KeyboardEvent, type WheelEvent } from 'react'
 import type { SaveNotePayload } from '../types/note'
@@ -56,7 +57,7 @@ export function DraftRail({ cards, onSwitch }: DraftRailProps) {
     <nav className="cn-draft-rail cn-ticks" ref={rail} aria-label="切换草稿"
       onWheel={handleWheel} onKeyDown={handleKey}>
       {ordered.map((card, index) => {
-        const summary = card.title.trim() || card.content.trim() || (card.images.length ? '图片' : '空白笔记')
+        const summary = card.title.trim() || stripMarkdownSyntax(card.content) || (card.images.length || card.content.includes('![') ? '图片' : '空白笔记')
         const label = '草稿 ' + (index + 1) + ' · ' + summary.slice(0, 36)
         return (
           <button type="button" key={card.draftPosition} tabIndex={index === active ? 0 : -1}

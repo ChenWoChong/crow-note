@@ -25,7 +25,7 @@ pub(crate) fn prepare(app_data: &Path) -> io::Result<()> {
         (1900, "bookshop", &["生活", "阅读"],
          "# 巷口的二手书店\n\n老板把书架最下面的一排留给了小朋友。他说，孩子能自己挑书，就愿意在这里多待一会儿。"),
         (2850, "logo", &["设计"],
-         "# 乌鸦的侧影\n\n把羽毛的细节收掉，缩到很小时，眼睛和嘴喙之间的这道留白就很重要。"),
+         "# 乌鸦的侧影\n\n把羽毛的细节收掉，缩到很小时，眼睛和嘴喙之间的这道留白就很重要。\n\n![浅色图标](.crow-note/assets/crow.png)\n\n换到深色背景，再比较一下轮廓。\n\n![深色图标](.crow-note/assets/crow-dark.png)"),
         (13 * 1440, "writing", &["写作", "摄影/胶片"],
          "给下篇文章留一个开头。\n\n> 旧相机的最后一格胶卷，我一直舍不得按下快门。\n\n从那张没有拍下来的照片写起，试试第二人称。"),
         (39 * 1440, "reference", &["工作", "设计"],
@@ -64,10 +64,7 @@ pub(crate) fn prepare(app_data: &Path) -> io::Result<()> {
                     ),
                 ];
                 for (name, image) in icons {
-                    let asset = assets.join(name);
-                    fs::write(staging.join(&asset), image)?;
-                    note.images
-                        .push(vault.join(asset).to_string_lossy().into_owned());
+                    fs::write(staging.join(assets).join(name), image)?;
                 }
             }
             _ => {}
@@ -98,9 +95,13 @@ mod tests {
         assert!(notes.iter().all(|n| n.reminder.is_none()));
         assert!(notes.iter().any(|n| n.archived));
         assert!(notes.iter().any(|n| n.trashed));
-        assert!(notes
-            .iter()
-            .any(|n| n.images.len() == 2 && n.images.iter().all(|p| Path::new(p).is_file())));
+        let logo = notes.iter().find(|n| n.id == "demo-logo").unwrap();
+        assert!(logo.images.is_empty());
+        for file in ["crow.png", "crow-dark.png"] {
+            let relative = format!("{ASSETS_DIR}/{file}");
+            assert!(logo.content.contains(&format!("]({relative})")));
+            assert!(demo.join(relative).is_file());
+        }
         for note in notes {
             fs::remove_file(note.path).unwrap();
         }

@@ -45,13 +45,15 @@
   --cn-text-secondary: #555e69;
   --cn-text-muted: #747d88;
   --cn-link: #0b68c9;
-  /* T3 Code's Markdown palette for desktop cards and documents. */
+  /* Shared Markdown text, independent of the editor's tool density. */
+  --cn-md-size: 15px;
+  --cn-md-leading: 1.74;
   --cn-md-font: -apple-system, BlinkMacSystemFont, 'Inter Variable', 'Segoe UI', system-ui, sans-serif;
   --cn-md-mono: ui-monospace, 'SF Mono', 'SFMono-Regular', Menlo, Consolas, 'Liberation Mono', monospace;
   --cn-md-ink: oklch(21% .006 285.885);
   --cn-md-diagram-paper: var(--cn-bg);
   --cn-md-muted: oklch(55.2% .016 285.938);
-  --cn-md-link: oklch(48.8% .243 264.376);
+  --cn-md-link: var(--cn-link);
   --cn-md-line: oklch(92% .004 286.32);
   --cn-md-rule: var(--cn-md-line);
   --cn-md-code-frame: color-mix(in oklab, var(--cn-md-line) 70%, transparent);
@@ -169,7 +171,7 @@
   --cn-md-ink: oklch(97% 0 0);
   --cn-md-diagram-paper: var(--cn-md-ink);
   --cn-md-muted: oklch(70.8% 0 0);
-  --cn-md-link: oklch(70.7% .165 254.624);
+  --cn-md-link: var(--cn-link);
   --cn-md-line: rgb(255 255 255 / 8%);
   --cn-md-rule: var(--cn-md-muted);
   --cn-md-code-frame: transparent;
@@ -916,61 +918,85 @@ body,
 .cn-outline .cn-outline-trigger {
   display: flex;
   flex-direction: column;
-  align-items: center;
-  gap: 7px;
-  width: 26px;
+  align-items: flex-start;
+  width: 32px;
   max-height: 80%;
-  padding-block: 9px;
-  border-radius: var(--cn-radius-pill);
+  padding: 8px 0 8px 8px;
   pointer-events: auto;
 }
 .cn-outline-trigger i {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  height: 8px;
+  min-height: 3px;
+}
+.cn-outline-trigger i::before {
+  content: '';
   width: 8px;
   height: 2px;
-  min-height: 1px;
-  border-radius: var(--cn-radius-tool);
   background: var(--cn-text-muted);
   opacity: .32;
   transition: width 120ms ease, opacity 120ms ease;
 }
-.cn-outline-trigger i[data-active='true'] {
-  opacity: 1;
-  background: var(--cn-copy);
+.cn-outline-trigger i:has(+ i:hover)::before,
+.cn-outline-trigger i:hover + i::before {
+  width: 16px;
+  opacity: .56;
 }
-.cn-outline-trigger[aria-expanded='true'] i { width: 12px; }
-.cn-outline-trigger[aria-expanded='true'] i[data-active='true'] {
-  width: 18px;
-  background: var(--cn-strong);
+.cn-outline-trigger i:hover::before { width: 24px; opacity: .8; }
+.cn-outline-trigger i[data-active='true']::before {
+  background: var(--cn-copy);
+  opacity: 1;
+}
+.cn-outline:has(.cn-outline-panel) .cn-outline-trigger:not(:hover, :focus-visible) i { opacity: 0; }
+
+/* The page stays still while the outline covers the left margin. Fade the
+   paper at the edges so no floating card or hard cut crosses a paragraph. */
+.cn-outline-sheet {
+  position: relative;
+  display: flex;
+  max-height: min(560px, 92%);
+}
+.cn-outline-sheet::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: -44px -88px -44px -38px;
+  background: linear-gradient(to right, var(--cn-bg) calc(100% - 88px), transparent);
+  mask-image: linear-gradient(transparent, currentColor 40px, currentColor calc(100% - 40px), transparent);
+  backdrop-filter: blur(5px);
+  -webkit-backdrop-filter: blur(5px);
 }
 .cn-outline-panel {
   pointer-events: auto;
-  width: min(296px, 100cqw - 48px);
-  max-height: min(520px, 92%);
+  width: min(274px, 100cqw - 52px);
   overflow: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
-  font: 13px/1.5 var(--cn-font);
-  color: var(--cn-copy);
-  padding: 10px;
-  border: 1px solid var(--cn-divider);
-  border-radius: var(--cn-radius-panel);
-  background: var(--cn-surface);
-  box-shadow: var(--cn-shadow-popover);
+  font: 14px/22px var(--cn-font);
+  color: var(--cn-text-secondary);
 }
 .cn-outline-row {
   display: flex;
+  position: relative;
   align-items: center;
   border-inline-start: 2px solid var(--cn-border);
+  padding-inline-start: 25px;
 }
+.cn-outline-row[data-indented='true'] { padding-inline-start: 42px; }
 .cn-outline-row:has([aria-current]) {
   color: var(--cn-text);
-  font-weight: 600;
-  border-color: var(--cn-primary);
+  font-weight: 700;
 }
-.cn-outline-row:is(:hover, :focus-within) {
-  background: var(--cn-hover);
-  border-radius: 0 var(--cn-radius-tool) var(--cn-radius-tool) 0;
+.cn-outline-row:has([aria-current])::before {
+  content: '';
+  position: absolute;
+  inset: 3px auto 3px -2px;
+  width: 2px;
+  background: var(--cn-primary);
 }
+.cn-outline-row:is(:hover, :focus-within) { color: var(--cn-strong); }
 .cn-outline-row .cn-outline-fold {
   margin-left: -20px;
   width: 20px;
@@ -980,12 +1006,18 @@ body,
   place-items: center;
   color: var(--cn-text-muted);
 }
-.cn-outline-fold[aria-expanded='true'] svg { transform: rotate(90deg); }
+.cn-outline-fold::before {
+  content: '';
+  border: 4px solid transparent;
+  border-right: none;
+  border-left: 5px solid currentColor;
+}
+.cn-outline-fold[aria-expanded='true']::before { transform: rotate(90deg); }
 .cn-outline-row .cn-outline-link {
   flex: 1;
   height: 28px;
   min-width: 0;
-  padding-inline: 2px 8px;
+  padding-inline-end: 8px;
   color: inherit;
   text-align: left;
   overflow: hidden;
@@ -1336,6 +1368,10 @@ body,
   gap: 6px;
 }
 
+.cn-composer-tools .cn-note-toolbar-actions > [data-slot='button']:not(:hover, :focus-visible, .is-active, .is-pinned) {
+  color: var(--cn-text-muted);
+}
+
 .cn-composer-body {
   flex: 1 1 auto;
   min-height: 0;
@@ -1514,10 +1550,10 @@ body,
 
 .is-inline .cn-format-bar {
   top: 40px;
-  flex-wrap: nowrap;
-  overflow-x: auto;
-  padding-inline: 8px;
+  overflow: visible;
+  background-color: inherit;
 }
+.is-inline .cn-format-bar:has(.cn-format-popover) { z-index: 4; }
 
 .cn-document-title {
   display: grid;
@@ -1572,12 +1608,11 @@ body,
   overflow: hidden;
 }
 
-.cn-note-image,
-.cn-card-image {
+.cn-note-image {
   display: block;
   width: 100%;
   max-height: 240px;
-  object-fit: cover;
+  object-fit: contain;
 }
 
 .cn-image-remove {
@@ -1629,7 +1664,7 @@ body,
 
 .cn-milkdown-host .milkdown .crepe-placeholder::before {
   color: var(--cn-text-secondary);
-  font-size: 14px;
+  font-size: var(--cn-md-size);
   font-style: normal;
 }
 
@@ -1804,10 +1839,6 @@ body,
   overflow-wrap: anywhere;
 }
 
-:is(.cn-card, .is-inline)[data-expanded='true'] .cn-card-image {
-  max-height: none;
-}
-
 .cn-card-editing {
   color: var(--cn-strong);
   margin-bottom: 6px;
@@ -1914,23 +1945,7 @@ body,
   stroke-width: 2;
 }
 
-.cn-card-pin:has(~ .cn-card-images) {
-  isolation: isolate;
-}
-
-.cn-card-pin:has(~ .cn-card-images)::before {
-  content: '';
-  position: absolute;
-  inset: 4px;
-  z-index: -1;
-  background: color-mix(in srgb, var(--cn-surface) 92%, transparent);
-  border-radius: 50%;
-}
-
-.cn-card-images {
-  overflow: hidden;
-  border-radius: var(--cn-radius-panel) var(--cn-radius-panel) 0 0;
-}
+.cn-card > .cn-note-images { margin: 4px 18px 8px; }
 
 .cn-card-inner {
   padding: 17px 18px 5px;
@@ -2804,7 +2819,8 @@ body,
 
 /* Keep Crepe's floating selection and link tools below the fixed menus. */
 .cn-editor-page .cn-document { isolation: isolate; }
-.cn-editor-page:has(.cn-format-popover) .milkdown-toolbar { visibility: hidden; }
+:is(.cn-editor-page, .cn-composer-expanded):has(.cn-format-popover) .milkdown-toolbar,
+body:has(.cn-caret-menu) .milkdown-toolbar { visibility: hidden; }
 
 .cn-document-header,
 .cn-document-toolbar {
@@ -2812,6 +2828,10 @@ body,
   flex: none;
   background: var(--cn-bg);
   border-bottom: 1px solid var(--cn-divider);
+}
+.cn-composer-wrap:not(.is-page) .cn-document-toolbar {
+  border-top: 1px solid var(--cn-soft-line);
+  background: inherit;
 }
 
 .cn-document-header {
@@ -2968,16 +2988,48 @@ body,
   color: var(--cn-text);
 }
 .cn-format-popover[data-panel='heading'] .cn-menu-item { justify-content: space-between; }
-.cn-format-popover form { display: flex; padding: 4px 10px; gap: 8px; }
-.cn-format-popover input {
-  width: min(235px, 60cqw);
-  border: 1px solid var(--cn-edge);
-  border-radius: var(--cn-radius-pill);
-  background: var(--cn-bg);
+.cn-format-popover[data-panel='insert'], .cn-caret-menu {
+  width: 222px;
+  color: var(--cn-copy);
+}
+.cn-caret-menu {
+  position: fixed;
+  z-index: 110;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  font: 14px/1.4 var(--cn-font);
+}
+.cn-caret-menu:has(form) { width: min(288px, 90vw); }
+.cn-caret-menu form { display: grid; padding: 6px 12px; gap: 10px; }
+.cn-caret-menu form button { justify-self: end; }
+.cn-insert-search {
+  display: flex;
+  position: sticky;
+  top: 0;
+  background: var(--cn-surface);
+  align-items: center;
+  padding: 0 14px 4px;
+  border-bottom: 1px solid var(--cn-divider);
+  margin-bottom: 4px;
+  gap: 7px;
+  color: var(--cn-text-muted);
+}
+.cn-insert-search input {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  box-shadow: none;
   color: var(--cn-text);
-  font: 14px var(--cn-font);
-  padding-inline: 8px;
-  outline-color: var(--cn-primary);
+  height: 32px;
+}
+.cn-insert-options { max-height: min(310px, 45vh); overflow-y: auto; overscroll-behavior: contain; }
+.cn-insert-options .cn-menu-item { padding: 6px 10px; height: 34px; font-size: 14px; }
+.cn-insert-options .cn-menu-item[data-active='true'] { background: var(--cn-hover); }
+.cn-insert-options .cn-menu-item svg { color: var(--cn-text-secondary); }
+.cn-insert-options .cn-menu-item span {
+  margin-inline-start: auto;
+  color: var(--cn-text-muted);
+  font-size: 12px;
 }
 
 .cn-editor-page :is(.cn-modal-scroll, .cn-composer-body) {
@@ -2991,8 +3043,8 @@ body,
 
 .cn-editor-page .cn-document-title {
   font-size: 36px;
-  line-height: 52px;
-  font-weight: 650;
+  line-height: 50px;
+  font-weight: 700;
   letter-spacing: -.7px;
   margin: 0 0 22px;
 }
@@ -3037,7 +3089,7 @@ body,
 }
 
 .cn-milkdown-host.cn-markdown .milkdown .ProseMirror {
-  font: 400 var(--cn-md-size, .875rem)/1.625 var(--cn-md-font);
+  font: 400 var(--cn-md-size)/var(--cn-md-leading) var(--cn-md-font);
   /* Use system glyph metrics for mixed CJK/Latin text. Keep the page's lang. */
   -webkit-locale: auto;
   letter-spacing: normal;
@@ -3046,18 +3098,20 @@ body,
   overflow-wrap: anywhere;
   word-break: break-word;
 
-  :where(p, ul[data-spread], ol, blockquote, .milkdown-table-block, .milkdown-code-block, .milkdown-image-block) {
-    margin: .65rem 0;
-  }
+  :where(p) { margin: 5px 0; }
+  :where(ul[data-spread], ol, blockquote, .milkdown-table-block, .milkdown-code-block) { margin: 10px 0; }
   :is(h1, h2, h3, h4, h5, h6) {
-    margin: 1.25rem 0 .5rem;
+    margin: 16px 0 5px;
     padding: 0;
     color: var(--cn-md-ink);
-    font: 600 var(--cn-md-size, .875rem)/1.3 var(--cn-md-font);
+    font: 650 var(--cn-md-size)/1.4 var(--cn-md-font);
+    overflow-wrap: anywhere;
   }
-  h1 { font-size: calc(var(--cn-md-size, .875rem) + .375rem); }
-  h2 { font-size: calc(var(--cn-md-size, .875rem) + .25rem); }
-  h3 { font-size: calc(var(--cn-md-size, .875rem) + .125rem); }
+  h1 { font-size: 28px; line-height: 38px; margin-top: 24px; }
+  h2 { font-size: 24px; line-height: 32px; margin-top: 21px; }
+  h3 { font-size: 20px; }
+  h4 { font-size: 18px; }
+  h5 { font-size: 16px; }
   h6 { color: var(--cn-md-muted); }
   strong { font-weight: 700; }
   :not(pre) > code {
@@ -3093,15 +3147,59 @@ body,
     border-inline-start: 2px solid color-mix(in srgb, currentColor 35%, transparent);
   }
   blockquote::before { content: none; }
-  .milkdown-image-block > .image-wrapper {
-    margin-inline: 0;
-    min-width: 0;
+  .cn-md-image {
+    position: relative;
+    display: inline-block;
     max-width: 100%;
-    img { min-height: 0; object-fit: contain; }
+    vertical-align: middle;
+    line-height: 0;
+    border-radius: var(--cn-radius-tool);
+    img {
+      display: block;
+      height: auto;
+      max-width: 100%;
+      border-radius: inherit;
+      cursor: zoom-in;
+      line-height: 1.5;
+    }
+    img:focus-visible {
+      outline: 2px solid var(--cn-primary);
+      outline-offset: 1px;
+    }
   }
-  /* Crepe paints the selection over the image after the first click. */
-  .milkdown-image-block.selected > .image-wrapper::before { pointer-events: none; }
-  img { max-width: min(100%, 30rem); max-height: 30rem; border-radius: 0; }
+  &:focus-within .cn-md-image.ProseMirror-selectednode {
+    outline: 2px solid var(--cn-primary);
+    outline-offset: 1px;
+  }
+  &:not(:focus-within) .cn-md-image.ProseMirror-selectednode {
+    outline: none;
+    background: transparent;
+  }
+  &[contenteditable='true'] .cn-md-image img { cursor: default; }
+  .cn-image-tools {
+    position: absolute;
+    inset: 6px 6px auto auto;
+    display: flex;
+    padding: 2px;
+    background: var(--cn-surface);
+    box-shadow: var(--cn-shadow-popover);
+    border-radius: var(--cn-radius-pill);
+    line-height: 1;
+    user-select: none;
+    button { color: var(--cn-copy); }
+    button:last-child:hover { color: var(--cn-danger); }
+    svg { width: 15px; height: 15px; }
+  }
+  .cn-md-image:not(:hover, :focus-within, :has([aria-expanded='true'])) .cn-image-tools {
+    opacity: 0;
+    pointer-events: none;
+  }
+  &:focus-within .cn-md-image.ProseMirror-selectednode .cn-image-tools {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .cn-md-image[data-small] .cn-image-tools { inset: auto auto 100% 0; }
+  & > :first-child .cn-md-image[data-small] .cn-image-tools { inset: 100% auto auto 0; }
   hr {
     height: 1px;
     margin: 0;
@@ -3111,6 +3209,7 @@ body,
 
   /* The checkbox sits in the marker gutter and shares the first line's baseline. */
   :is(ul[data-spread], ol) { padding-inline-start: 1.25rem; }
+  :is(ul, ol):has(> .cn-md-task) { padding-inline-start: max(30px, var(--cn-md-list-gutter, 0px)); }
   ul[data-spread] { list-style-type: disc; }
   ul ul[data-spread] { list-style-type: circle; }
   ul ul ul[data-spread] { list-style-type: square; }
@@ -3141,7 +3240,7 @@ body,
     position: absolute;
     inset: 0 auto auto -1.4rem;
     width: 1.35rem;
-    height: 1.625em;
+    height: calc(var(--cn-md-leading) * 1em);
     place-items: center;
     padding: 0;
     background: transparent;
@@ -3151,8 +3250,8 @@ body,
     &::before {
       content: '';
       box-sizing: border-box;
-      width: 15px;
-      height: 15px;
+      width: 16px;
+      height: 16px;
       border-radius: var(--cn-radius-tool);
       border: 1px solid var(--cn-edge);
     }
@@ -3208,7 +3307,7 @@ body,
 }
 
 /* Black labels in transparent SVG diagrams need a light surface at any zoom. */
-:is(.cn-markdown .milkdown-image-block, .cn-app:has(.cn-markdown) + .cn-preview .cn-preview-frame, .cn-ios-gallery)
+:is(.cn-markdown .cn-md-image, .cn-app:has(.cn-markdown) + .cn-preview .cn-preview-frame, .cn-ios-gallery)
   img:is([src$='.svg' i], [src*='.svg?' i], [src*='.svg#' i], [src^='data:image/svg+xml' i]) {
   background: var(--cn-md-diagram-paper);
   border-radius: var(--cn-radius-panel);
@@ -3225,11 +3324,39 @@ body,
     position: relative;
     inset: auto;
     gap: 4px;
-    height: 30px;
-    padding: 6px 6px 0 12px;
+    height: 26px;
+    padding: 3px 6px 0 12px;
     color: color-mix(in srgb, var(--cn-md-ink) 72%, transparent);
   }
-  .tools > :is(.language-button, .language-picker, .tools-button-group), .cm-gutters { display: none; }
+  .tools > :is(.language-button, .language-picker, .tools-button-group) { display: none; }
+  .cm-foldGutter { display: none !important; }
+  .cm-gutters {
+    color: var(--cn-md-muted);
+    background: transparent;
+    border: 0;
+  }
+  &[data-nowrap] .cm-gutters { background: var(--cn-bg); }
+  .cm-lineNumbers .cm-gutterElement {
+    min-width: 2.4em;
+    padding: 0 8px;
+    background: transparent;
+    font-variant-numeric: tabular-nums;
+  }
+  .tools:has(.cn-code-language[title='Text']) {
+    position: absolute;
+    inset: auto 0 100% auto;
+    z-index: 1;
+    padding: 2px 4px 2px 8px;
+    gap: 12px;
+    height: 28px;
+    background: var(--cn-surface);
+    border-radius: var(--cn-radius-tool);
+    box-shadow: var(--cn-shadow-popover);
+  }
+  &:not(:hover, :focus-within) .tools:has(.cn-code-language[title='Text']:not([aria-expanded='true'])) {
+    opacity: 0;
+    pointer-events: none;
+  }
   .tools .cn-code-language {
     display: flex;
     align-items: center;
@@ -3269,13 +3396,14 @@ body,
   .cm-editor, .cm-activeLine { background: transparent; }
   .cm-editor, .milkdown-code-block-placeholder { color: var(--cn-md-code-ink); }
   .cm-scroller, .milkdown-code-block-placeholder {
-    font: 400 13px/1.375 var(--cn-md-mono);
+    font: 400 14px/1.5 var(--cn-md-mono);
     scrollbar-width: thin;
   }
-  .cm-content { padding-block: .8rem; }
-  .cm-line { padding-inline: .9rem; }
+  .cm-content { padding-block: 6px 10px; }
+  &:has(.cn-code-language[title='Text']) .cm-content { padding-block: 9px; }
+  .cm-line { padding-inline: 10px 14px; }
   .milkdown-code-block-placeholder {
-    padding: calc(.8rem + 30px) .9rem .8rem;
+    padding: 32px 14px 10px 44px;
     background: none;
     code { font: inherit; background: none; color: inherit; }
   }
@@ -3321,6 +3449,14 @@ body,
 .cn-markdown .milkdown-table-block > .cn-markdown-actions { margin: 2px -4px 0; }
 
 .cn-markdown-positioner { z-index: 110; }
+.cn-image-details form {
+  display: grid;
+  gap: 12px;
+  width: 248px;
+  padding: 8px;
+  label { display: grid; gap: 4px; color: var(--cn-text-secondary); }
+  button { justify-self: end; }
+}
 .cn-markdown-positioner .cn-popover {
   position: relative;
   inset: auto;
@@ -3530,6 +3666,7 @@ body,
 
 .cn-ios {
   --cn-md-size: 1rem;
+  --cn-md-leading: 1.625;
   --cn-radius-panel: 10px;
   --cn-radius-modal: 16px;
   --cn-radius-pill: 7px;

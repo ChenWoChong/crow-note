@@ -1,5 +1,6 @@
 import { convertFileSrc, isTauri } from '@tauri-apps/api/core'
 import { APP_NAME } from './brand.ts'
+import { imageSummarySource, markdownLinks, noteContainsImages } from './markdownIndex.ts'
 import type { NoteColorId, Note, AppRoute, SaveNotePayload } from '../types/note'
 
 export const NOTE_COLORS: { id: NoteColorId; label: string }[] = [
@@ -72,7 +73,7 @@ interface LinkPreview {
 }
 
 export function extractLinks(text: string): LinkPreview[] {
-  const matches = text.match(/https?:\/\/[^\s)>"'\]`]+/g) ?? []
+  const matches = markdownLinks(text)
   const seen = new Set<string>()
   const result: LinkPreview[] = []
   for (const raw of matches) {
@@ -100,11 +101,10 @@ export function noteContainsUrl(note: Note): boolean {
 }
 
 export function stripMarkdownSyntax(markdown: string): string {
-  return markdown
+  return imageSummarySource(markdown)
     .replace(/^#{1,6}\s+/gm, '')
     .replace(/^\s*[-*+]\s+\[[ xX]\]\s*/gm, '')
     .replace(/<\/?u>/gi, '')
-    .replace(/!\[([^\]]*)\]\([^)]+\)/g, '$1')
     .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
     .replace(/`{1,3}([^`]+)`{1,3}/g, '$1')
     .replace(/(\*\*|__|\*|_|~~)/g, '')
@@ -114,7 +114,7 @@ export function stripMarkdownSyntax(markdown: string): string {
 export function indexTitle(note: Note) {
   const title = note.title.trim()
   const summary = title || stripMarkdownSyntax(note.content).replace(/\s+/g, ' ')
-  const fallback = note.images.length ? '图片' : note.fileName
+  const fallback = !summary && noteContainsImages(note) ? '图片' : note.fileName
   const caption = title || (summary ? `${summary.match(/^.{1,5}/u)?.[0]}...` : fallback)
   return { caption, description: summary.slice(0, 100) || caption }
 }
@@ -143,12 +143,22 @@ export function formatEditedTime(timestamp: number): string {
 }
 
 // Only rewrite the rendered URL. The Markdown serializer keeps the original relative link.
-export function resolveMarkdownImage(url: string, notePath?: string): string {
-  if (!notePath || !isTauri() || /^(?:[a-z][a-z0-9+.-]*:|\/)/i.test(url)) return url
-  const directory = notePath.slice(0, notePath.lastIndexOf('/'))
+export function resolveMarkdownImage(url: string, notePath?: string, vaultPath?: string | null): string {
+  if (!isTauri() || /^(?:[a-z][a-z0-9+.-]*:|[/\\])/i.test(url)) return url
+  const directory = notePath ? notePath.slice(0, notePath.lastIndexOf('/')) : vaultPath
+  if (!directory) return url
   try {
     const relative = decodeURIComponent(url.split(/[?#]/)[0])
-    if (!relative || relative.split('/').includes('..')) return url
+    if (!relative || /^[/\\]/.test(relative) || /[\\\0]/.test(relative)) return url
+    if (relative.split('/').includes('..')) {
+      // A nested note may point back to this vault's managed asset folder only.
+      if (!vaultPath || !directory.startsWith(vaultPath + '/')) return url
+      const depth = directory.slice(vaultPath.length + 1).split('/').length
+      const prefix = '../'.repeat(depth)
+      const asset = relative.slice(prefix.length)
+      if (!relative.startsWith(prefix) || !/^\.crow-note\/assets\/[^./][^/]*$/.test(asset)) return url
+      return convertFileSrc(vaultPath + '/' + asset)
+    }
     return convertFileSrc(directory + '/' + relative.replace(/^\.\//, ''))
   } catch {
     return url

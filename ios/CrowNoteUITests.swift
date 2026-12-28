@@ -104,6 +104,27 @@ final class CrowNoteUITests: XCTestCase {
         XCTAssertTrue(entry.waitForExistence(timeout: 5))
     }
 
+    func testInlinePictures() {
+        let note = control("乌鸦的侧影")
+        for _ in 0..<9 {
+            if note.exists && note.isHittable { break }
+            app.swipeUp()
+        }
+        tap("乌鸦的侧影")
+        let picture = control("预览图片 浅色图标")
+        XCTAssertTrue(picture.waitForExistence(timeout: 8))
+        XCTAssertGreaterThan(picture.frame.height, 100)
+        capture("InlinePictures")
+        picture.tap()
+        tap("下一张")
+        XCTAssertTrue(control("上一张").isEnabled)
+        XCTAssertFalse(control("下一张").isEnabled)
+        tap("关闭")
+        XCTAssertFalse(app.keyboards.firstMatch.exists)
+        tap("返回笔记")
+        XCTAssertTrue(entry.waitForExistence(timeout: 5))
+    }
+
     func testBottomOfFeed() {
         let last = app.buttons.matching(NSPredicate(format: "label CONTAINS '手冲记录'")).firstMatch
         XCTAssertTrue(last.waitForExistence(timeout: 5))

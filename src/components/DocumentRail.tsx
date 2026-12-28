@@ -1,4 +1,3 @@
-import { ChevronRight } from 'lucide-react'
 import { useEffect, useId, useLayoutEffect, useRef, type RefObject } from 'react'
 import { useDocumentOutline } from '../hooks/useDocumentOutline'
 import { isComposing } from '../lib/shortcuts'
@@ -85,19 +84,17 @@ export function DocumentRail({ scroll }: { scroll: RefObject<HTMLDivElement | nu
         }}>
         {Array.from({ length: tickCount }, (_, index) => <i key={index} data-active={index === tick} />)}
       </button>
-      {open && (
+      {open && <div className="cn-outline-sheet">
         <div className="cn-outline-panel" ref={panel} id={panelId}>
           {sections.map((section, i) => {
             if (!visible[i]) return null
             const parent = sections[i + 1]?.parent === i
             const collapsed = folded.has(section.element)
             return (
-              <div key={i} className="cn-outline-row" style={{ paddingInlineStart: 20 + section.depth * 16 }}>
+              <div key={i} className="cn-outline-row" data-indented={section.indented}>
                 {parent && <button type="button" className="cn-outline-fold" tabIndex={-1}
                   aria-label={(collapsed ? '展开 ' : '收起 ') + section.title}
-                  aria-expanded={!collapsed} onClick={() => fold(section.element)}>
-                  <ChevronRight size={13} />
-                </button>}
+                  aria-expanded={!collapsed} onClick={() => fold(section.element)} />}
                 <button type="button" className="cn-outline-link" title={section.title}
                   tabIndex={-1} aria-current={current === i ? 'location' : undefined}
                   onClick={() => jump(section, i)}>
@@ -107,7 +104,7 @@ export function DocumentRail({ scroll }: { scroll: RefObject<HTMLDivElement | nu
             )
           })}
         </div>
-      )}
+      </div>}
     </nav>
   )
 }

@@ -1,10 +1,12 @@
-import { PreviewImage } from './previewImageContext'
+import { MarkdownVault, PreviewImage } from './previewImageContext'
 import { MarkdownTools } from './MarkdownTools'
+import { slashQuery } from './formatTools'
+import { CaretPopover, type CaretMenu } from './InsertMenu'
 import { orderedListAttrs } from '../lib/markdown'
 import { markdownCodeConfig } from '../lib/markdownCode'
 import type { DraftPlace } from '../hooks/useCardDrafts'
 import { adjacentTask, pasteTasks, stepTask, taskInput, taskKey, taskListPlugins, toggleTasks, type ChangeTask } from '../lib/markdownTasks'
-import { imageBlockSchema } from '@milkdown/kit/component/image-block'
+import { attachmentAnchor, prepareAttachment, type DropPoint } from '../lib/markdownAttachments'
 import { Crepe } from '@milkdown/crepe'
 import '@milkdown/crepe/theme/common/style.css'
 import {
@@ -17,8 +19,10 @@ import {
 } from '@milkdown/kit/core'
 import { redoCommand, undoCommand } from '@milkdown/kit/plugin/history'
 import { trailingConfig } from '@milkdown/kit/plugin/trailing'
+import { uploadConfig } from '@milkdown/kit/plugin/upload'
 import {
   createCodeBlockCommand,
+  imageSchema,
   insertHrCommand,
   linkAttr,
   liftListItemCommand,
@@ -40,7 +44,7 @@ import { emptyGap, nativeCaret, noteDocument } from '../lib/nativeCaret'
 import { Plugin, Selection, TextSelection, type EditorState } from '@milkdown/kit/prose/state'
 import type { EditorView } from '@milkdown/kit/prose/view'
 import { resolveMarkdownImage } from '../lib/notes'
-import { $prose, $command, $markSchema, $remark, callCommand } from '@milkdown/kit/utils'
+import { $view, $prose, $command, $markSchema, $remark, callCommand } from '@milkdown/kit/utils'
 import {
   forwardRef,
   useCallback,
@@ -49,6 +53,7 @@ import {
   useImperativeHandle,
   useLayoutEffect,
   useRef,
+  useState,
   type KeyboardEvent as ReactKeyboardEvent,
 } from 'react'
 import { hasPrimaryModifier, isComposing } from '../lib/shortcuts'
@@ -107,10 +112,11 @@ function readFormat(state: EditorState): EditorFormat {
 export interface NoteEditorHandle {
   selection: () => DraftPlace['selection']
   exec: (action: NoteFormatAction) => void
-  insertLink: (text: string, href: string) => void
+  openLink: () => void
+  prepareAttachment: (point?: DropPoint) => ReturnType<typeof prepareAttachment> | undefined
   undo: () => void
   redo: () => void
-  focus: () => void
+  focus: (edge?: 'start' | 'end') => void
 }
 
 interface NoteMilkdownProps {
@@ -125,6 +131,7 @@ interface NoteMilkdownProps {
   readOnly?: boolean
   onChange: (markdown: string) => void
   onFormatChange?: (format: EditorFormat) => void
+  insert?: { onImage: () => void, onFile: () => void }
 }
 
 const underlineSchema = $markSchema('underline', () => ({
@@ -200,10 +207,9 @@ const remarkUnderline = $remark('underline', () => () => (tree) => {
 // Scrolling past a note must not contact a third-party image server.
 // Keep source offsets intact for task toggles, including after an image.
 function previewMedia(node: MdAstNode) {
-  if ((node.type === 'image-block' || node.type === 'image') && node.url && !isLocalImage(node.url)) {
+  if (node.type === 'image' && node.url && !isLocalImage(node.url)) {
     const text = { type: 'text', value: `〔图片 · ${node.alt || '打开全文查看'}〕` }
-    if (node.type === 'image') Object.assign(node, text)
-    else Object.assign(node, { type: 'paragraph', children: [text] })
+    Object.assign(node, text)
     return
   }
   node.children?.forEach(previewMedia)
@@ -251,10 +257,12 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
       onToggleTask,
       onChange,
       onFormatChange,
+      insert,
     },
     ref,
   ) {
     const preview = useContext(PreviewImage)
+    const vaultPath = useContext(MarkdownVault)
     const toggleRef = useRef(onToggleTask)
     const canToggle = Boolean(onToggleTask)
     const containerRef = useRef<HTMLDivElement>(null)
@@ -266,6 +274,8 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
     const versionRef = useRef(externalVersion)
     const applying = useRef(false)
     const notePathRef = useRef(notePath)
+    const [menu, setMenu] = useState<CaretMenu | null>(null)
+    const closeMenu = useCallback(() => setMenu(null), [])
 
     // A new document acquires its path on first save. Keep its cursor and undo history.
     useEffect(() => {
@@ -392,6 +402,7 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
         defaultValue,
         features: {
           [Crepe.Feature.BlockEdit]: false,
+          [Crepe.Feature.ImageBlock]: false,
           [Crepe.Feature.ListItem]: false,
           [Crepe.Feature.Cursor]: false,
           [Crepe.Feature.TopBar]: false,
@@ -399,6 +410,7 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
           [Crepe.Feature.LinkTooltip]: !mobile,
         },
         featureConfigs: {
+          [Crepe.Feature.LinkTooltip]: { inputPlaceholder: '粘贴链接地址' },
           [Crepe.Feature.CodeMirror]: {
             searchPlaceholder: '搜索语言',
             noResultText: '没有匹配的语言',
@@ -419,12 +431,6 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
               })
             },
           },
-          [Crepe.Feature.ImageBlock]: {
-            proxyDomURL: url => mobile && readOnly && !isLocalImage(url) ? '' : resolveMarkdownImage(url, notePathRef.current),
-            // T3 bounds Markdown media to 30rem on both axes. Crepe uses this
-            // same intrinsic size for its resize handle and relative ratios.
-            maxWidth: 480, maxHeight: 480,
-          },
           [Crepe.Feature.Placeholder]: {
             text: placeholder,
             mode: 'doc',
@@ -435,6 +441,9 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
       crepe.editor
         .config((ctx) => {
           ctx.set(orderedListAttr.key, orderedListAttrs)
+          // The vault handles file events in capture. Crepe's fallback would
+          // otherwise write session-only blob: URLs into the Markdown.
+          ctx.update(uploadConfig.key, config => ({ ...config, uploader: async () => [] }))
           if (readOnly) {
             ctx.set(linkAttr.key, () => ({ target: '_blank', rel: 'noreferrer' }))
             // A preview has no caret. Omit the editing line after a list or code block.
@@ -446,42 +455,6 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
               },
             }))
           }
-          // Crepe stores its resize ratio in the Markdown alt field. Keep author text
-          // separate so that editing a paragraph cannot replace it with "1.00".
-          ctx.update(imageBlockSchema.key, (base) => (context) => {
-            const schema = base(context)
-            return {
-              ...schema,
-              attrs: { ...schema.attrs, alt: { default: '' } },
-              parseMarkdown: {
-                ...schema.parseMarkdown,
-                runner(state, node, type) {
-                  const alt = String(node.alt ?? '')
-                  const ratio = Number(alt)
-                  state.addNode(type, {
-                    src: node.url,
-                    caption: node.title ?? '',
-                    alt,
-                    ratio: Number.isFinite(ratio) && ratio > 0 && ratio <= 1 ? ratio : 1,
-                  })
-                },
-              },
-              toMarkdown: {
-                ...schema.toMarkdown,
-                runner(state, node) {
-                  const { alt, ratio, caption, src } = node.attrs
-                  const resized = ratio !== 1 && (!alt || Number(alt) > 0)
-                  state.openNode('paragraph')
-                  state.addNode('image', undefined, undefined, {
-                    title: caption,
-                    url: src,
-                    alt: resized ? ratio.toFixed(2) : alt,
-                  })
-                  state.closeNode()
-                },
-              },
-            }
-          })
           ctx.update(remarkStringifyOptionsCtx, (prev) => ({
             ...prev,
             handlers: {
@@ -505,7 +478,42 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
 
       crepe.editor.use(taskListPlugins(mobile, canToggle ? toggle => toggleRef.current?.(toggle) : undefined))
       if (mobile && readOnly) crepe.editor.use(offlineImages)
-      if (!readOnly) crepe.editor.use(nativeCaret)
+      // Keep the CommonMark image node, including its alt text, in every surface.
+      // Only its DOM view gets a WebView URL. Clipboard and Markdown keep the source.
+      crepe.editor.use($view(imageSchema.node, () => node => {
+        const dom = document.createElement('span')
+        dom.className = 'cn-md-image'
+        const img = document.createElement('img')
+        img.alt = node.attrs.alt ?? ''
+        // Keep the centre clear for selection and double-click preview. A
+        // wide panorama can become short when the document column narrows.
+        const size = !readOnly && !mobile ? new ResizeObserver(([{ contentRect }]) => {
+          dom.toggleAttribute('data-small', contentRect.width < 100 || contentRect.height < 80)
+        }) : null
+        size?.observe(img)
+        if (node.attrs.title) img.title = node.attrs.title
+        if (node.attrs.src && !(mobile && readOnly && !isLocalImage(node.attrs.src))) {
+          img.src = resolveMarkdownImage(node.attrs.src, notePathRef.current, vaultPath)
+        }
+        if ((readOnly || mobile) && img.src && !node.marks.some(mark => mark.type.name === 'link')) {
+          img.tabIndex = 0
+          img.setAttribute('role', 'button')
+          img.setAttribute('aria-label', img.alt ? '预览图片 ' + img.alt : '预览图片')
+          img.onkeydown = event => {
+            if (event.key !== 'Enter' && event.key !== ' ') return
+            event.stopPropagation()
+            event.preventDefault()
+            img.click()
+          }
+        }
+        dom.append(img)
+        return {
+          dom,
+          stopEvent: event => Boolean((event.target as Element).closest('.cn-image-tools')),
+          destroy: () => size?.disconnect(),
+        }
+      }))
+      if (!readOnly) crepe.editor.use(nativeCaret).use(attachmentAnchor)
       crepe.setReadonly(readOnly)
 
       // Inline cards scroll with the grid. The formatting bar can be toggled
@@ -530,6 +538,13 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
       crepe.editor.use($prose((ctx) => new Plugin({
         props: {
           ...(history && { scrollThreshold: inset, scrollMargin: inset }),
+          // A selected inline image cannot form a document by itself. Wrap
+          // it for the plain-text clipboard only, leaving HTML copy intact.
+          clipboardTextSerializer({ content }, { state: { schema } }) {
+            if (!content.firstChild?.isInline || !content.content.some(n => n.type === schema.nodes.image)) return ''
+            const paragraph = schema.nodes.paragraph.create(null, content)
+            return ctx.get(serializerCtx)(schema.topNodeType.create(null, paragraph)).trimEnd()
+          },
           // Let the browser select read-only text. ProseMirror otherwise
           // interprets the second card click as a word-selection gesture.
           handleDOMEvents: readOnly ? { mousedown: () => true } : mobile ? { beforeinput: taskInput } : {},
@@ -540,6 +555,11 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
             update(view, previous) {
               if (disposed || readOnly || view.state === previous) return
               syncFormat(view.state)
+              if (!mobile && initialized && !applying.current && view.hasFocus()) {
+                const query = slashQuery(view)
+                if (query !== null && view.state.doc !== previous.doc) setMenu({ view, query })
+                else if (query === null) setMenu(null)
+              }
               if (!initialized || applying.current || view.state.doc === previous.doc) return
               const doc = noteDocument(view.state)
               if (!doc.eq(noteDocument(previous))) onChangeRef.current(ctx.get(serializerCtx)(doc))
@@ -614,7 +634,7 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
         crepeRef.current = null
         void crepe.destroy()
       }
-    }, [autoFocus, mobile, canToggle, placeholder, readOnly, runAction])
+    }, [autoFocus, mobile, canToggle, placeholder, readOnly, runAction, vaultPath])
 
     useImperativeHandle(ref, () => ({
       selection() {
@@ -640,14 +660,17 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
         })
       },
       exec: runAction,
-      insertLink(text, href) {
-        crepeRef.current?.editor.action((ctx) => {
+      prepareAttachment(point) {
+        const editor = crepeRef.current?.editor
+        if (readOnly || editor?.status !== EditorStatus.Created) return
+        return editor.action(ctx => prepareAttachment(ctx.get(editorViewCtx), ctx.get(serializerCtx), point))
+      },
+      openLink() {
+        if (readOnly || crepeRef.current?.editor.status !== EditorStatus.Created) return
+        crepeRef.current.editor.action(ctx => {
           const view = ctx.get(editorViewCtx)
-          const { schema, tr, selection } = view.state
-          const link = schema.marks.link.create({ href })
-          if (!text && !selection.empty) tr.addMark(selection.from, selection.to, link)
-          else tr.replaceSelectionWith(schema.text(text || href, [link]), false)
-          view.dispatch(tr.scrollIntoView())
+          view.dispatch(view.state.tr.scrollIntoView())
+          setMenu({ view, query: null })
         })
       },
       undo() {
@@ -668,14 +691,22 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
           // Ignore when history is empty
         }
       },
-      focus() {
-        const editable = containerRef.current?.querySelector<HTMLElement>('.ProseMirror')
-        editable?.focus()
+      focus(edge) {
+        const editor = crepeRef.current?.editor
+        if (readOnly || editor?.status !== EditorStatus.Created) return
+        editor.action(ctx => {
+          const view = ctx.get(editorViewCtx)
+          if (edge) {
+            const selection = edge === 'start' ? Selection.atStart(view.state.doc) : Selection.atEnd(view.state.doc)
+            view.dispatch(view.state.tr.setSelection(selection).scrollIntoView())
+          }
+          view.focus()
+        })
       },
-    }), [runAction])
+    }), [runAction, readOnly])
 
     const handleKeyDownCapture = (event: ReactKeyboardEvent<HTMLDivElement>) => {
-      if (readOnly || isComposing(event.nativeEvent)) return
+      if (readOnly || isComposing(event.nativeEvent) || (event.target as Element).closest('.cn-popover')) return
       // CodeMirror owns its shortcuts. Applying a paragraph command here
       // replaces the enclosing code block, including its language and spacing.
       if ((event.target as Element).closest('.cm-editor')) return
@@ -733,8 +764,14 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
         <div
           ref={containerRef}
           className="cn-milkdown-host cn-markdown"
+          onClick={event => {
+            if (!mobile && readOnly && event.target instanceof HTMLImageElement && event.target.src && !event.target.closest('a')) {
+              event.stopPropagation()
+              preview(event.target.src)
+            }
+          }}
           onDoubleClick={event => {
-            if (event.target instanceof HTMLImageElement && !event.target.closest('a')) {
+            if (!mobile && !readOnly && event.target instanceof HTMLImageElement && event.target.src && !event.target.closest('a')) {
               event.stopPropagation()
               preview(event.target.src)
             }
@@ -752,6 +789,17 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
           }}
         />
         {!mobile && <MarkdownTools host={containerRef} editor={crepeRef} readOnly={readOnly} />}
+        {menu && insert && <CaretPopover menu={menu} close={closeMenu} run={action => {
+          const { view, query } = menu
+          closeMenu()
+          if (view.isDestroyed || query == null || slashQuery(view) !== query) return
+          const { $from } = view.state.selection
+          view.dispatch(view.state.tr.delete($from.start(), $from.pos).setMeta('addToHistory', false))
+          if (action === 'image') insert.onImage()
+          else if (action === 'file') insert.onFile()
+          else if (action === 'link') setMenu({ view, query: null })
+          else if (action !== 'undo' && action !== 'redo') runAction(action)
+        }} />}
       </>
     )
   },

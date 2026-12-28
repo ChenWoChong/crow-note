@@ -171,6 +171,41 @@ test('时间流不请求远程图片，支持本地图片预览与受限外链',
   assert.equal((await workspace(page)).notes[0].content, content)
 })
 
+test('无标题纯图笔记用图片命名，无替代文字和引用式图片也不会暴露地址', async t => {
+  const page = await phone(t, {
+    first: { title: '', content: '![](./crow.png)' },
+    extra: [{ title: '', content: '![][原图]\n\n[原图]: ./crow.png' }],
+  })
+  assert.deepEqual(await page.locator('.cn-ios-open').evaluateAll(els => els.map(el => el.ariaLabel)),
+    ['图片笔记', '图片笔记'])
+})
+
+test('手机粘贴的图片按正文顺序保存，携带较长数据时也能在卡片原位看图和切换', async t => {
+  const page = await phone(t, { content: '第一段\n\n第二段' })
+  const editor = await detail(page)
+  await editor.getByText('第一段', { exact: true }).tap()
+  await page.keyboard.press('Meta+ArrowRight')
+  await editor.locator('.ProseMirror').evaluate(async node => {
+    const data = new DataTransfer()
+    const blob = await (await fetch('/crow.png')).blob()
+    for (const name of ['一.png', '二.png']) data.items.add(new File([blob], name, { type: 'image/png' }))
+    node.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }))
+  })
+  await editor.locator('.cn-md-image img[alt="二"]').waitFor()
+  await button(editor, '完成').tap()
+  await editor.waitFor({ state: 'hidden' })
+  const saved = (await workspace(page)).notes[0]
+  assert.deepEqual(saved.images, [])
+  assert.match(saved.content, /第一段\s+!\[一\]\(data:image\/png;base64,[^)]+\)\s+!\[二\]\(data:image\/png;base64,[^)]+\)\s+第二段/)
+  const card = page.locator('#ios-note-0')
+  await button(card, '预览图片 一').tap()
+  const viewer = page.getByRole('dialog', { name: '图片预览' })
+  await viewer.getByText('1 / 2').waitFor()
+  await button(viewer, '下一张').tap()
+  await viewer.getByText('2 / 2').waitFor()
+  await button(viewer, '关闭').tap()
+})
+
 test('软键盘的段落事件续写未完成任务，空项退出并保留普通正文', async t => {
   const page = await phone(t, { content: '开场\n\n- [x] 第一件' })
   const editor = await detail(page)

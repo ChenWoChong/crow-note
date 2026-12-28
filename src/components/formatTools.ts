@@ -1,3 +1,4 @@
+import type { EditorView } from '@milkdown/kit/prose/view'
 import {
   Bold, CheckSquare, Code, CodeXml, Eraser,
   Image, IndentDecrease, IndentIncrease, Italic, Link, List,
@@ -36,7 +37,38 @@ export const listTools: Tool[] = [
 
 export const task: Tool = { action: 'task', title: '任务列表', icon: CheckSquare, mark: 'task' }
 export const quote: Tool = { action: 'quote', title: '引用', icon: Quote, mark: 'blockquote' }
-export const files: Tool[] = [
+const files: Tool[] = [
   { action: 'image', title: '图片', icon: Image },
   { action: 'file', title: '附件', icon: Paperclip },
 ]
+
+const commands = [
+  { ...files[0], aliases: 'tp tupian image photo' },
+  { ...task, aliases: 'rw renwu task todo checklist' },
+  { ...link, aliases: 'lj lianjie link url' },
+  { ...files[1], aliases: 'fj fujian file attachment' },
+  { ...table, aliases: 'bg biaoge table' },
+  { ...codeBlock, aliases: 'dm daima code' },
+  { ...quote, aliases: 'yy yinyong quote' },
+  { ...listTools[0], aliases: 'wx wuxu bullet list' },
+  { ...listTools[1], aliases: 'yx youxu ordered list' },
+  { ...divider, aliases: 'fgx fenge divider hr' },
+]
+
+export function insertOptions(query: string, inCode?: boolean) {
+  const key = query.trim().toLowerCase()
+  return commands.filter(item => (!inCode || item.action === 'image' || item.action === 'file') &&
+    (item.title.includes(key) || item.aliases.split(' ').some(alias => alias.startsWith(key))))
+}
+
+// Let ProseMirror handle ordinary text, undo and IME. A slash is just text
+// until a command is chosen at the end of an otherwise empty paragraph.
+export function slashQuery(view: EditorView) {
+  const { empty, $from } = view.state.selection
+  if (!empty || $from.depth !== 1 || $from.parent.type.name !== 'paragraph' ||
+    $from.parentOffset !== $from.parent.content.size || $from.parentOffset > 24) return null
+  const text = $from.parent.textContent
+  if (!text.startsWith('/') || text.length !== $from.parentOffset || /\s/.test(text)) return null
+  const query = text.slice(1)
+  return insertOptions(query).length ? query : null
+}

@@ -1,5 +1,5 @@
 import type { AppRoute, Note, SearchTypeFilter } from '../types/note'
-import { noteContainsTasks } from './markdownIndex.ts'
+import { noteContainsImages, noteContainsTasks } from './markdownIndex.ts'
 import { noteContainsUrl } from './notes.ts'
 
 export type NoteSort = 'default' | 'updated' | 'created' | 'title'
@@ -46,7 +46,7 @@ export function queryNotes(notes: Note[], route: AppRoute, query: NoteQuery, sor
     if (color && color !== note.color) continue
     if (label && !note.labels.includes(label)) continue
     if (type === 'lists' && !noteContainsTasks(note)) continue
-    if (type === 'images' && !note.images.length) continue
+    if (type === 'images' && !noteContainsImages(note)) continue
     if (type === 'urls' && !noteContainsUrl(note)) continue
     if (keyword && !`${note.title}\n${note.content}\n${note.labels.join(' ')}`.toLowerCase().includes(keyword)) continue
 

@@ -1,3 +1,5 @@
+import { useEditorMarkdown } from '../hooks/useMarkdownPreview'
+import { useAttachmentInputs } from '../hooks/useAttachmentInputs'
 import { ChevronLeft, KeyboardOff } from 'lucide-react'
 import { useLayoutEffect, useRef, useState } from 'react'
 import { NoteMilkdown } from '../components/NoteMilkdown'
@@ -22,11 +24,17 @@ interface EditorProps {
 
 export function Editor({ vault, note, initial, close }: EditorProps) {
   const { draft, editor, change, status, save, savedNote, hasContent, composition, externalVersion } = useDraft(vault, initial, note)
+  const markdown = useEditorMarkdown(draft, note, externalVersion)
   const [original] = useState(initial)
   const root = useRef<HTMLDivElement>(null)
   const title = useRef<HTMLTextAreaElement>(null)
   const scroll = useCaretScroll()
   const [busy, setBusy] = useState(false)
+  const [uploading, setUploading] = useState(false)
+  const files = useAttachmentInputs({
+    editor, disabled: busy, onBusy: setUploading, holdSync: vault.cloud.hold,
+    onAttachFile: file => vault.attachFile(file, note?.path),
+  })
   const [editing, setEditing] = useState(!note)
   const lock = useRef(false)
   // Saving removes this draft before the closing animation ends. Don't let
@@ -34,7 +42,7 @@ export function Editor({ vault, note, initial, close }: EditorProps) {
   const { place, remember } = useDraftPlace(note || busy ? undefined : vault.drafts, editor, scroll)
 
   const finish = async (submit = false) => {
-    if (lock.current || (!note && !submit && hasContent && vault.drafts.warning)) return
+    if (lock.current || uploading || (!note && !submit && hasContent && vault.drafts.warning)) return
     remember()
     lock.current = true
     setBusy(true)
@@ -72,17 +80,18 @@ export function Editor({ vault, note, initial, close }: EditorProps) {
     <div className="cn-ios-editor" ref={root} role="dialog" aria-modal="true" tabIndex={-1}
       aria-label={note ? '笔记全文' : '写笔记'} {...swipe}>
       <header className="cn-ios-header">
-        <IconButton label="返回笔记" icon={ChevronLeft} disabled={busy} onClick={() => void finish()} />
-        <span className="cn-ios-state" role="status">{state}</span>
+        <IconButton label="返回笔记" icon={ChevronLeft} disabled={busy || uploading} onClick={() => void finish()} />
+        <span className="cn-ios-state" role="status">{uploading ? '添加中…' : state}</span>
         <IconButton label="收起键盘" className="cn-ios-dismiss" icon={KeyboardOff}
           onClick={() => { if (document.activeElement instanceof HTMLElement) document.activeElement.blur() }} />
-        {(editing || changed) && <button className="cn-ios-save" disabled={busy || (!note && !hasContent)}
+        {(editing || changed) && <button className="cn-ios-save" disabled={busy || uploading || (!note && !hasContent)}
           onClick={() => void finish(true)}>
           {status === 'failed' ? '重试' : note ? '完成' : '保存'}
         </button>}
       </header>
       {vault.drafts.warning && <div role="alert" className="cn-ios-warning">{vault.drafts.warning}</div>}
       <div ref={scroll} className="cn-ios-writing" inert={busy} {...composition}
+        onPasteCapture={files.onPaste} onDragOverCapture={files.onDragOver} onDropCapture={files.onDrop}
         onFocusCapture={event => {
           if (event.target.matches('textarea, [contenteditable="true"]')) setEditing(true)
         }}
@@ -94,13 +103,13 @@ export function Editor({ vault, note, initial, close }: EditorProps) {
             onKeyDown={event => {
               if (event.key !== 'Enter' || isComposing(event.nativeEvent)) return
               event.preventDefault()
-              editor.current?.focus()
+              editor.current?.focus('start')
             }} />}
-          {draft.images.length > 0 && <Photos images={draft.images} />}
-          <NoteMilkdown ref={editor} mobile notePath={note?.path} initialValue={initial.content}
+          <NoteMilkdown ref={editor} mobile notePath={note?.path} initialValue={markdown.content}
             externalVersion={externalVersion}
             autoFocus={!note} resume={place} placeholder="写下此刻的想法…"
-            onChange={content => change({ content })} />
+            onChange={content => change({ content, images: markdown.images })} />
+          {markdown.images.length > 0 && <Photos images={markdown.images} />}
         </div>
       </div>
     </div>

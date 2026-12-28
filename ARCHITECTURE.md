@@ -1,6 +1,6 @@
 # Crow Note 技术架构与数据契约
 
-一篇正式笔记对应一个可独立阅读的本地 Markdown 文件。卡片和列表读取同一份笔记，编辑时先区分草稿与正式文档。[产品基线](FEATURES.md#11-先分清暂存和保存)定义何时提交，本文说明数据经过哪些层、如何写入文件，以及写入失败后如何恢复。架构变更先更新本文再实施。
+一篇正式笔记对应一个可独立阅读的本地 Markdown 文件。卡片是这篇 Markdown 的紧凑视图。卡片、放大和列表共用正文、解析器和编辑命令，按空间调整工具、可见高度和换行。正文顺序只由 Markdown 决定，禁止引入卡片专用语法、封面槽或第二份正文。草稿与正式文档的提交时机见[产品基线](FEATURES.md#11-先分清暂存和保存)。架构变更先更新本文再实施。
 
 [共享实体](#21-共享实体) · [文件与附件](#22-文件写入与附件) · [IPC](#23-tauri-ipc-命令) · [同步协议](#24-云同步协议) · [草稿与写入](#草稿与写入) · [iPhone](#4-iphone-入口)
 
@@ -60,7 +60,7 @@
 | `isChecklist` | `is_checklist` | `boolean` / `bool` | 兼容旧版纯清单，按正文 Markdown 混排 |
 | `labels` | `labels` | `string[]` / `Vec<String>` | 所属标签名列表 |
 | `reminder` | `reminder` | `string \| null` / `Option<String>` | 仅保留旧文件中的值。应用不再显示、调度或请求通知权限 |
-| `images` | `images` | `string[]` / `Vec<String>` | 图片附件路径（原生端）或 Data URL（浏览器） |
+| `images` | `images` | `string[]` / `Vec<String>` | 兼容旧附件路径或 Data URL。新插图只进入 `content`，不双写 |
 | `order?` | `order` | `number \| null` / `Option<i64>` | 自定义排序权重（越小越靠前，缺省按 `-updatedAt` 排序） |
 | `createdAt` | `created_at` | `number` / `u64` | Unix 毫秒时间戳 |
 | `updatedAt` | `updated_at` | `number` / `u64` | Unix 毫秒时间戳 |
@@ -89,20 +89,22 @@
 
 | 动作 | 原生端约束 |
 | --- | --- |
-| 新建 | 用标题或正文首行生成最长 36 个字符的文件名主体，结果为空时用 `note`。重名依次加 `-2`、`-3`。更新用非空 `payload.path`，沿用 ID 和创建时间 |
+| 新建 | 优先取标题，否则从正文首行生成最长 36 个字符的文件名主体。行内插图只取替代文字，不取地址和可选图片标题。结果为空时用 `note`，重名依次加 `-2`、`-3`。更新用非空 `payload.path`，沿用 ID 和创建时间 |
 | 更新 | 进程内写锁串行处理。更新与永久删除共用库内 Markdown 路径校验。重读原件，缺失或传入的 `revision` 不匹配时拒写，不重建已移走的目录。同目录临时文件原子替换，返回新指纹。外部程序不受该锁约束 |
 | 全库标签 | `rename_label` / `delete_label` 共用一次扫描，逐篇重建命中文件并更新时间和指纹，按首次出现位置合并同名项。返回与普通加载同样排序和补全标签的工作区。目前也命中回收站文件。浏览器也会更新所有匹配的模拟记录。此风险不改变回收站界面只读约束 |
 | 永久删除 | 仅处理确认快照里的目标。逐项确认在库内、非符号链接、扩展名有效、仍在回收站且版本未变，再删除。连接同步时记录删除。全库标签和清空回收站均无跨文件事务回滚 |
 
-**附件有三条路径。**
+**图片与文件共用 Markdown 引用。**
 
-桌面卡片和普通文档共用 [附件导入](src/hooks/useAttachmentInputs.tsx) 和 [图片展示与移除](src/components/ImagePreview.tsx)。卡片导入时保持忙碌，成功的图片按原顺序加入草稿。文档把结果追加到发起导入的原件并立即提交。原生导入与新建笔记共用写锁和重名处理，同毫秒同名附件依次加 `-2`、`-3`。
+卡片、列表和手机共用[附件导入](src/hooks/useAttachmentInputs.tsx)。桌面让 WebView 接收文件拖放，避免窗口层提前消费浏览器事件。选择、粘贴或拖入时由 [markdownAttachments](src/lib/markdownAttachments.ts) 记录发起编辑器的选区或落点，随编辑事务映射位置。成功项按原顺序一次插入，可整体撤销。卡片等待导入结束才可提交，普通文档的迟到结果只交给原件的保存队列。原生导入与新建笔记共用写锁和重名处理，同毫秒同名附件依次加 `-2`、`-3`。
 
-1. 导入图片和粘贴图片先调用 `save_note_image`，路径保存在 `images`。[macOS 资源协议](src-tauri/tauri.conf.json) 配置 `**`，另显式允许隐藏目录下的 `**/.crow-note/assets/*`。iOS 沙盒迁移见[手机入口](#4-iphone-入口)。浏览器用 Data URL。
-2. 普通文件复用同一资源写入命令，`attachFile` 按笔记目录深度构造相对 Markdown 链接。放弃草稿不会自动删除先前导入的文件。
-3. 正文相对图片由 `resolveMarkdownImage` 以当前文档所在目录解析，仅转换同目录及下级路径。保留原始引用和非数字图片说明，兼容旧数值比例。显示用的 WebView 地址不得写回。
+拖入文件时让编辑器立即接收输入。移动已有插图沿用原节点与链接，剪切或移动单图段落只在原处确实留空时合并删除该段，撤销仍是一步。复制选中的行内图片时，纯文本剪贴板保留 Markdown，HTML 保留原链接，不带 WebView 专用地址。
 
-`cleanup_unused_assets` 只检查从笔记移除的图片，以及被永久删除的笔记所引用的图片。核对全库 `images` 和正文受管链接，含归档和回收站。扫描、读取或链接解析不完整则停止。元数据或资源目录为符号链接时跳过。只删除规范化后仍在库内受管目录、且无已存笔记引用的文件。
+1. `useNoteVault.attachFile` 通过 `save_note_image` 写入受管目录，按笔记所在目录生成相对路径。图片写作 `![说明](.crow-note/assets/a.png)`，文件写作 `[文件名](.crow-note/assets/a.pdf)`。浏览器预览使用带 MIME 类型的 Data URL。放弃草稿不会自动删除已导入的文件。
+2. `resolveMarkdownImage` 只为显示转换地址。同目录和下级路径相对笔记解析；回到上级只允许指向当前库受管目录的单个文件。未落盘的草稿以库根目录为基准。[资源协议](src-tauri/tauri.conf.json) 允许隐藏目录下的 `**/.crow-note/assets/*`。保留原始引用、替代文字和可选标题，禁止把缩放比例、临时 URL 或 WebView 地址写回。
+3. 旧版 `images` 没有正文位置。[markdownBody](src/lib/markdownIndex.ts) 核对整组路径和解析后的末尾节点。仅在加载编辑器时把可完整呈现的旧图按序追加到内存正文，正文发生变更时才同时提交新内容与空数组。只读、只改元数据或无法转换时保留原字段。新建根目录恢复稿时只换算原件中的受管 Markdown 目标，包括带链接的图。详见[编辑器评估](docs/MARKDOWN_EDITOR.md)。iOS 沙盒路径见[手机入口](#4-iphone-入口)。
+
+普通编辑删除插图或清空旧字段时保留磁盘资源，支持撤销。`cleanup_unused_assets` 的候选仅来自仍有旧图时明确移除的旧项，以及确认永久删除时的旧图与可识别的受管插图。普通文件链接、库外图片和代码示例不应成为候选。清理前重新扫描全库，核对 `images`、正文内联链接及引用定义，包含归档和回收站。扫描或读取不完整、受管链接解码失败时停止。跳过符号链接，只删除规范化后仍在受管目录且无已存笔记引用的文件。保守跳过可能留下孤立资源。
 
 ### 2.3 Tauri IPC 命令
 
@@ -200,12 +202,13 @@
 
 ### 共享 Markdown 编辑器
 
-[NoteMilkdown](src/components/NoteMilkdown.tsx) 统一 ProseMirror 文档、列表、图片与 CodeMirror 配置。外层负责宽度、预览截断、工具与保存时机。关闭 Crepe 的 `BlockEdit`、`ListItem`、`Cursor`、`TopBar`、`Latex`，自定义下划线通过 `<u>…</u>` 往返。相邻内容块间的临时输入段落排除在变更检测和序列化之外，选区映射回原文，已有空段落保留。
+[NoteMilkdown](src/components/NoteMilkdown.tsx) 统一 ProseMirror 文档、列表、图片与 CodeMirror 配置。外层负责宽度、预览截断、工具与保存时机。关闭 Crepe 的 `BlockEdit`、`ImageBlock`、`ListItem`、`Cursor`、`TopBar`、`Latex` 和临时文件上传。所有视图使用 CommonMark 的 `image` 节点，缩放、按钮和预览只在 DOM 中存在。下划线通过 `<u>…</u>` 往返。相邻内容块间的临时输入段落排除在变更检测和序列化之外，选区映射回原文，已有空段落保留。
 
 - **预览**　[useMarkdownPreview](src/hooks/useMarkdownPreview.ts) 按视口挂载只读文档，释放前保留实测高度，展开读全文。只读拦截编辑事务，允许选择与复制。桌面搜索用 CSS 高亮范围，不改原文和选区。
 - **任务**　[markdownTasks](src/lib/markdownTasks.ts) 处理列表项的 `checked` 属性，普通段落、任务和代码维持原序。[markdownIndex](src/lib/markdownIndex.ts) 负责筛选，两者共用原文标记识别。Mac 卡片直接勾选时只替换正文中目标标记的一个字符，保留旧清单标志和提醒值，由 [useCardTasks](src/hooks/useMarkdownPreview.ts) 按上次返回的版本串行写入。复用预览节点维持焦点。回收站、有修改稿的原件和手机卡片禁用此入口。旧 `isChecklist` 仍用于清单筛选，进入编辑器修改正文时转为普通 Markdown。
 - **代码和表格**　[MarkdownTools](src/components/MarkdownTools.tsx) 在正文外挂载控件，Base UI 将菜单定位在滚动区外。语言仅改目标块属性，参与撤销和保存。复制直接读取 CodeMirror 文本或表格节点。复制与换行不写入。[markdownCode](src/lib/markdownCode.ts) 按需加载解析器，主题只换色值。
-- **长文**　[useDocumentOutline](src/hooks/useDocumentOutline.ts) 只从当前渲染的标题建树并跟踪位置，[DocumentRail](src/components/DocumentRail.tsx) 呈现桌面目录。章节位置不进文件。
+- **工具**　[DocumentToolbar](src/components/DocumentToolbar.tsx) 共用段落、历史、文字和块命令。绿色加号和空段落的斜杠共用 [InsertMenu](src/components/InsertMenu.tsx)。只有确认命令才替换输入，业务内容仍由编辑事务序列化，按键与菜单状态不进文件。图片筛选与网址摘要按 Markdown 语法树识别，原文检索不变。
+- **长文**　[useDocumentOutline](src/hooks/useDocumentOutline.ts) 从当前渲染的非空标题建树，文档名可回到开头。折叠关系使用真实标题级别，[DocumentRail](src/components/DocumentRail.tsx) 只显示两档缩进。当前章节随滚动、图片加载和标题编辑更新，章节位置不进文件。
 
 排版和图标参考 T3 Code `bc0f04da94f6` 的 `FileMarkdownPreview`、`ChatMarkdown` 和 `index.css`，运行时无需安装或连接 T3 Code。许可见 [T3 Code](public/licenses/t3-code.txt)、[Pierre](public/licenses/pierre-trees.txt)、[Lucide](public/licenses/lucide.txt)。
 
@@ -215,5 +218,5 @@
 
 - **库隔离**　真机使用沙盒 `Documents/Crow Note`。仅模拟器编译 [ios_demo.rs](src-tauri/src/commands/vault/ios_demo.rs)，首次初始化 `app_data_dir()/Demo`。已有目录即使为空也不补种。升级时重新定位当前容器，[ios_assets.rs](src-tauri/src/commands/vault/ios_assets.rs) 只映射可确认属于同库的旧受管图片。只读打开不迁移文件，也不转换旧清单标记。
 - **启动和阅读**　手机回到首页路由，按 `useNoteVault.visibleNotes` 展示非归档、非回收站笔记，旧哈希和视图偏好不能重新显示管理页或给新稿带入标签。卡片不主动下载远程正文图片。卡片和正文静态引用同一编辑器模块。首次读取失败可重新定位当前库并重试。笔记库就绪才显示底部记录栏，点按时在同一次用户手势内挂载并聚焦新稿。打开已有笔记不自动弹键盘或写盘。
-- **读写**　[useDraft](src/ios/useDraft.ts) 通过 `useNoteVault` 提交。新稿暂存在 `useCardDrafts`，受管图片按库内相对路径暂存。显式保存成功后才移出当前稿，不把其选区写给上一份。已有笔记走普通文档保存流程，返回或侧滑时等本次保存成功。返回还原卡片流位置，新建成功后定位到新卡。
+- **读写**　[useDraft](src/ios/useDraft.ts) 通过 `useNoteVault` 提交。粘贴插图沿用同一 Markdown 插入事务，按正文里的图片节点顺序预览。新稿暂存在 `useCardDrafts`，受管图片按库内相对路径暂存。显式保存成功后才移出当前稿，不把其选区写给上一份。已有笔记走普通文档保存流程，返回或侧滑时等本次保存成功。返回还原卡片流位置，新建成功后定位到新卡。
 - **系统交互**　[useViewport](src/ios/useViewport.ts) 跟随可视视口和软键盘。[main.swift](ios/main.swift) 处理启动标志、外观、触觉与系统预览，只接收主页面的设备消息。网页链接仅允许带主机名且不含账号或密码的 HTTP(S) 地址。附件预览只接收当前库标识和受管文件名，拒绝任意路径、其他协议和符号链接。

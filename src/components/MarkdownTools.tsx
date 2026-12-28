@@ -1,15 +1,19 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactPortal, type RefObject } from 'react'
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactPortal, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { Combobox } from '@base-ui/react/combobox'
 import { Menu } from '@base-ui/react/menu'
+import { Popover } from '@base-ui/react/popover'
 import type { Crepe } from '@milkdown/crepe'
 import { editorViewCtx, serializerCtx } from '@milkdown/kit/core'
 import { DOMSerializer } from '@milkdown/kit/prose/model'
-import { Check, ChevronDown, Copy, WrapText, X } from 'lucide-react'
+import { closeHistory } from '@milkdown/kit/prose/history'
+import { Check, ChevronDown, Copy, Maximize, TextCursorInput, Trash2, WrapText, X } from 'lucide-react'
 import { languageIcon, tableCsv } from '../lib/markdown'
 import { codeView, markdownCodeConfig, setCodeWrapping } from '../lib/markdownCode'
 import { isComposing } from '../lib/shortcuts'
 import { Button } from './ui/button'
+import { Input } from './ui/input'
+import { PreviewImage } from './previewImageContext'
 
 type Editor = RefObject<Crepe | null>
 type Format = 'Markdown' | 'CSV' | 'HTML'
@@ -230,7 +234,67 @@ function BlockActions({ block, editor }: { block: HTMLElement, editor: Editor })
   )
 }
 
-const hosts = '.milkdown-table-block, .tools-button-group'
+function ImageActions({ block, editor }: { block: HTMLElement, editor: Editor }) {
+  const preview = useContext(PreviewImage)
+  const [open, setOpen] = useState(false)
+  const image = block.querySelector('img')!
+
+  function update(description?: { alt: string, title: string }) {
+    if (!block.isConnected) return
+    editor.current?.editor.action(ctx => {
+      const view = ctx.get(editorViewCtx)
+      const { state } = view
+      const pos = view.posAtDOM(block, 0)
+      const node = state.doc.nodeAt(pos)
+      if (!view.editable || node?.type !== state.schema.nodes.image) return
+      const tr = closeHistory(state.tr)
+      const $pos = state.doc.resolve(pos)
+      if (description) {
+        if (description.alt === node.attrs.alt && description.title === node.attrs.title) return
+        tr.setNodeMarkup(pos, undefined, { ...node.attrs, ...description })
+      } else if ($pos.depth === 1 && $pos.parent.childCount === 1 && state.doc.childCount > 1) {
+        tr.delete($pos.before(), $pos.after())
+      } else tr.delete(pos, pos + node.nodeSize)
+      view.dispatch(tr)
+      view.focus()
+    })
+  }
+
+  return (
+    <span className="cn-image-tools" contentEditable={false} onClick={event => {
+      event.preventDefault()
+      event.stopPropagation()
+    }}>
+      <Button size="icon-sm" variant="ghost" title="预览图片" aria-label="预览图片"
+        onClick={() => preview(image.src)}><Maximize /></Button>
+      <Popover.Root open={open} onOpenChange={setOpen}>
+        <Popover.Trigger render={<Button size="icon-sm" variant="ghost" />}
+          title="图片说明" aria-label="图片说明"><TextCursorInput /></Popover.Trigger>
+        <Popover.Portal>
+          <Popover.Positioner className="cn-markdown-positioner" align="end" sideOffset={4}>
+            <Popover.Popup className="cn-popover cn-image-details" aria-label="图片说明"
+              onClick={event => event.stopPropagation()}>
+              <form onSubmit={event => {
+                event.preventDefault()
+                const data = new FormData(event.currentTarget)
+                setOpen(false)
+                update({ alt: String(data.get('alt')), title: String(data.get('title')) })
+              }}>
+                <label>替代文字<Input name="alt" defaultValue={image.alt} autoFocus /></label>
+                <label>图片标题<Input name="title" defaultValue={image.title} placeholder="可选" /></label>
+                <Button size="sm" type="submit">完成</Button>
+              </form>
+            </Popover.Popup>
+          </Popover.Positioner>
+        </Popover.Portal>
+      </Popover.Root>
+      <Button size="icon-sm" variant="ghost" title="移除图片" aria-label="移除图片"
+        onClick={() => update()}><Trash2 /></Button>
+    </span>
+  )
+}
+
+const hosts = '.milkdown-table-block, .tools-button-group, .cn-md-image'
 
 // Crepe mounts and discards CodeMirror as blocks enter and leave the viewport.
 // Portal only into non-editable parts of its node views, outside the Markdown.
@@ -249,6 +313,10 @@ export function MarkdownTools({ host, editor, readOnly }: {
       }
       for (const target of root.querySelectorAll<HTMLElement>(hosts)) {
         if (portals.has(target)) continue
+        if (target.classList.contains('cn-md-image')) {
+          if (!readOnly) portals.set(target, createPortal(<ImageActions block={target} editor={editor} />, target, ++count))
+          continue
+        }
         const block = target.closest<HTMLElement>('.milkdown-code-block') ?? target
         const toolbar = target.closest('.tools') ?? target
         const language = toolbar.querySelector<HTMLElement>(':scope > .language-button')

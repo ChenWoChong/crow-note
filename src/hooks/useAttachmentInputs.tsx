@@ -1,40 +1,45 @@
-import { useRef, type ChangeEvent, type ClipboardEvent, type RefObject } from 'react'
+import { useRef, type ChangeEvent, type ClipboardEvent, type DragEvent, type RefObject } from 'react'
 import type { NoteEditorHandle } from '../components/NoteMilkdown'
+import type { Attachment, DropPoint } from '../lib/markdownAttachments'
 
 export interface AttachmentProps {
-  onAttachImage: (file: File) => Promise<string | null>
   onAttachFile: (file: File) => Promise<string | null>
 }
 
 export function useAttachmentInputs({
-  editor, disabled, multiple, onAttachImage, onAttachFile, onImages, onBusy,
+  editor, disabled, onAttachFile, onBusy, onInserted, holdSync,
 }: AttachmentProps & {
   editor: RefObject<NoteEditorHandle | null>
   disabled: boolean
-  multiple?: boolean
-  onImages: (paths: string[]) => void
   onBusy?: (busy: boolean) => void
+  onInserted?: (afterLeave?: string) => void
+  holdSync?: () => () => void
 }) {
   const imageInput = useRef<HTMLInputElement>(null)
   const fileInput = useRef<HTMLInputElement>(null)
+  const pending = useRef(false)
 
-  async function attach(files: File[], asImage: boolean) {
-    if (disabled || !files.length) return
+  async function attach(files: File[], image?: boolean, point?: DropPoint) {
+    if (disabled || pending.current || !files.length) return
+    const insert = editor.current?.prepareAttachment(point)
+    if (!insert) return
+    pending.current = true
+    const release = holdSync?.()
     onBusy?.(true)
     try {
-      if (!asImage) {
-        const file = files[0]
-        const href = await onAttachFile(file)
-        if (href) editor.current?.insertLink(file.name.replace(/[\r\n]/g, ' '), href)
-        return
-      }
-      const paths: string[] = []
+      const items: Attachment[] = []
       for (const file of files) {
-        const path = await onAttachImage(file)
-        if (path) paths.push(path)
+        const href = await onAttachFile(file)
+        if (href) items.push({
+          href, name: file.name.replace(/[\r\n]/g, ' ') || '图片',
+          image: image ?? file.type.startsWith('image/'),
+        })
       }
-      if (paths.length) onImages(paths)
+      const afterLeave = insert(items)
+      if (items.length) onInserted?.(afterLeave)
     } finally {
+      pending.current = false
+      release?.()
       onBusy?.(false)
     }
   }
@@ -55,12 +60,26 @@ export function useAttachmentInputs({
     void attach(images, true)
   }
 
+  function onDragOver(event: DragEvent) {
+    if (!event.dataTransfer.types.includes('Files')) return
+    event.preventDefault()
+    event.stopPropagation()
+    event.dataTransfer.dropEffect = disabled || pending.current ? 'none' : 'copy'
+  }
+
+  function onDrop(event: DragEvent) {
+    if (!event.dataTransfer.files.length) return
+    event.preventDefault()
+    event.stopPropagation()
+    void attach(Array.from(event.dataTransfer.files), undefined, { left: event.clientX, top: event.clientY })
+  }
+
   return {
     inputs: <>
-      <input ref={imageInput} type="file" accept="image/*" multiple={multiple} hidden onChange={pick} />
+      <input ref={imageInput} type="file" accept="image/*" multiple hidden onChange={pick} />
       <input ref={fileInput} type="file" hidden onChange={pick} />
     </>,
-    onPaste,
+    onPaste, onDragOver, onDrop,
     onImage: () => imageInput.current?.click(),
     onFile: () => fileInput.current?.click(),
   }

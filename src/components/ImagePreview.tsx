@@ -4,27 +4,27 @@ import { resolveImageSrc } from '../lib/notes'
 import { Button } from './ui/button'
 import { PreviewImage } from './previewImageContext'
 
-export function Attachment({ src, card = false }: { src: string, card?: boolean }) {
+function Attachment({ src }: { src: string }) {
   const show = useContext(PreviewImage)
   const source = resolveImageSrc(src)
   return (
     <button type="button" className="cn-image-open" aria-label="预览图片" onClick={() => show(source)}>
-      <img src={source} alt="" className={card ? 'cn-card-image' : 'cn-note-image'} />
+      <img src={source} alt="" className="cn-note-image" />
     </button>
   )
 }
 
-export function NoteImages({ images, inline, onRemove }: {
+// Only external or unresolvable legacy paths reach this fallback.
+export function NoteImages({ images, onRemove }: {
   images: string[]
-  inline?: boolean
   onRemove?: (remaining: string[]) => void
 }) {
   if (!images.length) return null
   return (
-    <div className={inline ? 'cn-card-images' : 'cn-note-images'}>
+    <div className="cn-note-images">
       {images.map((src, index) => (
         <div key={`${src}-${index}`} className="cn-note-image-wrap">
-          <Attachment src={src} card={inline} />
+          <Attachment src={src} />
           {onRemove && (
             <button type="button" className="cn-image-remove" title="移除图片" aria-label="移除图片"
               onClick={() => onRemove(images.filter((_, i) => i !== index))}>

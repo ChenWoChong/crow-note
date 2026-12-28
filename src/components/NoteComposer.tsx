@@ -1,3 +1,4 @@
+import { useEditorMarkdown } from '../hooks/useMarkdownPreview'
 import { NoteImages } from './ImagePreview'
 import { useAttachmentInputs, type AttachmentProps } from '../hooks/useAttachmentInputs'
 import { CardLinks } from './CardLinks'
@@ -8,6 +9,7 @@ import {
   Archive,
   ArchiveRestore,
   Baseline,
+  BookmarkPlus,
   CheckSquare,
   Ellipsis,
   Image as ImageIcon,
@@ -34,11 +36,11 @@ import {
 import {
   getNoteSurface,
   hasCardContent,
+  stripMarkdownSyntax,
 } from '../lib/notes'
 import { useCardPopover } from '../hooks/usePopover'
 import { focusToolbarFirstButton, formatShortcut, hasPrimaryModifier, isComposing, isEditorMenuTarget, isTaskShortcut } from '../lib/shortcuts'
 import type { SaveNotePayload } from '../types/note'
-import { FormatBar } from './FormatBar'
 import { NoteMilkdown, type EditorFormat, type NoteEditorHandle } from './NoteMilkdown'
 import { ColorPalettePopover, LabelPickerPopover } from './NotePopovers'
 import { Badge } from './ui/badge'
@@ -77,11 +79,12 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
     {
       draftPosition, places, draft, drafts, onChange, onSwitch, onDiscard, onSave, pending,
       onCloseInline, compact, onExpand, fullscreen, onFullscreen, listPage, autoFocus,
-      allLabels, onCreateLabel, onAttachImage, onAttachFile, onUploadChange,
+      allLabels, onCreateLabel, onAttachFile, onUploadChange,
     },
     ref,
   ) {
-    const { title, content, color, pinned, labels, images } = draft
+    const { title, content, color, pinned, labels } = draft
+    const markdown = useEditorMarkdown(draft)
     const page = fullscreen || listPage
     const inline = Boolean(onCloseInline)
     const hasDraft = hasCardContent(draft)
@@ -169,7 +172,7 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
         return
       }
       if (event.key === 'Escape' && !popover) {
-        if (event.target instanceof Element && event.target.closest('.cn-outline')) return
+        if (event.target instanceof Element && event.target.closest('.cn-outline, .cn-format-bar')) return
         event.preventDefault()
         event.stopPropagation()
         if (busy) return
@@ -193,16 +196,18 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
       }
     }
 
+    const restoreAfterUpload = useRef(false)
+    useLayoutEffect(() => {
+      if (busy || !restoreAfterUpload.current) return
+      restoreAfterUpload.current = false
+      if (document.activeElement === document.body) editorRef.current?.focus()
+    }, [busy])
+
     const files = useAttachmentInputs({
-      editor: editorRef, disabled: busy, multiple: true, onAttachImage, onAttachFile,
-      onImages(paths) {
-        if (containerRef.current) onChange({ images: [...images, ...paths] })
-      },
+      editor: editorRef, disabled: busy, onAttachFile,
       onBusy(uploading) {
+        restoreAfterUpload.current = !uploading
         onUploadChange(uploading)
-        if (!uploading) requestAnimationFrame(() => {
-          if (containerRef.current && document.activeElement === document.body) focus()
-        })
       },
     })
 
@@ -258,9 +263,6 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
         ))}
       </div>
     )
-    const attachments = (
-      <NoteImages images={images} inline={inline} onRemove={images => removeFromCard({ images })} />
-    )
     const draftPicker = drafts.length > 0 && (
       <div className="cn-popover-anchor cn-composer-drafts">
         <Button variant="ghost" size="icon" aria-label="切换草稿"
@@ -271,14 +273,14 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
         {popover === 'drafts' && (
           <div className="cn-popover">
             {hasDraft && (
-              <div className="cn-popover-title">当前 · {title.trim() || content.trim() || '图片'}</div>
+              <div className="cn-popover-title">当前 · {title.trim() || stripMarkdownSyntax(content).slice(0, 80) || '图片'}</div>
             )}
             {drafts.map((item, index) => (
               <button key={index} className="cn-menu-item" type="button" onClick={() => {
                 setPopover(null)
                 onSwitch(index)
               }}>
-                <span>{item.title.trim() || item.content.trim() || '图片'}</span>
+                <span>{item.title.trim() || stripMarkdownSyntax(item.content).slice(0, 80) || '图片'}</span>
               </button>
             ))}
           </div>
@@ -303,6 +305,8 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
         ref={containerRef}
         onKeyDownCapture={handleKeyDown}
         onPasteCapture={files.onPaste}
+        onDragOverCapture={files.onDragOver}
+        onDropCapture={files.onDrop}
         aria-busy={busy}
       >
         {files.inputs}
@@ -312,14 +316,13 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
           inert={busy}
           style={page ? undefined : { backgroundColor: getNoteSurface(color) }}
         >
-          {inline && attachments}
           <div className={page ? 'cn-note-toolbar cn-document-header' : 'cn-note-toolbar cn-composer-tools'}>
             {page ? (
               <DocumentInfo name={title.trim() || draft.path?.split('/').pop() || ''} color={color}
                 path={draft.path} status={pending === 'save' ? '保存中…' : hasDraft ? '草稿 · 待保存' : '卡片草稿'} />
             ) : (
               <div className="cn-note-toolbar-actions">
-                <Button variant="ghost" size="icon" title="添加图片" aria-label="添加图片" onClick={files.onImage}>
+                <Button variant="ghost" size="icon" title="添加图片" aria-label="添加图片" onMouseDown={event => event.preventDefault()} onClick={files.onImage}>
                   <ImageIcon />
                 </Button>
                 <Button variant="ghost" size="icon" title="任务列表" aria-label="任务列表"
@@ -327,7 +330,11 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
                   onMouseDown={event => event.preventDefault()} onClick={toggleTasks}>
                   <CheckSquare />
                 </Button>
-                <Button variant="ghost" size="icon" title="添加附件" aria-label="添加附件" onClick={files.onFile}>
+                <Button variant="ghost" size="icon" title="插入链接" aria-label="插入链接" disabled={format?.inCode}
+                  onMouseDown={event => event.preventDefault()} onClick={() => editorRef.current?.openLink()}>
+                  <BookmarkPlus />
+                </Button>
+                <Button variant="ghost" size="icon" title="添加附件" aria-label="添加附件" onMouseDown={event => event.preventDefault()} onClick={files.onFile}>
                   <Paperclip />
                 </Button>
                 {pinned && (
@@ -432,11 +439,9 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
             </div>
           </div>
 
-          {page ? (
+          {(page || formatBarOpen) && (
             <DocumentToolbar editor={editorRef} format={format}
               onImage={files.onImage} onFile={files.onFile} />
-          ) : formatBarOpen && (
-            <FormatBar inCode={format?.inCode} onAction={(action) => editorRef.current?.exec(action)} />
           )}
 
           <div className="cn-document">
@@ -447,23 +452,24 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
                   event.target.scrollIntoView({ block: 'nearest' })
                 }
               }} onClick={(event) => {
-              if (event.target === event.currentTarget) focus()
+              if (event.target === event.currentTarget) editorRef.current?.focus('end')
             }}>
               {(page || inline || title) && (
-                <DocumentTitle title={title} onChange={next => onChange({ title: next })} onEnter={focus} />
+                <DocumentTitle title={title} onChange={next => onChange({ title: next })} onEnter={() => editorRef.current?.focus('start')} />
               )}
               {page && chips}
-              {!inline && attachments}
               <NoteMilkdown
                 ref={editorRef}
+                insert={files}
                 onFormatChange={setFormat}
                 notePath={draft.path}
-                initialValue={content}
+                initialValue={draft.images.length ? markdown.content : content}
                 placeholder="记录此刻的想法…"
                 autoFocus={focusOnMount}
                 resume={resume}
-                onChange={(value) => onChange({ content: value, isChecklist: false })}
+                onChange={(value) => onChange({ content: value, images: markdown.images, isChecklist: false })}
               />
+              <NoteImages images={markdown.images} onRemove={images => removeFromCard({ images })} />
             </div>
             {page && <DocumentStatus content={content} />}
           </div>

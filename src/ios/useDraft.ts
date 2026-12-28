@@ -1,6 +1,7 @@
 import { useMemo, useRef } from 'react'
 import type { NoteEditorHandle } from '../components/NoteMilkdown'
 import { useDocumentSave } from '../hooks/useDocumentSave'
+import { asRootDraft } from '../lib/markdownIndex'
 import { hasCardContent } from '../lib/notes'
 import { noteFields } from '../lib/notePayload'
 import type { Note, NoteFields } from '../types/note'
@@ -30,7 +31,7 @@ export function useDraft(vault: Vault, initial: NoteFields, note?: Note) {
     onSave: upsertNote,
     onRecover(input, previous) {
       if (!input) clearError()
-      return drafts.recover(input && localImages(input, root, true), previous)
+      return drafts.recover(input && localImages(asRootDraft(input, root, note?.path), root, true), previous)
     },
     onCreated() {
       clearError()

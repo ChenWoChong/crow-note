@@ -31,6 +31,9 @@ async function open(t, { content = sample, mode = 'split', theme = 'light', tras
   await page.route('**/*', route => {
     const url = new URL(route.request().url())
     if (url.origin !== origin) return route.abort()
+    if (url.pathname.includes('/.crow-note/assets/')) {
+      return route.fulfill({ path: fileURLToPath(new URL('crow.png', dist)) })
+    }
     const path = new URL(url.pathname === '/' ? 'index.html' : url.pathname.slice(1), dist)
     if (!path.href.startsWith(dist.href)) return route.abort()
     return route.fulfill({ path: fileURLToPath(path) })
@@ -128,7 +131,10 @@ for (const theme of ['light', 'dark']) {
   test(theme + ' 全文、折叠、展开及原地编辑使用同一套 Markdown 排版', async t => {
     const page = await open(t, { theme })
     const full = await appearance(page.locator('.cn-editor-page'))
-    assert.equal(full.p[2], '14px')
+    assert.equal(full.p[2], '15px')
+    assert.equal(full.p[3], '26.1px')
+    assert.equal(full.h2[2], '24px')
+    assert.ok(await page.locator('.cm-lineNumbers').first().isVisible())
     await page.getByRole('button', { name: '卡片视图' }).click()
     const card = page.locator('article[data-note-id="0"]')
     assert.deepEqual(await appearance(card), full)
@@ -564,6 +570,38 @@ test('列表编辑只保留必要的文档操作，左侧刻度悬停展开，�
   assert.equal(await rail.locator('[aria-current="location"]').innerText(), '数据科学环境准备')
 })
 
+test('六级文内导航共用两条文字左边线，刻度左对齐，无浮卡，保留真实折叠范围', async t => {
+  const page = await open(t, { content: ['# 先说结论', '## Prerequisites', '### 环境',
+    '#### 系统', '##### 版本', '###### 参数', '## 验证', '操作步骤\n\n'.repeat(55)].join('\n\n') })
+  const rail = page.locator('.cn-outline')
+  const trigger = rail.locator('.cn-outline-trigger')
+  await trigger.waitFor()
+  const marks = await trigger.locator('i').evaluateAll(items => items.map(el => el.getBoundingClientRect().x))
+  assert.ok(marks.length >= 7)
+  assert.equal(new Set(marks).size, 1)
+  await trigger.hover()
+  const panel = rail.locator('.cn-outline-panel')
+  await panel.waitFor()
+  const style = await panel.evaluate(el => {
+    const s = getComputedStyle(el)
+    return [s.borderWidth, s.borderRadius, s.boxShadow, s.fontSize]
+  })
+  assert.deepEqual(style, ['0px', '0px', 'none', '14px'])
+  const rows = await rail.locator('.cn-outline-link').evaluateAll(nodes => nodes.map(el => {
+    const { x, height } = el.getBoundingClientRect()
+    return [x, height]
+  }))
+  const start = rows[0][0]
+  assert.deepEqual(rows.map(([x]) => x - start), [0, 0, 0, 17, 17, 17, 17, 0])
+  assert.ok(rows.every(([, height]) => height === 28))
+  await rail.getByRole('button', { name: '收起 系统' }).click()
+  assert.equal(await rail.getByText('版本', { exact: true }).count(), 0)
+  assert.equal(await rail.getByText('参数', { exact: true }).count(), 0)
+  assert.equal(await rail.getByText('验证', { exact: true }).count(), 1)
+  await rail.getByRole('button', { name: '展开 系统' }).click()
+  await rail.getByText('参数', { exact: true }).waitFor()
+})
+
 test('长文只有一个正文标题也展示真实章节，修改标题立即更新，没有标题时不生成进度', async t => {
   const page = await open(t, { content: '## Prerequisites\n\n' + '继续阅读\n\n'.repeat(90) })
   const rail = page.locator('.cn-outline')
@@ -705,6 +743,52 @@ test('卡片末尾的任务列表和短段落到标签间距一致，不留编�
   }
 })
 
+test('原地编辑时空白输入卡让出空间，点开仍能同时写两份草稿', async t => {
+  const page = await open(t, { mode: 'grid', content: '## Prerequisites\n\n正文' })
+  const top = page.locator('.cn-composer-frame')
+  const before = await top.boundingBox()
+  const card = page.locator('article[data-note-id="0"]')
+  await card.focus()
+  await page.keyboard.press('F2')
+  const inline = page.locator('.is-inline .ProseMirror')
+  await inline.waitFor()
+  assert.ok((await top.boundingBox()).height < before.height / 2)
+  await inline.getByText('正文', { exact: true }).click()
+  await page.keyboard.press(lineEnd)
+  await page.keyboard.insertText('补充')
+  await top.locator('.cn-composer-collapsed').click()
+  await top.locator('.ProseMirror:focus').waitFor()
+  await page.keyboard.insertText('同时记一笔')
+  await inline.getByText('正文补充', { exact: true }).click()
+  await page.keyboard.press('Escape')
+  await top.getByText('同时记一笔').waitFor()
+  await card.focus()
+  await page.keyboard.press('F2')
+  await inline.getByText('正文补充', { exact: true }).waitFor()
+  await top.getByText('同时记一笔').waitFor()
+})
+
+test('清空恢复的输入卡后，切到原地编辑再展开不会复活已清空的内容', async t => {
+  const page = await open(t, { mode: 'grid', content: '## Prerequisites\n\n正文' })
+  const top = page.locator('.cn-composer-frame')
+  const body = top.locator('.ProseMirror')
+  await body.click()
+  await page.keyboard.insertText('重载后的旧稿')
+  await page.reload()
+  await body.getByText('重载后的旧稿').click()
+  await page.keyboard.press('Meta+a')
+  await page.keyboard.press('Backspace')
+  const save = top.getByRole('button', { name: '保存', exact: true })
+  assert.ok(await save.isDisabled())
+  await page.locator('article[data-note-id="0"]').focus()
+  await page.keyboard.press('F2')
+  await top.locator('.cn-composer-collapsed').click()
+  await top.locator('.ProseMirror:focus').waitFor()
+  assert.equal(await body.textContent(), '')
+  await page.keyboard.insertText('另起一篇')
+  assert.equal(await body.textContent(), '另起一篇')
+})
+
 test('在窗口下沿进入长卡片编辑，正文开头和光标留有可写空间', async t => {
   const page = await open(t, { mode: 'grid', content: chapterNote, extra: 12 })
   await page.setViewportSize({ width: 1340, height: 860 })
@@ -814,7 +898,7 @@ async function nativeWorkspace(page) {
     window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener() {} }
     window.__TAURI_INTERNALS__ = {
       transformCallback: () => 1,
-      convertFileSrc: () => 'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg"/%3E',
+      convertFileSrc: path => 'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" width="100" height="60"/%3E#' + encodeURIComponent(path),
       async invoke(command, { vaultPath, payload, oldName, newName, fileName, bytes }) {
         switch (command) {
           case 'plugin:path|resolve_directory': return '/local'
@@ -1125,6 +1209,68 @@ test('默认排序只在聚焦笔记所在分区移动，其他排序禁止重�
   assert.deepEqual(await orders(), [['0', 0], ['1', 200], ['2', 100]])
 })
 
+test('引用式、带链接、任务和引用段中的插图在列表与卡片里按同一顺序呈现', async t => {
+  const wrapped = '[![有链接的图](./crow.png "小图")](https://example.org/view)'
+  const task = '图前 ![侧面](./crow.png) 图后'
+  const quote = '> 引用 ![侧面二](./crow.png)'
+  const content = ['## Prerequisites', '![引用图片][来源]', '中段', wrapped, '- [ ] ' + task, quote,
+    '普通段', '[来源]: ./crow.png "引用式标题"'].join('\n\n')
+  const page = await open(t, { content })
+  const check = async scope => {
+    const images = scope.locator('.cn-md-image img')
+    await images.nth(3).waitFor({ state: 'attached' })
+    assert.deepEqual(await images.evaluateAll(els => els.map(img =>
+      [img.alt, img.title, img.closest('a')?.getAttribute('href') ?? ''])), [
+      ['引用图片', '引用式标题', ''], ['有链接的图', '小图', 'https://example.org/view'],
+      ['侧面', '', ''], ['侧面二', '', ''],
+    ])
+  }
+  await check(page.locator('.cn-reader'))
+  await page.getByText('普通段', { exact: true }).click()
+  await page.keyboard.press(lineEnd)
+  await page.keyboard.insertText('末段')
+  await page.getByRole('button', { name: '卡片视图' }).click()
+  await check(page.locator('article[data-note-id="0"]'))
+  const saved = await storedNote(page)
+  for (const part of ['![引用图片](./crow.png "引用式标题")', wrapped, task, quote, '普通段末段']) {
+    assert.ok(saved.content.includes(part))
+  }
+})
+
+test('段落中间选图按光标插入，后续输入、撤销重做和卡片重开保持 Markdown 顺序', async t => {
+  const page = await open(t, { content: '## Prerequisites\n\n上文下文' })
+  const text = page.getByText('上文下文')
+  await text.click()
+  await page.keyboard.press(lineEnd)
+  await page.keyboard.press('ArrowLeft')
+  await page.keyboard.press('ArrowLeft')
+  const picker = page.waitForEvent('filechooser')
+  await page.getByRole('button', { name: '插入', exact: true }).click()
+  await page.getByRole('button', { name: '图片', exact: true }).click()
+  await (await picker).setFiles(fileURLToPath(new URL('../public/crow.png', import.meta.url)))
+  const image = page.locator('.cn-reader .ProseMirror img[alt="crow"]')
+  await image.waitFor()
+  await page.keyboard.press('Meta+z')
+  await image.waitFor({ state: 'detached' })
+  await page.keyboard.press('Meta+Shift+z')
+  await image.waitFor()
+  await page.keyboard.insertText('接着写')
+  await page.keyboard.press('Meta+s')
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('crow-note:browser-workspace-v1'))
+    .notes.find(n => n.id === '0').content.includes('接着写'))
+  const saved = await storedNote(page)
+  assert.deepEqual(saved.images, [])
+  assert.match(saved.content, /上文!\[crow\]\(data:image\/png;base64,[^)]+\)接着写下文/)
+  await page.getByRole('button', { name: '卡片视图' }).click()
+  const card = page.locator('article[data-note-id="0"]')
+  await card.locator('.ProseMirror p img[alt="crow"]').waitFor()
+  assert.equal(await card.locator('p').last().textContent(), '上文接着写下文')
+  await card.locator('img[alt="crow"]').click()
+  await page.getByRole('dialog', { name: '图片预览' }).waitFor()
+  await page.keyboard.press('Escape')
+  assert.equal(await card.getAttribute('data-expanded'), 'false')
+})
+
 for (const mode of ['grid', 'split']) {
   test((mode === 'grid' ? '卡片' : '文档') + '粘贴多图保持顺序，部分失败与迟到回执不串稿', async t => {
     const page = await open(t, { mode })
@@ -1164,17 +1310,21 @@ for (const mode of ['grid', 'split']) {
     await page.evaluate(() => window.release())
     await page.getByText('添加附件失败，请检查笔记库和可用空间').waitFor()
     if (mode === 'grid') {
-      await page.locator('.cn-composer-frame .cn-image-open').nth(1).waitFor()
+      await page.locator('.cn-composer-frame .ProseMirror img[alt="b"]').waitFor()
+      const src = await page.locator('.cn-composer-frame img[alt="a"]').getAttribute('src')
+      assert.match(decodeURIComponent(src), /#\/local\/Crow Note\/\.crow-note\/assets\/a.png$/)
       await page.locator('.cn-composer-frame').getByRole('button', { name: '保存', exact: true }).click()
     }
-    await page.waitForFunction(() => window.writes.at(-1)?.images.length === 2)
+    await page.waitForFunction(() => window.writes.at(-1)?.content.includes('b.png'))
     assert.deepEqual(await page.evaluate(() => window.imports), [['a.png', 97], ['bad.png', 98], ['b.png', 98]])
     const saved = await page.evaluate(() => window.writes.at(-1))
-    assert.deepEqual(saved.images.map(path => path.split('/').pop()), ['a.png', 'b.png'])
+    assert.deepEqual(saved.images, [])
+    assert.match(saved.content, /!\[a\]\(\.crow-note\/assets\/a.png\)\s+!\[b\]\(\.crow-note\/assets\/b.png\)/)
+    assert.doesNotMatch(saved.content, /bad.png|data:|blob:|file:|asset:|\/local\//)
     if (mode === 'split') {
       assert.deepEqual([saved.id, saved.title], ['0', '导入时改名'])
       assert.equal(await page.locator('.cn-note-title-input').inputValue(), '对照笔记')
-      assert.equal(await page.locator('.cn-reader .cn-image-open').count(), 0)
+      assert.equal(await page.locator('.cn-reader .ProseMirror img[alt]').count(), 0)
     }
   })
 }
@@ -1185,7 +1335,7 @@ test('目录中的文件链接相对原件，选图失败保留恢复稿，重�
   await page.evaluate(() => {
     window.upload = async name => '/local/Crow Note/.crow-note/assets/' + name
     window.save = async payload => {
-      if (payload.images.length && !window.retry) throw new Error('写入失败')
+      if (payload.content.includes('example.png') && !window.retry) throw new Error('写入失败')
       window.latest = payload
       return { ...payload, fileName: '0.md', updatedAt: 2 }
     }
@@ -1199,11 +1349,354 @@ test('目录中的文件链接相对原件，选图失败保留恢复稿，重�
   assert.ok((await page.evaluate(() => window.latest.content)).includes('../../.crow-note/assets/%E8%AE%B0%E5%BD%95%201.pdf'))
   const picker = page.locator('.cn-reader input[accept="image/*"]')
   await picker.setInputFiles({ name: 'example.png', mimeType: 'image/png', buffer: Buffer.from('img') })
-  await page.waitForFunction(() => window.drafts()[0]?.images.length === 1)
+  await page.waitForFunction(() => window.drafts()[0]?.content.includes('example.png'))
+  const backup = await page.evaluate(() => window.drafts()[0])
+  assert.match(backup.content, /!\[example\]\(\.crow-note\/assets\/example.png\)/)
+  assert.doesNotMatch(backup.content, /\.\.\/\.crow-note\/assets\//)
   assert.equal(await picker.inputValue(), '')
   await page.evaluate(() => { window.retry = true; window.dispatchEvent(new Event('pagehide')) })
-  await page.waitForFunction(() => !window.drafts().length && window.latest.images.length === 1)
+  await page.waitForFunction(() => !window.drafts().length && window.latest.content.includes('example.png'))
+  assert.match(await page.evaluate(() => window.latest.content), /!\[example\]\(\.\.\/\.\.\/\.crow-note\/assets\/example.png\)/)
+  const image = page.locator('.cn-reader .ProseMirror img[alt="example"]')
+  assert.match(decodeURIComponent(await image.getAttribute('src')), /#\/local\/Crow Note\/\.crow-note\/assets\/example.png$/)
+  await image.hover()
+  await page.getByRole('button', { name: '图片说明' }).click()
+  await page.getByLabel('替代文字').fill('南岸')
+  await page.getByLabel('图片标题').fill('湖面 月色')
+  await page.getByRole('button', { name: '完成', exact: true }).click()
+  await page.waitForFunction(() => window.latest.content.includes('![南岸](../../.crow-note/assets/example.png "湖面 月色")'))
+  await page.locator('img[alt="南岸"]').hover()
   await page.getByTitle('移除图片').click()
-  await page.waitForFunction(() => !window.latest.images.length)
-  assert.equal(await page.locator('.cn-reader .cn-image-open').count(), 0)
+  await page.waitForFunction(() => !window.latest.content.includes('example.png'))
+  assert.equal(await page.locator('.cn-reader .ProseMirror img[alt]').count(), 0)
+})
+
+test('移除无法转换的旧图后仍保留其余图片，直至下一次编辑器确实加载它们', async t => {
+  const images = ['/crow.png', '.crow-note/assets/safe.png']
+  const page = await open(t, { content: '## Prerequisites\n\n正文', first: { images } })
+  await page.locator('.cn-note-image-wrap').first().hover()
+  await page.getByRole('button', { name: '移除图片', exact: true }).first().click()
+  await page.getByText('正文', { exact: true }).last().click()
+  await page.keyboard.press(lineEnd)
+  await page.keyboard.insertText('！')
+  await page.keyboard.press('Meta+s')
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('crow-note:browser-workspace-v1'))
+    .notes.find(n => n.id === '0').content.includes('！'))
+  const edited = await storedNote(page)
+  assert.deepEqual(edited.images, images.slice(1))
+  await page.reload()
+  await page.locator('.ProseMirror p .cn-md-image img').waitFor({ state: 'attached' })
+})
+
+test('旧图片在正文末尾显示，阅读和改标题不迁移，编辑正文后原位保存为 Markdown', async t => {
+  const content = '## Prerequisites\n\n正文末段'
+  const images = ['/local/Crow Note/.crow-note/assets/湖 (1).png', '.crow-note/assets/second.png']
+  const page = await open(t, { mode: 'grid', content, first: { images, path: '/local/Crow Note/sub/0.md' } })
+  const card = page.locator('article[data-note-id="0"]')
+  const preview = card.locator('.ProseMirror p .cn-md-image img')
+  await preview.last().waitFor({ state: 'attached' })
+  assert.equal(await preview.count(), 2)
+  assert.deepEqual(await card.locator('.ProseMirror > *').evaluateAll(nodes =>
+    nodes.map(el => el.querySelector('img') ? '图片' : el.textContent)), ['Prerequisites', '正文末段', '图片', '图片'])
+  assert.deepEqual((await storedNote(page)).images, images)
+  await page.getByRole('button', { name: '列表视图' }).click()
+  await page.locator('.cn-note-title-input').fill('改标题')
+  await page.keyboard.press('Meta+s')
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('crow-note:browser-workspace-v1'))
+    .notes.find(n => n.id === '0').title === '改标题')
+  const metadata = await storedNote(page)
+  assert.deepEqual([metadata.images, metadata.content], [images, content])
+  await page.getByText('正文末段', { exact: true }).click()
+  await page.keyboard.press(lineEnd)
+  await page.keyboard.insertText('！')
+  await page.keyboard.press('Meta+s')
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('crow-note:browser-workspace-v1'))
+    .notes.find(n => n.id === '0').content.includes('！'))
+  const edited = await storedNote(page)
+  assert.deepEqual(edited.images, [])
+  assert.ok(edited.content.includes('正文末段！\n\n![](../.crow-note/assets/%E6%B9%96%20%281%29.png)\n\n![](../.crow-note/assets/second.png)'))
+  await page.reload()
+  await page.locator('.ProseMirror p .cn-md-image img').last().waitFor({ state: 'attached' })
+  assert.equal(await page.locator('.ProseMirror p .cn-md-image img').count(), 2)
+})
+
+for (const mode of ['split', 'grid']) {
+  test((mode === 'split' ? '全文' : '输入卡') + '空段斜杠插入图片和任务，不吞普通路径，Esc 留在当前编辑器', async t => {
+    const page = await open(t, { mode, content: '## Prerequisites\n\n正文' })
+    const root = page.locator(mode === 'grid' ? '.cn-composer-frame' : '.cn-reader')
+    const body = root.locator('.ProseMirror')
+    if (mode === 'split') {
+      await body.getByText('正文', { exact: true }).click()
+      await page.keyboard.press(lineEnd)
+      await page.keyboard.press('Enter')
+    } else await body.click()
+    await page.keyboard.type('/tmp/path')
+    await body.getByText('/tmp/path').waitFor()
+    const options = page.getByRole('listbox', { name: '快捷插入' })
+    assert.equal(await options.count(), 0)
+    await page.keyboard.press('Enter')
+    await page.keyboard.type('/')
+    await options.waitFor()
+    await page.keyboard.press('ArrowDown')
+    await page.keyboard.press('Escape')
+    await options.waitFor({ state: 'hidden' })
+    assert.equal(await body.evaluate(el => document.activeElement === el), true)
+    assert.equal(await body.locator('p').last().textContent(), '/')
+    await page.keyboard.press('Backspace')
+    await page.keyboard.type('/tp')
+    await options.getByRole('option', { name: '图片', exact: true }).waitFor()
+    const picker = page.waitForEvent('filechooser')
+    await page.keyboard.press('Enter')
+    await (await picker).setFiles(fileURLToPath(new URL('../public/crow.png', import.meta.url)))
+    await body.locator('img[alt="crow"]').waitFor()
+    await page.keyboard.press('Enter')
+    await page.keyboard.type('/task')
+    await options.getByRole('option', { name: '任务列表', exact: true }).waitFor()
+    await page.keyboard.press('Enter')
+    await body.getByRole('checkbox').waitFor()
+    await page.keyboard.insertText('接着做')
+    await page.keyboard.press('Meta+s')
+    await page.waitForFunction(() => JSON.parse(localStorage.getItem('crow-note:browser-workspace-v1'))
+      .notes.some(n => n.content.includes('接着做')))
+    const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('crow-note:browser-workspace-v1'))
+      .notes.find(n => n.content.includes('接着做')))
+    assert.match(saved.content, /\/tmp\/path\s+!\[crow\]\(data:image\/png;base64,[^)]+\)\s+[-*] \[ \] 接着做/)
+    assert.doesNotMatch(saved.content, /\/task|\/tp\s/)
+  })
+}
+
+test('卡片快捷链接作用于原选区，展开格式栏后可直接插入和查找表格', async t => {
+  const page = await open(t, { mode: 'grid' })
+  const input = page.locator('.cn-composer-frame')
+  const body = input.locator('.ProseMirror')
+  await body.click()
+  await page.keyboard.insertText('参考资料')
+  await page.keyboard.press('Meta+Shift+ArrowLeft')
+  await input.getByRole('button', { name: '插入链接' }).click()
+  await page.getByLabel('链接地址').fill('https://example.org/docs')
+  await page.keyboard.press('Enter')
+  assert.equal(await body.locator('a').textContent(), '参考资料')
+  await page.keyboard.press(lineEnd)
+  await page.keyboard.press('Enter')
+  await input.getByRole('button', { name: '更多', exact: true }).click()
+  await input.getByText('显示格式栏').click()
+  const toolbar = input.getByRole('toolbar', { name: '格式设置' })
+  await toolbar.getByRole('button', { name: '插入', exact: true }).click()
+  await page.getByRole('searchbox', { name: '搜索插入内容' }).fill('table')
+  await page.keyboard.press('Enter')
+  await body.locator('table.children').waitFor()
+  assert.equal(await body.locator('table.children tr').count(), 3)
+})
+
+async function dropPicture(t) {
+  const page = await open(t, { content: '## Prerequisites\n\n上文下文\n\n另一段' })
+  await nativeWorkspace(page)
+  await page.getByRole('button', { name: '列表视图', exact: true }).focus()
+  await page.getByText('上文下文', { exact: true }).evaluate(node => {
+    window.save = async payload => {
+      window.latest = payload
+      return { ...payload, fileName: '0.md', updatedAt: 2 }
+    }
+    window.upload = () => new Promise(resolve => {
+      window.finishPicture = () => resolve('/local/Crow Note/.crow-note/assets/湖 (2).png')
+    })
+    const range = new Range()
+    range.setStart(node.firstChild, 2)
+    range.collapse(true)
+    const { x, y } = range.getBoundingClientRect()
+    const data = new DataTransfer()
+    data.items.add(new File(['example'], '湖 (2).png', { type: 'image/png' }))
+    for (const type of ['dragover', 'drop']) {
+      const event = new DragEvent(type, { dataTransfer: data, clientX: x, clientY: y + 4, bubbles: true, cancelable: true })
+      node.dispatchEvent(event)
+      if (!event.defaultPrevented) throw Error(type)
+    }
+  })
+  await page.waitForFunction(() => !!window.finishPicture)
+  return page
+}
+
+test('从视图按钮直接拖图到正文，能立即在落点继续打字', async t => {
+  const page = await dropPicture(t)
+  const body = page.locator('.cn-reader .ProseMirror')
+  assert.equal(await body.evaluate(el => document.activeElement === el), true)
+  await page.evaluate(() => window.finishPicture())
+  await body.locator('.cn-md-image img').waitFor()
+  await page.keyboard.insertText('补充')
+  await page.keyboard.press('Meta+s')
+  await page.waitForFunction(() => window.latest?.content.includes('补充'))
+  assert.match(await page.evaluate(() => window.latest.content), /上文!\[湖 \(2\)\]\([^)]+\)补充下文/)
+})
+
+test('拖放按落点插入，慢速写图期间继续在其他段落输入时不抢光标', async t => {
+  const page = await dropPicture(t)
+  await page.getByText('另一段', { exact: true }).click()
+  await page.keyboard.press(lineEnd)
+  await page.keyboard.insertText('甲')
+  await page.evaluate(() => window.finishPicture())
+  await page.locator('.cn-md-image img[alt="湖 (2)"]').waitFor()
+  await page.keyboard.insertText('乙')
+  await page.keyboard.press('Meta+s')
+  await page.waitForFunction(() => window.latest?.content.includes('乙'))
+  const value = await page.evaluate(() => window.latest.content)
+  assert.ok(value.includes('上文![湖 (2)](.crow-note/assets/%E6%B9%96%20%282%29.png)下文'))
+  assert.ok(value.includes('另一段甲乙'))
+})
+
+test('格式栏快捷键优先聚焦插入按钮，方向键跳过禁用项，Esc 返回原选区', async t => {
+  const page = await open(t, { content: '## Prerequisites\n\n正文示例' })
+  const reader = page.locator('.cn-reader')
+  const toolbar = reader.getByRole('toolbar', { name: '格式设置' })
+  await reader.getByText('正文示例').click()
+  await page.keyboard.press(lineEnd)
+  await page.keyboard.press('Shift+ArrowLeft')
+  await page.keyboard.press('Alt+F10')
+  const focus = () => page.evaluate(() => document.activeElement.ariaLabel)
+  assert.equal(await focus(), '插入')
+  await page.keyboard.press('ArrowRight')
+  assert.match(await focus(), /清除格式/)
+  await page.keyboard.press('End')
+  assert.equal(await focus(), await toolbar.locator('button:enabled').last().getAttribute('aria-label'))
+  await page.keyboard.press('ArrowRight')
+  assert.equal(await focus(), '插入')
+  await page.keyboard.press('Enter')
+  await page.getByRole('searchbox', { name: '搜索插入内容' }).waitFor()
+  await page.keyboard.press('Escape')
+  assert.equal(await focus(), '插入')
+  await page.keyboard.press('Escape')
+  await reader.locator('.ProseMirror:focus').waitFor()
+  assert.equal(await page.evaluate(() => getSelection().toString()), '例')
+})
+
+test('单独复制或剪切图片保留 Markdown、替代文字和相对路径，撤销可恢复原段', async t => {
+  const markdown = '![旧图](./crow.png "说明")'
+  const page = await open(t, { content: ['## Prerequisites', '上文', markdown, '下文'].join('\n\n') })
+  const body = page.locator('.cn-reader .ProseMirror')
+  const image = body.locator('img[alt="旧图"]')
+  await image.click()
+  await body.locator('.ProseMirror-selectednode').waitFor()
+  for (const type of ['copy', 'cut']) {
+    const [text, html] = await body.evaluate((el, type) => {
+      const clipboardData = new DataTransfer()
+      el.dispatchEvent(new ClipboardEvent(type, { bubbles: true, cancelable: true, clipboardData }))
+      return ['text/plain', 'text/html'].map(format => clipboardData.getData(format))
+    }, type)
+    assert.equal(text.trim(), markdown)
+    assert.match(html, /<img src="\.\/crow\.png"/)
+  }
+  await image.waitFor({ state: 'detached' })
+  assert.deepEqual(await body.locator(':scope > p').allTextContents(), ['上文', '下文'])
+  await page.keyboard.press('Meta+z')
+  await image.waitFor()
+  assert.deepEqual(await body.locator(':scope > p').allTextContents(), ['上文', '', '下文'])
+})
+
+for (const mode of ['split', 'grid']) {
+  test((mode === 'split' ? '全文' : '卡片') + '拖动已有图片保留原链接，不重复导入，也不遗留空段', async t => {
+    const markdown = '![旧图](./crow.png "说明")'
+    const content = ['## Prerequisites', '上文', markdown, '下文', '最后一行'].join('\n\n')
+    const page = await open(t, { content, mode })
+    if (mode === 'grid') {
+      await page.locator('article[data-note-id="0"]').focus()
+      await page.keyboard.press('F2')
+    }
+    const body = page.locator((mode === 'grid' ? '.is-inline' : '.cn-reader') + ' .ProseMirror')
+    const image = body.locator('img[alt="旧图"]')
+    await image.evaluate(img => img.decode())
+    const last = body.getByText('最后一行', { exact: true })
+    await image.dragTo(last, { sourcePosition: { x: 38, y: 66 }, targetPosition: { x: 30, y: 13 } })
+    await last.locator('img').waitFor()
+    assert.equal(await image.count(), 1)
+    await page.keyboard.press('Meta+s')
+    await page.waitForFunction(() => !JSON.parse(localStorage.getItem('crow-note:browser-workspace-v1'))
+      .notes.find(n => n.id === '0').content.endsWith('最后一行'))
+    const note = await storedNote(page)
+    assert.deepEqual(note.images, [])
+    assert.equal(note.content.trim(), ['## Prerequisites', '上文', '下文', '最后' + markdown + '一行'].join('\n\n'))
+  })
+}
+
+test('空卡首张图片可直接键盘删除、撤销和重做，不生成空白笔记', async t => {
+  const page = await open(t, { mode: 'grid' })
+  const input = page.locator('.cn-composer-frame')
+  const body = input.locator('.ProseMirror')
+  await body.click()
+  await input.locator('input[accept="image/*"]').setInputFiles(fileURLToPath(new URL('../public/crow.png', import.meta.url)))
+  const picture = body.locator('.cn-md-image img')
+  await picture.waitFor()
+  assert.ok(await body.evaluate(el => document.activeElement === el))
+  await page.keyboard.press('Backspace')
+  await picture.waitFor({ state: 'detached' })
+  await page.keyboard.press('Meta+z')
+  await picture.waitFor()
+  await page.keyboard.press('Meta+Shift+z')
+  await picture.waitFor({ state: 'detached' })
+  assert.ok(await input.getByRole('button', { name: '保存', exact: true }).isDisabled())
+  await page.keyboard.press('Meta+s')
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('crow-note:browser-workspace-v1')).notes.length), 2)
+})
+
+test('标题回车回到正文起点，窄窗段落菜单支持键盘定位，中文选词不执行插入', async t => {
+  const page = await open(t, { content: '## Prerequisites\n\n正文末段' })
+  await page.setViewportSize({ width: 820, height: 560 })
+  const reader = page.locator('.cn-reader')
+  await reader.getByText('正文末段').click()
+  await reader.getByLabel('标题', { exact: true }).click()
+  await page.keyboard.press('Enter')
+  await page.keyboard.insertText('开头')
+  await reader.getByRole('heading', { name: '开头Prerequisites' }).waitFor()
+  await reader.getByRole('button', { name: '段落样式' }).click()
+  await page.keyboard.press('Home')
+  await page.keyboard.press('ArrowDown')
+  await page.keyboard.press('Enter')
+  await reader.getByRole('heading', { name: '开头Prerequisites', level: 1 }).waitFor()
+  const more = reader.getByRole('button', { name: '更多格式' })
+  await more.click()
+  const menu = reader.locator('.cn-format-popover')
+  await menu.waitFor()
+  const box = await menu.boundingBox()
+  assert.ok(box.x >= 0 && box.x + box.width <= 820 && box.y + box.height <= 560)
+  await page.keyboard.press('Escape')
+  await reader.getByText('正文末段').click()
+  await page.keyboard.press(lineEnd)
+  await page.keyboard.press('Enter')
+  await page.keyboard.type('/task')
+  await page.getByRole('listbox', { name: '快捷插入' }).waitFor()
+  await reader.locator('.ProseMirror').evaluate(el => {
+    el.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'Enter', code: 'Enter', isComposing: true }))
+  })
+  assert.equal(await reader.getByRole('checkbox').count(), 0)
+  await page.keyboard.press('Meta+k')
+  await page.getByRole('listbox', { name: '快捷插入' }).waitFor({ state: 'hidden' })
+  await page.locator('.cn-header-search input:focus').waitFor()
+})
+
+test('宽图跟随正文宽度，数字替代文字和标题保持原值，选择图片可删除和撤销', async t => {
+  const picture = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="800"/>')
+  const page = await open(t, { content: '## Prerequisites\n\n之前\n\n![0.75](' + picture + ' "湖面")\n\n之后' })
+  const body = page.locator('.cn-reader .ProseMirror')
+  const image = body.locator('.cn-md-image img[alt="0.75"]')
+  await image.waitFor()
+  for (const width of [1400, 820, 1520]) {
+    await page.setViewportSize({ width, height: 900 })
+    // The navigation panes animate. Measure both widths in the same frame.
+    const [frame, rect] = await image.evaluate(img =>
+      [img.closest('.ProseMirror'), img].map(el => el.getBoundingClientRect().toJSON()))
+    assert.ok(Math.abs(frame.x - rect.x) < 1 && Math.abs(rect.width - frame.width) < 1)
+    assert.ok(Math.abs(rect.height * 2 - rect.width) < 1)
+  }
+  await image.click()
+  await body.locator('.ProseMirror-selectednode').waitFor()
+  await page.keyboard.press('Backspace')
+  await image.waitFor({ state: 'detached' })
+  await page.keyboard.press('Meta+z')
+  await image.waitFor()
+  await body.getByText('之后', { exact: true }).click()
+  await page.keyboard.press(lineEnd)
+  await page.keyboard.insertText('继续')
+  await page.keyboard.press('Meta+s')
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('crow-note:browser-workspace-v1'))
+    .notes.find(n => n.id === '0').content.includes('之后继续'))
+  const saved = await storedNote(page)
+  assert.ok(saved.content.includes('之前\n\n![0.75](' + picture + ' "湖面")\n\n之后继续'))
 })

@@ -1,7 +1,8 @@
 //! The sync engine deals only in portable documents. All paths crossing
 //! the network are relative, and only managed attachments can leave the vault.
 use super::{
-    atomic_write, collect_markdown_files, digest, is_markdown_file, markdown::yaml_list,
+    atomic_write, collect_markdown_files, digest, is_markdown_file,
+    markdown::{inline_destination, yaml_list},
     parse_note_markdown, split_frontmatter, ASSETS_DIR, LABELS_PATH, WRITES,
 };
 use serde::{Deserialize, Serialize};
@@ -102,31 +103,103 @@ fn images(text: &str, paths: &[String]) -> Result<String> {
     Ok(text.replacen(header, &updated, 1))
 }
 
+fn decoded_name(encoded: &str) -> Result<String> {
+    if !safe_name(encoded) || encoded.contains(['#', '?', '\n', '\r']) {
+        return Err("附件链接无效".into());
+    }
+    let decoded = tauri::Url::parse(&format!("file:///{encoded}"))?
+        .to_file_path()
+        .map_err(|_| "附件链接无效")?;
+    let name = decoded.strip_prefix("/")?.to_str().ok_or("附件文件名无效")?;
+    if !safe_name(name) {
+        return Err("附件链接超出笔记库".into());
+    }
+    Ok(name.to_owned())
+}
+
 // The attachment picker emits relative Markdown URLs. Prose, absolute URLs
 // and arbitrary files next to a note are not requests to upload a file.
-pub(super) fn linked_assets(content: &str) -> Result<BTreeSet<String>> {
+fn linked_assets(content: &str) -> Result<BTreeSet<String>> {
     let mut names = BTreeSet::new();
     for rest in content.split("](").skip(1) {
-        let Some((link, _)) = rest.split_once(')') else {
+        let Some((link, _)) = inline_destination(rest) else {
             continue;
         };
         let relative = link.trim_start_matches("../").trim_start_matches("./");
         let Some(encoded) = asset_name(relative) else {
             continue;
         };
-        if !safe_name(encoded) || encoded.contains(['#', '?', '\n', '\r']) {
-            return Err("附件链接无效".into());
-        }
-        let decoded = tauri::Url::parse(&format!("file:///{encoded}"))?
-            .to_file_path()
-            .map_err(|_| "附件链接无效")?;
-        let name = decoded.strip_prefix("/")?.to_str().ok_or("附件文件名无效")?;
-        if !safe_name(name) {
-            return Err("附件链接超出笔记库".into());
-        }
-        names.insert(name.to_owned());
+        names.insert(decoded_name(encoded)?);
     }
     Ok(names)
+}
+
+// For deletion err on the side of keeping a file, even if a Markdown
+// definition is unused. This does not change old sync manifests.
+pub(super) fn protected_assets(content: &str) -> Result<BTreeSet<String>> {
+    let mut names = linked_assets(content)?;
+    for definition in content.split("]:").skip(1) {
+        let rest = definition.trim_start();
+        let url = match rest.strip_prefix('<') {
+            Some(angle) => angle.split_once('>').map(|(link, _)| link),
+            None => rest.split_whitespace().next(),
+        };
+        if let Some(link) = url {
+            if let Some(name) = asset_name(link.trim_start_matches("../").trim_start_matches("./")) {
+                names.insert(decoded_name(name)?);
+            }
+        }
+    }
+    Ok(names)
+}
+
+// Only confirmed trash can nominate an inline picture for cleanup. Be more
+// conservative than the reference scan: skip ambiguous examples and require
+// the exact relative path emitted by the picker for this note's directory.
+pub(super) fn inline_pictures(root: &Path, path: &Path, content: &str) -> Vec<String> {
+    if content.contains("<!--") || content.contains("<pre") {
+        return Vec::new();
+    }
+    let Some(dir) = path.parent().and_then(|p| p.strip_prefix(root).ok()) else {
+        return Vec::new();
+    };
+    let prefix = "../".repeat(dir.components().count());
+    let mut pictures = Vec::new();
+    let mut fence: Option<&str> = None;
+    for line in content.lines() {
+        let start = line.trim_start_matches([' ', '\t', '>']);
+        if let Some(marker) = fence {
+            if start.starts_with(marker) && start[marker.len()..].trim().is_empty() {
+                fence = None;
+            }
+            continue;
+        }
+        if start.starts_with("```") || start.starts_with("~~~") {
+            let first = start.as_bytes()[0];
+            let len = start.bytes().take_while(|b| *b == first).count();
+            fence = Some(&start[..len]);
+            continue;
+        }
+        if line.starts_with("    ") || line.contains(['\t', '`', '\\', '<']) {
+            continue;
+        }
+        for image in line.split("![").skip(1) {
+            let Some((alt, rest)) = image.split_once("](") else { continue };
+            if alt.contains(['[', ']']) {
+                continue;
+            }
+            let Some(name) = inline_destination(rest)
+                .and_then(|(url, _)| url.strip_prefix(&prefix))
+                .and_then(asset_name)
+            else {
+                continue;
+            };
+            if let Ok(file) = decoded_name(name).and_then(|name| asset_path(root, &name)) {
+                pictures.push(file.to_string_lossy().into_owned());
+            }
+        }
+    }
+    pictures
 }
 
 fn references(content: &str, images: &[String]) -> Result<BTreeSet<String>> {
