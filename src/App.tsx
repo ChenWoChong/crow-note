@@ -707,7 +707,7 @@ export default function App() {
             route={route}
             labels={labels}
             cloudError={cloud.error}
-            onNew={() => void createNote()}
+            onNew={vaultPath ? () => void createNote() : undefined}
             onSearch={enterSearchMode}
             onOpenSettings={() => setSettings('general')}
             onNavigate={next => { if (!busy) setRoute(next) }}
@@ -763,9 +763,20 @@ export default function App() {
               </div>
             ) : null}
 
-            {loading ? (
+            {loading || (!vaultPath && syncing) ? (
               <div className="cn-empty-state">
                 <div className="cn-empty-text">正在加载笔记…</div>
+              </div>
+            ) : !vaultPath ? (
+              <div className="cn-empty-state">
+                <div className="cn-empty-text">无法打开笔记库</div>
+                <p className="cn-vault-error" role="alert">{error || '请检查目录是否可用后重试。'}</p>
+                <div className="cn-vault-actions">
+                  <Button size="sm" onClick={() => void refreshWorkspace()}>重试</Button>
+                  {canPickVaultFolder && <Button variant="outline" size="sm" onClick={() => void openVault()}>
+                    选择笔记库
+                  </Button>}
+                </div>
               </div>
             ) : readingNote ? (
               <NoteIndex
@@ -900,7 +911,7 @@ export default function App() {
 
       <div className="cn-feedback">
         {drafts.warning && <div className="cn-error-banner" role="alert"><span>{drafts.warning}</span></div>}
-        {error && (
+        {error && vaultPath && (
           <div className="cn-error-banner" role="alert">
             <span>{error}</span>
             <Button variant="ghost" size="icon-sm" aria-label="关闭错误提示" onClick={clearError}>

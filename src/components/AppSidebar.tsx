@@ -15,7 +15,7 @@ interface AppSidebarProps {
   labels: string[]
   cloudError: string
   onOpenSettings: () => void
-  onNew: () => void
+  onNew?: () => void
   onSearch: () => void
   onNavigate: (route: AppRoute) => void
   onOpenEditLabels: () => void
@@ -48,7 +48,7 @@ export function AppSidebar({
 
   const navigateByKey = (event: KeyboardEvent<HTMLElement>) => {
     if (isComposing(event.nativeEvent) || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
-    const items = Array.from(event.currentTarget.querySelectorAll('button'))
+    const items = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('button:enabled'))
     const index = items.findIndex((item) => item === event.target)
     if (index < 0) return
     let next: number
@@ -84,7 +84,7 @@ export function AppSidebar({
             <span className="cn-logo-mark" aria-hidden="true" />
             {isExpanded && <span className="cn-brand-title">{APP_NAME}</span>}
           </div>
-          <Button className="cn-create" aria-label="新建笔记" title={formatShortcut('新建笔记 (⌘N)')} onClick={onNew}>
+          <Button className="cn-create" aria-label="新建笔记" title={formatShortcut('新建笔记 (⌘N)')} disabled={!onNew} onClick={onNew}>
             <Plus />{isExpanded && <>新建笔记<kbd>{formatShortcut('⌘ N')}</kbd></>}
           </Button>
           <button type="button" {...navItemProps({ kind: 'search' })}

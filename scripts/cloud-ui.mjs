@@ -57,7 +57,10 @@ async function open(t, mobile, theme, live = false) {
         switch (command) {
           case 'plugin:path|resolve_directory': return '/local'
           case 'get_default_vault': return vaultPath
-          case 'load_workspace': return { notes: structuredClone(notes), labels: [], vaultPath }
+          case 'load_workspace':
+            // Tauri rejects a Result::Err(String) with the string itself.
+            if (sessionStorage.vaultError) return Promise.reject(sessionStorage.vaultError)
+            return { notes: structuredClone(notes), labels: [], vaultPath }
           case 'save_note':
             if (payload.revision !== notes[0]?.revision) throw new Error('原件已变化')
             window.writes.push(payload.content)
@@ -219,6 +222,30 @@ for (const mobile of [false, true]) for (const theme of ['light', 'dark']) {
     }
   })
 }
+
+test('Mac · 无权读取时保留上次刷新结果，重新打开后可重试，不显示空库', async t => {
+  const page = await open(t, false, 'light', true)
+  const error = '无法读取笔记库，请检查文件夹访问权限或重新选择笔记库。'
+  const button = name => page.getByRole('button', { name, exact: true })
+  const note = page.locator('.cn-modal-body .ProseMirror').getByText('起点')
+  await note.waitFor()
+  await page.evaluate(message => { sessionStorage.vaultError = message }, error)
+  await button('设置').click()
+  await button('刷新笔记库').click()
+  await page.locator('.cn-settings-main').getByText(error).waitFor()
+  assert.equal(await page.getByText('已刷新', { exact: true }).count(), 0)
+  await button('关闭').click()
+  await note.waitFor()
+
+  await page.reload()
+  await page.getByRole('main').getByText(error).waitFor()
+  assert.equal(await page.getByText('还没有笔记').count(), 0)
+  await button('选择笔记库').waitFor()
+  await page.evaluate(() => sessionStorage.removeItem('vaultError'))
+  await button('重试').click()
+  await note.waitFor()
+  assert.equal(await page.getByText(error).count(), 0)
+})
 
 for (const mobile of [false, true]) {
   const label = mobile ? 'iPhone' : 'Mac'

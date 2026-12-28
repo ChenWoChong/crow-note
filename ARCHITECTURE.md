@@ -83,6 +83,8 @@
 
 **定位与扫描。** 应用标识 `com.wochong.crownote`。Mac 优先加载上次成功打开的库。首次或失败时才在系统文稿目录下打开或创建 `Crow Note`，文稿目录不可用时回退到应用数据目录。自选库保留原路径。根目录深度为 0，最多进入 6 层子目录。扩展名忽略大小写，接受 `.md`、`.markdown`、`.mdown`、`.mkd`、`.mdx`。跳过点开头的文件和目录、`node_modules`、`target` 与符号链接。普通加载保留可读项，同步和清理要求完整扫描。标签先取 `labels.json` 的顺序，再补上笔记中出现、但尚未列入该文件的标签。
 
+**读取失败与空库。** 扫描成功且没有笔记时返回空工作区。遍历目录或读取文件出错且一篇都未读到时，`load_workspace` 通过原有的 `Err(String)` 返回原因。部分可读时继续展示可读项。刷新失败时 `useNoteVault` 保留上一次成功加载的工作区，设置页显示原因，首次打开失败提供重试。
+
 **解析与写回。** `parse_note_markdown` 从原始内容取 `revision`，缺少时间用文件修改时间。编辑器、附件转换与同步合并共用 `split_frontmatter`，接受 LF、CRLF 和文件末尾的结束分隔线。附件路径转换保留正文及其他文件头行。无文件头且首行是 `# 标题` 时提取标题，剩余内容作为正文。`parse_frontmatter_lines` 同时接受 `isChecklist`、`createdAt`、`updatedAt` 及其 snake_case 别名。
 
 `serialize_note_markdown` 用两行 `---` 包住文件头，依次写 `id`、`title`、`color`、`pinned`、`archived`、`trashed`、`isChecklist`、`labels`，按需写 `reminder`、`images`、`order`，最后写 `createdAt`、`updatedAt`。数组为行内形式。字符串通过 `yaml_escape` / `yaml_unescape` 处理引号、反斜杠与换行。正文在第二条分隔线后，文件以换行结尾。**只支持已知字段，重新写入会丢弃未知 YAML 字段和注释。**

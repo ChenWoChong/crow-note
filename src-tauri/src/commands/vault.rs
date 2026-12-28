@@ -185,15 +185,25 @@ fn collect_markdown_files(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) -> i
 
 fn read_workspace(vault_path: String) -> Result<NoteWorkspace, String> {
     let vault = Path::new(&vault_path);
-    if !vault.is_dir() {
-        return Err(format!("笔记库目录不存在: {vault_path}"));
-    }
     let mut files = Vec::new();
-    let _ = collect_markdown_files(vault, 0, &mut files);
-    let notes = files.into_iter().filter_map(|path| {
-        let raw = fs::read_to_string(&path).ok()?;
-        Some(parse_note_markdown(&path, &raw))
-    }).collect();
+    let mut failure = collect_markdown_files(vault, 0, &mut files).err();
+    let mut notes = Vec::with_capacity(files.len());
+    for path in files {
+        match fs::read_to_string(&path) {
+            Ok(raw) => notes.push(parse_note_markdown(&path, &raw)),
+            Err(error) => failure = Some(error),
+        }
+    }
+    // A failed directory listing must not replace a loaded workspace with an empty one.
+    if notes.is_empty() {
+        if let Some(error) = failure {
+            return Err(match error.kind() {
+                io::ErrorKind::PermissionDenied => "无法读取笔记库，请检查文件夹访问权限或重新选择笔记库。".into(),
+                io::ErrorKind::NotFound | io::ErrorKind::NotADirectory => format!("笔记库目录不存在: {vault_path}"),
+                _ => format!("读取笔记库失败: {error}"),
+            });
+        }
+    }
     Ok(NoteWorkspace { notes, labels: read_labels_file(vault), vault_path })
 }
 
@@ -546,6 +556,34 @@ mod tests {
         assert!(fs::read_dir(&vault).unwrap().next().is_none());
         assert_eq!(ensure_default_vault(&base).unwrap(), vault);
         fs::remove_dir_all(base).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_denied_vault_is_not_empty_and_readable_siblings_still_load() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = std::env::temp_dir().join(Uuid::new_v4().to_string());
+        let blocked = root.join("Crow Note");
+        fs::create_dir_all(&blocked).unwrap();
+        fs::write(blocked.join("sample.md"), "sample").unwrap();
+        fs::write(root.join("visible.md"), "visible").unwrap();
+        fs::set_permissions(&blocked, fs::Permissions::from_mode(0o000)).unwrap();
+        let denied = fs::read_dir(&blocked).is_err();
+        let path = blocked.to_string_lossy().into_owned();
+        let direct = load_workspace(path.clone());
+        let parent = load_workspace(root.to_string_lossy().into_owned());
+        fs::set_permissions(&blocked, fs::Permissions::from_mode(0o700)).unwrap();
+        let reopened = load_workspace(path);
+        fs::remove_dir_all(root).unwrap();
+
+        // A privileged test runner may be allowed to read mode 000.
+        if denied {
+            assert!(matches!(direct, Err(message) if message.contains("权限")));
+            let notes = parent.unwrap().notes;
+            assert_eq!(notes.len(), 1);
+            assert_eq!(notes[0].content, "visible");
+        }
+        assert_eq!(reopened.unwrap().notes[0].content, "sample");
     }
 
     #[test]

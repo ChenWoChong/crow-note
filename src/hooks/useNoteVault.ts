@@ -232,7 +232,8 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
       if (request !== loadRequest.current) return false
       console.error(err)
       const fallback = phoneLibrary ? '无法打开本机笔记库' : '加载本地笔记库失败'
-      setError(err instanceof Error ? err.message : fallback)
+      const message = err instanceof Error ? err.message : typeof err === 'string' ? err : ''
+      setError(message || fallback)
       return false
     } finally {
       if (request === loadRequest.current) {
