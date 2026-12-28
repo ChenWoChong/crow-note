@@ -1,7 +1,7 @@
 import { useInteractionFeedback } from './hooks/useInteractionFeedback'
 import { Button } from './components/ui/button'
 import { PaneEdge } from './components/PaneEdge'
-import { Archive, Search, Tag, Trash2, X } from 'lucide-react'
+import { Archive, CircleAlert, Info, LoaderCircle, Search, Tag, Trash2, X } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import { SettingsDialog, type SettingsPage } from './components/SettingsDialog'
 import { ConfirmDialog } from './components/ConfirmDialog'
@@ -586,36 +586,99 @@ export default function App() {
     )
   }
 
-  const emptyIcon = () => {
-    if (hasSearchCriteria) return <Search size={96} strokeWidth={1.1} />
-    switch (route.kind) {
-      case 'archive':
-        return <Archive size={96} strokeWidth={1.1} />
-      case 'trash':
-        return <Trash2 size={96} strokeWidth={1.1} />
-      case 'label':
-        return <Tag size={96} strokeWidth={1.1} />
-      case 'search':
-        return <Search size={96} strokeWidth={1.1} />
-      default:
-        return <span className="cn-empty-crow" aria-hidden="true" />
-    }
-  }
+  const emptyState = (() => {
+    const icon = hasSearchCriteria ? <Search size={30} strokeWidth={1.5} /> : (() => {
+      switch (route.kind) {
+        case 'archive':
+          return <Archive size={30} strokeWidth={1.5} />
+        case 'trash':
+          return <Trash2 size={30} strokeWidth={1.5} />
+        case 'label':
+          return <Tag size={30} strokeWidth={1.5} />
+        case 'search':
+          return <Search size={30} strokeWidth={1.5} />
+        default:
+          return <span className="cn-empty-crow" aria-hidden="true" />
+      }
+    })()
+    const title = hasSearchCriteria ? '没有匹配的笔记' : (() => {
+      switch (route.kind) {
+        case 'archive':
+          return '暂无归档笔记'
+        case 'trash':
+          return '回收站为空'
+        case 'label':
+          return `尚无带有“${route.label}”标签的笔记`
+        default:
+          return '还没有笔记'
+      }
+    })()
+    const description = hasSearchCriteria ? (() => {
+      switch (route.kind) {
+        case 'archive':
+          return '试试更换关键词或筛选条件；归档页只会查找已归档的笔记。'
+        case 'trash':
+          return '试试更换关键词或筛选条件；回收站只会查找已删除的笔记。'
+        case 'label':
+          return `试试更换关键词或筛选条件；这里只会查找带有“${route.label}”标签的笔记。`
+        default:
+          return '试试更换关键词或调整筛选条件，当前条件只筛选已保存的笔记。'
+      }
+    })() : (() => {
+      switch (route.kind) {
+        case 'archive':
+          return '把暂时不用的笔记归档后，会集中显示在这里。'
+        case 'trash':
+          return '从笔记菜单选择删除后，会出现在这里。'
+        case 'label':
+          return `在笔记的标签菜单中添加“${route.label}”，就能在这里找到它。`
+        case 'search':
+          return '写下第一篇笔记后，就可以在这里搜索标题、正文和标签。'
+        default:
+          return split || compact
+            ? '写下第一篇笔记，或直接新建一篇文档。'
+            : hasDraft
+              ? '保存后，笔记会出现在这里。'
+              : '在上方写下第一篇笔记，点击「保存」即可出现在这里。'
+      }
+    })()
+    return { icon, title, description }
+  })()
 
-  const emptyText = () => {
-    if (hasSearchCriteria) return '没有匹配的笔记'
-    switch (route.kind) {
-      case 'archive':
-        return '暂无归档笔记'
-      case 'trash':
-        return '回收站为空'
-      case 'label':
-        return `尚无带有“${route.label}”标签的笔记`
-      default:
-        if (split || compact) return '还没有笔记'
-        return hasDraft ? '保存后，笔记会出现在这里' : '在上方写下第一篇笔记，点击「保存」'
-    }
-  }
+  const emptyIndexText = hasSearchCriteria
+    ? '没有匹配的笔记'
+    : route.kind === 'archive'
+      ? '暂无归档笔记'
+      : route.kind === 'trash'
+        ? '回收站为空'
+        : '暂无笔记'
+
+  const renderEmptyState = () => (
+    <div className="cn-empty-state">
+      <div className="cn-empty-icon" aria-hidden="true">{emptyState.icon}</div>
+      <div className="cn-empty-title" role="status" title={route.kind === 'label' ? route.label : undefined}>
+        {emptyState.title}
+      </div>
+      <div className="cn-empty-description">{emptyState.description}</div>
+      {hasSearchCriteria ? (
+        <Button variant="outline" size="sm" className="cn-empty-action" onClick={() => {
+          exitSearchMode()
+          enterSearchMode()
+        }}>清除搜索条件</Button>
+      ) : canCreate && (split || compact) ? (
+        <Button size="sm" className="cn-empty-action" onClick={() => void createNote()}>新建笔记</Button>
+      ) : null}
+    </div>
+  )
+
+  const renderLoadingState = () => (
+    <div className="cn-empty-state cn-empty-state--loading">
+      <div className="cn-empty-icon is-spinning" aria-hidden="true">
+        <LoaderCircle size={26} strokeWidth={1.5} />
+      </div>
+      <div className="cn-empty-title" role="status">正在加载笔记…</div>
+    </div>
+  )
 
   function renderComposer(index: number, inline = false) {
     const { draftPosition, ...draft } = drafts.cards[index] ?? drafts.current
@@ -768,7 +831,10 @@ export default function App() {
             }}>
             {route.kind === 'trash' ? (
               <div className="cn-trash-banner">
-                <span>笔记保留在本地，可还原或永久删除。</span>
+                <span>
+                  <Info size={15} aria-hidden="true" />
+                  {split ? '笔记本地保留，可还原或永久删除。' : '笔记保留在本地，可还原或永久删除。'}
+                </span>
                 {visibleNotes.length > 0 ? (
                   <button
                     type="button"
@@ -782,9 +848,9 @@ export default function App() {
             ) : null}
 
             {loading ? (
-              <div className="cn-empty-state">
-                <div className="cn-empty-text">正在加载笔记…</div>
-              </div>
+              split ? null : renderLoadingState()
+            ) : split && visibleNotes.length === 0 ? (
+              <div className="cn-index-empty" role="status">{emptyIndexText}</div>
             ) : readingNote ? (
               <NoteIndex
                 pane={indexPane}
@@ -798,20 +864,7 @@ export default function App() {
                 onToggle={toggleSelectNote}
               />
             ) : visibleNotes.length === 0 ? (
-              <div className="cn-empty-state">
-                <div className="cn-empty-icon" aria-hidden="true">{emptyIcon()}</div>
-                <div className="cn-empty-text" role="status" title={route.kind === 'label' ? route.label : undefined}>
-                  {emptyText()}
-                </div>
-                {hasSearchCriteria ? (
-                  <Button variant="outline" size="sm" onClick={() => {
-                    exitSearchMode()
-                    enterSearchMode()
-                  }}>清除搜索条件</Button>
-                ) : canCreate && (split || compact) ? (
-                  <Button size="sm" onClick={() => void createNote()}>新建笔记</Button>
-                ) : null}
-              </div>
+              renderEmptyState()
             ) : (
               <div className="cn-notes-container">
                 {renderSection(pinnedNotes, showSectionHeaders ? '已固定' : undefined)}
@@ -825,6 +878,12 @@ export default function App() {
         </div>
 
         {split && composer}
+
+        {split && (loading || !readingNote) && (
+          <div className="cn-reader cn-reader--empty">
+            {loading ? renderLoadingState() : renderEmptyState()}
+          </div>
+        )}
 
         {editorNote ? (
           <NoteModal
@@ -920,9 +979,15 @@ export default function App() {
       ) : null}
 
       <div className="cn-feedback">
-        {drafts.warning && <div className="cn-error-banner" role="alert"><span>{drafts.warning}</span></div>}
+        {drafts.warning && (
+          <div className="cn-error-banner" role="alert">
+            <CircleAlert className="cn-feedback-icon" size={16} aria-hidden="true" />
+            <span>{drafts.warning}</span>
+          </div>
+        )}
         {error && (
           <div className="cn-error-banner" role="alert">
+            <CircleAlert className="cn-feedback-icon" size={16} aria-hidden="true" />
             <span>{error}</span>
             <Button variant="ghost" size="icon-sm" aria-label="关闭错误提示" onClick={clearError}>
               <X size={14} />

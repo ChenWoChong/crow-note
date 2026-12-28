@@ -23,7 +23,7 @@ after(async () => { await browser?.close() })
 
 async function open(t, {
   content = sample, mode = 'split', theme = 'light', trash = false, extra = 0, first = {},
-  viewport = { width: 1400, height: 940 }, init,
+  viewport = { width: 1400, height: 940 }, init, empty = false, hash = '',
 } = {}) {
   const page = await browser.newPage({ viewport, locale: 'zh-CN' })
   t.after(() => page.close())
@@ -38,24 +38,25 @@ async function open(t, {
     if (!path.href.startsWith(dist.href)) return route.abort()
     return route.fulfill({ path: fileURLToPath(path) })
   })
-  await page.addInitScript(({ content, mode, theme, trash, extra, first }) => {
+  await page.addInitScript(({ content, mode, theme, trash, extra, first, empty }) => {
     const key = 'crow-test-note:browser-workspace-v1'
     if (localStorage.getItem(key)) return
     const vaultPath = '/local/Crow Note'
-    const notes = [content, '切换后的另一篇', ...Array(extra).fill(content)].map((text, i) => ({
+    const notes = (empty ? [] : [content, '切换后的另一篇', ...Array(extra).fill(content)]).map((text, i) => ({
       id: String(i), fileName: i + '.md', path: vaultPath + '/' + i + '.md',
       title: i ? '对照笔记' : '数据科学环境准备', content: text,
       pinned: false, archived: false, trashed: trash, isChecklist: false, color: 'default',
       labels: [], reminder: null, images: [], order: i, createdAt: 1, updatedAt: 1,
       ...(!i && first),
     }))
-    localStorage.setItem(key, JSON.stringify({ vaultPath, notes, labels: notes[0].labels }))
+    localStorage.setItem(key, JSON.stringify({ vaultPath, notes, labels: notes[0]?.labels ?? [] }))
     localStorage.setItem('crow-test-note:view', mode)
     localStorage.setItem('crow-test-note:theme', theme)
-  }, { content, mode, theme, trash, extra, first })
+  }, { content, mode, theme, trash, extra, first, empty })
   if (init) await page.addInitScript(init)
-  await page.goto(origin + (trash ? '/#trash' : '/#home'))
-  await page.getByRole('heading', { name: 'Prerequisites' }).first().waitFor()
+  await page.goto(origin + '/' + (hash || (trash ? '#trash' : '#home')))
+  if (empty) await page.locator('.cn-empty-state').first().waitFor()
+  else await page.getByRole('heading', { name: 'Prerequisites' }).first().waitFor()
   return page
 }
 
@@ -1928,4 +1929,196 @@ test('目录跳转平滑，宽屏目录自动定位不扰动正文滚动', async
   }))
   assert.ok(instantFrames[0] > 300)
   assert.ok(instantFrames.every(position => position === instantFrames[0]))
+})
+
+for (const theme of ['light', 'dark']) {
+  test(theme + ' 空库、归档、回收站与标签空页采用统一空状态层级', async t => {
+    const page = await open(t, { mode: 'grid', theme, empty: true })
+    const empty = page.locator('.cn-main > .cn-empty-state')
+    await empty.waitFor()
+    assert.equal(await empty.locator('.cn-empty-title').innerText(), '还没有笔记')
+    assert.match(await empty.locator('.cn-empty-description').innerText(), /保存/)
+    assert.equal(await empty.getByRole('button', { name: '新建笔记' }).count(), 0)
+    const styles = await empty.evaluate(el => {
+      const icon = el.querySelector('.cn-empty-icon')
+      const title = el.querySelector('.cn-empty-title')
+      const desc = el.querySelector('.cn-empty-description')
+      return {
+        icon: [
+          icon.getBoundingClientRect().width, icon.getBoundingClientRect().height,
+          getComputedStyle(icon).borderRadius, getComputedStyle(icon).backgroundColor,
+        ],
+        title: [getComputedStyle(title).fontSize, getComputedStyle(title).fontWeight, getComputedStyle(title).color],
+        desc: [getComputedStyle(desc).fontSize, getComputedStyle(desc).color],
+        crow: el.querySelector('.cn-empty-crow').getBoundingClientRect().width,
+      }
+    })
+    assert.deepEqual(styles.icon, [
+      64, 64, '8px', theme === 'light' ? 'rgb(239, 240, 240)' : 'rgb(44, 47, 53)',
+    ])
+    assert.deepEqual(styles.title, [
+      '15px', '500', theme === 'light' ? 'rgb(33, 36, 42)' : 'rgb(236, 237, 236)',
+    ])
+    assert.deepEqual(styles.desc, [
+      '13px', theme === 'light' ? 'rgb(116, 125, 136)' : 'rgb(150, 158, 153)',
+    ])
+    assert.equal(styles.crow, 34)
+
+    await page.locator('.cn-nav-item[title="归档"]').click()
+    await page.locator('.cn-empty-title').getByText('暂无归档笔记').waitFor()
+    assert.match(await page.locator('.cn-empty-description').innerText(), /归档后/)
+    assert.equal(await page.locator('.cn-empty-icon svg').count(), 1)
+
+    await page.locator('.cn-nav-item[title="回收站"]').click()
+    await page.locator('.cn-empty-title').getByText('回收站为空').waitFor()
+    assert.match(await page.locator('.cn-empty-description').innerText(), /菜单选择删除/)
+    const banner = page.locator('.cn-trash-banner')
+    await banner.waitFor()
+    assert.equal(await banner.locator('svg').count(), 1)
+    assert.equal(
+      await banner.evaluate(el => getComputedStyle(el).backgroundColor),
+      theme === 'light' ? 'rgb(239, 240, 240)' : 'rgb(44, 47, 53)',
+    )
+    assert.equal(await banner.evaluate(el => getComputedStyle(el).borderRadius), '8px')
+    assert.equal(await banner.getByRole('button', { name: '清空回收站' }).count(), 0)
+
+    await page.evaluate(() => { location.hash = '#label/' + encodeURIComponent('空标签') })
+    await page.locator('.cn-empty-title').getByText('尚无带有“空标签”标签的笔记').waitFor()
+    assert.match(await page.locator('.cn-empty-description').innerText(), /空标签/)
+    assert.equal(await page.locator('.cn-empty-title').getAttribute('title'), '空标签')
+  })
+}
+
+test('列表空库在主区提供新建，搜索无结果可清除条件', async t => {
+  const page = await open(t, { mode: 'split', empty: true })
+  const empty = page.locator('.cn-reader--empty .cn-empty-state')
+  await empty.waitFor()
+  assert.equal(await page.locator('.cn-index-empty').innerText(), '暂无笔记')
+  const workspaceBox = await page.locator('.cn-workspace').boundingBox()
+  const readerBox = await page.locator('.cn-reader--empty').boundingBox()
+  assert.ok(workspaceBox && readerBox)
+  assert.ok(Math.abs(workspaceBox.width - 256) < 1)
+  assert.ok(readerBox.x >= workspaceBox.x + workspaceBox.width - 1)
+  const create = empty.getByRole('button', { name: '新建笔记' })
+  assert.equal(await create.evaluate(el => el.getBoundingClientRect().height), 32)
+  await create.click()
+  await page.locator('.cn-reader .cn-modal-body').waitFor()
+  assert.equal(await page.locator('.cn-reader--empty').count(), 0)
+
+  const searching = await open(t, { mode: 'split' })
+  const search = searching.locator('#cn-global-search-input')
+  await search.fill('不存在的关键词')
+  const noMatch = searching.locator('.cn-reader--empty .cn-empty-state')
+  await noMatch.waitFor()
+  assert.equal(await searching.locator('.cn-index-empty').innerText(), '没有匹配的笔记')
+  assert.equal(await noMatch.locator('.cn-empty-title').innerText(), '没有匹配的笔记')
+  assert.match(await noMatch.locator('.cn-empty-description').innerText(), /关键词|筛选条件/)
+  const clear = noMatch.getByRole('button', { name: '清除搜索条件' })
+  assert.equal(await clear.evaluate(el => el.getBoundingClientRect().height), 32)
+  await clear.click()
+  await searching.getByRole('heading', { name: 'Prerequisites' }).waitFor()
+  assert.equal(await search.inputValue(), '')
+  assert.equal(await searching.locator('.cn-reader--empty').count(), 0)
+})
+
+test('列表回收站提示条位于目录栏内，正文只读且还原与清空保持可用', async t => {
+  const page = await open(t, { mode: 'split', trash: true })
+  const reader = page.locator('.cn-reader')
+  await reader.locator('.cn-modal-body').waitFor()
+  assert.equal(await reader.locator('.ProseMirror').getAttribute('contenteditable'), 'false')
+  assert.equal(await reader.locator('.cn-note-title-input').evaluate(el => el.readOnly), true)
+
+  const banner = page.locator('.cn-main > .cn-trash-banner')
+  const bannerBox = await banner.boundingBox()
+  const entryBox = await page.locator('.cn-entry').first().boundingBox()
+  assert.ok(bannerBox && entryBox)
+  assert.ok(bannerBox.y >= 78 && bannerBox.y < 110)
+  assert.ok(bannerBox.width <= 244)
+  assert.ok(entryBox.y >= bannerBox.y + bannerBox.height)
+  assert.equal(await banner.evaluate(el => getComputedStyle(el).fontStyle), 'normal')
+  assert.equal(await banner.evaluate(el => getComputedStyle(el).borderRadius), '8px')
+  assert.equal(await banner.locator('span').evaluate(el => el.getBoundingClientRect().height), 18)
+
+  await reader.getByRole('button', { name: '还原' }).click()
+  await page.waitForFunction(() => document.querySelectorAll('.cn-entry').length === 1)
+  assert.equal(await page.locator('.cn-reader .cn-note-title-input').inputValue(), '对照笔记')
+
+  await banner.getByRole('button', { name: '清空回收站' }).click()
+  const confirm = page.getByRole('alertdialog')
+  await confirm.waitFor()
+  assert.equal(await confirm.getByRole('button', { name: '取消' }).evaluate(el =>
+    document.activeElement === el), true)
+  await page.keyboard.press('Escape')
+  await confirm.waitFor({ state: 'hidden' })
+
+  await banner.getByRole('button', { name: '清空回收站' }).click()
+  await page.getByRole('alertdialog').getByRole('button', { name: '清空回收站' }).click()
+  const empty = page.locator('.cn-reader--empty .cn-empty-state')
+  await empty.waitFor()
+  assert.equal(await empty.locator('.cn-empty-title').innerText(), '回收站为空')
+  assert.equal(await page.locator('.cn-index-empty').innerText(), '回收站为空')
+  assert.equal(await banner.getByRole('button', { name: '清空回收站' }).count(), 0)
+})
+
+for (const theme of ['light', 'dark']) {
+  test(theme + ' Toast 与错误条保持轻量表面、撤销和关闭', async t => {
+    const page = await open(t, { mode: 'grid', theme })
+    const card = page.locator('article[data-note-id="0"]')
+    await card.focus()
+    await page.keyboard.press('e')
+    const toast = page.locator('.cn-snackbar')
+    await toast.waitFor()
+    assert.equal(await toast.locator('span').first().innerText(), '已归档')
+    assert.equal(
+      await toast.evaluate(el => getComputedStyle(el).backgroundColor),
+      theme === 'light' ? 'rgb(255, 255, 255)' : 'rgb(35, 38, 43)',
+    )
+    assert.equal(await toast.evaluate(el => getComputedStyle(el).borderRadius), '8px')
+    assert.equal(await toast.evaluate(el => getComputedStyle(el).borderTopWidth), '1px')
+    assert.equal(await toast.evaluate(el => getComputedStyle(el).fontSize), '13px')
+    const undo = toast.locator('.cn-snackbar-undo')
+    assert.equal(
+      await undo.evaluate(el => getComputedStyle(el).color),
+      theme === 'light' ? 'rgb(0, 185, 107)' : 'rgb(64, 216, 154)',
+    )
+    assert.equal(await toast.getByRole('button', { name: '关闭通知' }).count(), 1)
+    await undo.click()
+    await toast.waitFor({ state: 'hidden' })
+    await page.locator('article[data-note-id="0"]').waitFor()
+
+    await nativeWorkspace(page)
+    await page.evaluate(() => { window.save = async () => { throw new Error('磁盘已满') } })
+    const restored = page.locator('article[data-note-id="0"]')
+    await restored.hover()
+    await restored.getByRole('button', { name: '置顶笔记' }).click()
+    const error = page.locator('.cn-error-banner[role="alert"]')
+    await error.waitFor()
+    assert.match(await error.innerText(), /磁盘已满/)
+    assert.equal(await error.locator('svg.cn-feedback-icon').count(), 1)
+    assert.equal(await error.evaluate(el => getComputedStyle(el).borderRadius), '8px')
+    assert.equal(await error.evaluate(el => getComputedStyle(el).borderTopWidth), '1px')
+    assert.equal(
+      await error.evaluate(el => getComputedStyle(el).backgroundColor),
+      theme === 'light' ? 'rgb(255, 255, 255)' : 'rgb(35, 38, 43)',
+    )
+    await error.getByRole('button', { name: '关闭错误提示' }).click()
+    await error.waitFor({ state: 'hidden' })
+  })
+}
+
+test('损坏的草稿数据保留原值并显示可读警告条', async t => {
+  const page = await open(t, {
+    mode: 'grid',
+    init: () => localStorage.setItem('crow-test-note:drafts-v1:/local/Crow Note', '{bad'),
+  })
+  const error = page.locator('.cn-error-banner[role="alert"]')
+  await error.waitFor()
+  assert.equal(await error.innerText(), '草稿无法读取，已保留原数据。请先备份输入内容。')
+  assert.equal(await error.locator('svg.cn-feedback-icon').count(), 1)
+  assert.equal(await error.evaluate(el => getComputedStyle(el).borderRadius), '8px')
+  assert.equal(await error.evaluate(el => getComputedStyle(el).borderTopWidth), '1px')
+  assert.equal(
+    await page.evaluate(() => localStorage.getItem('crow-test-note:drafts-v1:/local/Crow Note')),
+    '{bad',
+  )
 })
