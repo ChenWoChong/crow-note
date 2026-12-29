@@ -287,6 +287,10 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
         )}
       </div>
     )
+    const titleField = (title || (page && !note.trashed)) && (
+      <DocumentTitle readOnly={note.trashed} title={title}
+        onChange={next => onChange({ title: next })} onEnter={() => editorRef.current?.focus('start')} />
+    )
     const chips = (labels.length > 0 || !page) && (
       <LabelStrip labels={labels} document={page}
         onRemove={note.trashed ? undefined : label => {
@@ -324,7 +328,7 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
           style={page ? undefined : { backgroundColor: getNoteSurface(color) }}
         >
           <div className={page ? 'cn-note-toolbar cn-document-header' : 'cn-note-toolbar cn-composer-tools'}>
-            {page ? <span /> : (
+            {page ? overlay && titleField : (
               <div className="cn-note-toolbar-actions">
                 {!formatBarOpen && <>
                   <Button variant="ghost" size="icon" title="添加图片" aria-label="添加图片" onMouseDown={event => event.preventDefault()} onClick={files.onImage}>
@@ -425,7 +429,7 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
                 </div>
               )}
               {overlay ? (
-                <Button ref={finishButton} variant="ghost" size="icon" title="关闭" aria-label="关闭"
+                <Button ref={finishButton} data-initial-focus variant="ghost" size="icon" title="关闭" aria-label="关闭"
                   onClick={() => void complete()}><X /></Button>
               ) : (
                 <Button variant="ghost" size="icon" title={fullscreen ? '缩小' : '放大'}
@@ -447,9 +451,7 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
             <div ref={scroll} className="cn-composer-body" onClick={event => {
               if (event.target === event.currentTarget) editorRef.current?.focus('end')
             }}>
-              {(page || title) && (
-                <DocumentTitle readOnly={note.trashed} title={title} onChange={next => onChange({ title: next })} onEnter={() => editorRef.current?.focus('start')} />
-              )}
+              {!overlay && titleField}
               {page && chips}
               <NoteMilkdown
                 ref={editorRef}

@@ -882,6 +882,30 @@ test('右键与更多菜单一致，标签只在悬停或聚焦时显示移除�
   assert.deepEqual((await storedNote(page)).labels, ['NOTES'])
 })
 
+test('浮层标题与操作同排且与正文对齐，窄窗长标题可滚动并保留输入空间', async t => {
+  const page = await open(t, { mode: 'grid', second: { title: '' } })
+  await page.setViewportSize({ width: 820, height: 560 })
+  await page.locator('article[data-note-id="1"] p').click()
+  const sheet = page.locator('.cn-card-sheet')
+  const title = sheet.getByLabel('标题', { exact: true })
+  const body = sheet.locator('.ProseMirror')
+  await sheet.locator('.ProseMirror:focus').waitFor()
+  await sheet.evaluate(el => Promise.all(el.getAnimations().map(a => a.finished)))
+  const [field, menu, paragraph] = await Promise.all(
+    [title, sheet.getByRole('button', { name: '更多' }), body].map(el => el.boundingBox()))
+  assert.ok(Math.abs(field.y - menu.y) < 2 && field.x + field.width <= menu.x)
+  assert.ok(Math.abs(field.x - paragraph.x) < 1 && paragraph.y > field.y + field.height)
+  await title.fill('很长的中文标题'.repeat(60))
+  await title.press('End')
+  assert.ok(await title.evaluate(el => el.scrollHeight > el.clientHeight && el.clientHeight <= 3 * parseFloat(getComputedStyle(el).lineHeight)))
+  await title.press('Enter')
+  await sheet.locator('.ProseMirror:focus').waitFor()
+  const text = await body.boundingBox()
+  assert.ok(text.y + text.height < 560)
+  await page.keyboard.insertText('首段')
+  assert.equal(await body.innerText(), '首段切换后的另一篇')
+})
+
 test('短卡补标题和标签后首行仍完整可见，标题变长也不挤掉正文或移动相邻卡', async t => {
   const labels = ['你好', '排版精选 10']
   const page = await open(t, { mode: 'grid', first: { labels }, second: { title: '', content: '史蒂芬森' } })
