@@ -318,6 +318,30 @@ test('长卡片按需加载，首次按 End 就能看到最后一张，Home 回�
     document.activeElement.querySelector('.ProseMirror') && document.querySelector('.cn-main').scrollTop === 0)
 })
 
+test('标签按钮占满整个胶囊，悬停、按下和键盘聚焦不改变宽高，点边缘可筛选', async t => {
+  const labels = ['你好', '标签名字有点长'.repeat(8)]
+  const page = await open(t, { mode: 'grid', second: { labels } })
+  const card = page.locator('article[data-note-id="1"]')
+  const tag = card.getByRole('button', { name: '你好' })
+  const badge = card.locator('.cn-chip').first()
+  const bounds = await badge.boundingBox()
+  const background = () => tag.evaluate(el => getComputedStyle(el).backgroundColor)
+  const idle = await background()
+  await tag.focus()
+  await page.keyboard.press('Shift+Tab')
+  await page.keyboard.press('Tab')
+  assert.ok(await tag.evaluate(el => el.matches(':focus-visible') && getComputedStyle(el).outlineStyle !== 'none'))
+  assert.deepEqual(await tag.boundingBox(), bounds)
+  await tag.hover({ position: { x: 3, y: 10 } })
+  const hover = await background()
+  assert.notEqual(hover, idle)
+  await page.mouse.down()
+  assert.notEqual(await background(), hover)
+  assert.deepEqual(await tag.boundingBox(), bounds)
+  await page.mouse.up()
+  await page.waitForURL(/#label\//)
+})
+
 test('卡片标签排在链接下方，与无文字的收展箭头对齐', async t => {
   const page = await open(t, { mode: 'grid', first: { labels: ['排版精选 10'] } })
   const card = page.locator('article[data-note-id="0"]')
