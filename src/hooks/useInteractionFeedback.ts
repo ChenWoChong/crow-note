@@ -2,7 +2,7 @@ import { useEffect, useRef, type FormEvent, type PointerEvent, type UIEvent } fr
 
 export function useInteractionFeedback() {
   const timers = useRef(new Map<HTMLElement, number>())
-  const edge = useRef<HTMLElement | null>(null)
+  const activePane = useRef<HTMLElement | null>(null)
   useEffect(() => {
     const pending = timers.current
     return () => {
@@ -21,28 +21,36 @@ export function useInteractionFeedback() {
     }, duration))
   }
 
-  function highlightEdge(target: HTMLElement | null) {
-    if (edge.current === target) return
-    edge.current?.removeAttribute('data-scroll-edge')
-    target?.setAttribute('data-scroll-edge', '')
-    edge.current = target
+  function switchPane(next: HTMLElement | null) {
+    const previous = activePane.current
+    if (previous === next) return
+    if (previous) {
+      previous.removeAttribute('data-scroll-edge')
+      previous.removeAttribute('data-scrolling')
+      window.clearTimeout(timers.current.get(previous))
+      timers.current.delete(previous)
+    }
+    activePane.current = next
   }
 
   return {
     onPointerMoveCapture(event: PointerEvent) {
       if (event.pointerType !== 'mouse' || event.buttons) return
       const pane = (event.target as Element).closest<HTMLElement>('[data-scrollbar]')
-      highlightEdge(pane && pane.getBoundingClientRect().right - event.clientX <= 18 ? pane : null)
+      switchPane(pane)
+      if (!pane) return
+      const distance = pane.getBoundingClientRect().right - event.clientX
+      pane.toggleAttribute('data-scroll-edge', distance >= 0 && distance <= 18)
     },
     onPointerLeave() {
-      highlightEdge(null)
+      switchPane(null)
     },
     onScrollCapture(event: UIEvent) {
       const el = event.target
-      if (el instanceof HTMLElement && el.matches('.cn-modal-scroll, .cn-composer-body, .cn-main, .cn-index, .cn-sidebar')) {
-        if (el.matches('.cn-modal-scroll, .cn-composer-body')) el.toggleAttribute('data-scrolled', el.scrollTop > 0)
-        mark(el, 'data-scrolling', 800)
-      }
+      if (!(el instanceof HTMLElement) || !el.hasAttribute('data-scrollbar')) return
+      switchPane(el)
+      if (el.matches('.cn-modal-scroll, .cn-composer-body')) el.toggleAttribute('data-scrolled', el.scrollTop > 0)
+      mark(el, 'data-scrolling', 800)
     },
     onInputCapture(event: FormEvent) {
       if (!(event.target instanceof Element)) return

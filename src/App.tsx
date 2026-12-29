@@ -627,7 +627,7 @@ export default function App() {
               {composer}
             </div>
           )}
-          <main className="cn-main" ref={mainRef} inert={fullscreen}
+          <main className="cn-main" ref={mainRef} inert={fullscreen} data-scrollbar=""
             onScroll={event => {
               event.currentTarget.toggleAttribute('data-scrolled', event.currentTarget.scrollTop > 0)
               if (event.currentTarget.hasAttribute('data-selecting')) return

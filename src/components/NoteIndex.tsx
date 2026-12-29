@@ -29,7 +29,7 @@ export function NoteIndex({
     return { archiveStart: grouped ? first : -1, markArchived: mixed && !grouped }
   }, [notes])
   return (
-    <section className="cn-index" id="cn-index" aria-label="笔记目录"
+    <section className="cn-index" id="cn-index" aria-label="笔记目录" data-scrollbar=""
       onMouseEnter={pane.showPreview} onFocus={pane.showPreview}
       onBlur={event => {
         if (!event.currentTarget.contains(event.relatedTarget) && !event.currentTarget.matches(':hover')) {

@@ -78,6 +78,7 @@ export function AppSidebar({
       }}>
       <aside
         id="cn-navigation"
+        data-scrollbar=""
         className={`cn-sidebar${isExpanded ? '' : ' is-collapsed'}`}
         onMouseEnter={sidebar.showPreview}
         onFocus={sidebar.showPreview}
@@ -127,7 +128,7 @@ export function AppSidebar({
               {preview ? '标签' : <Tag size={18} />}
             </button>
           ) : labels.length > 0 && <span className="cn-label-heading">标签</span>}
-          <div className="cn-nav-labels" ref={labelList}>
+          <div className="cn-nav-labels" ref={labelList} data-scrollbar="">
             {isExpanded && labels.map((label, index) => (
               <button
                 key={label}

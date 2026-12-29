@@ -742,6 +742,49 @@ test('带标签的短文没有多余滚动，仍能点文末空白继续写', as
   assert.equal(await body.locator('p').last().innerText(), '短文续写')
 })
 
+test('标签和笔记目录的滚动条两侧及中心都能拖动，不触发调宽或收起', async t => {
+  const labels = Array.from({ length: 30 }, (_, i) => '专题 ' + i)
+  const page = await open(t, { extra: 30, first: { labels } })
+  for (const [selector, id] of [['.cn-nav-labels', 'cn-navigation'], ['.cn-index', 'cn-index']]) {
+    const pane = page.locator(selector)
+    const edge = page.locator(`.cn-sidebar-edge[aria-controls="${id}"]`)
+    const box = await pane.boundingBox()
+    const right = box.x + box.width
+    assert.ok(right <= (await edge.boundingBox()).x)
+    for (const offset of [1, 6, 11]) {
+      await pane.evaluate(el => { el.scrollTop = 0 })
+      await page.mouse.move(right - offset, box.y + 14)
+      await page.mouse.down()
+      await page.mouse.move(right - offset, box.y + 104, { steps: 6 })
+      await page.mouse.up()
+      assert.ok(await pane.evaluate(el => el.scrollTop > 0))
+      assert.equal(await edge.getAttribute('aria-expanded'), 'true')
+      assert.deepEqual(await pane.boundingBox(), box)
+    }
+  }
+})
+
+test('从卡片移向标签不亮两根滚动条，键盘前往末个标签会提示位置', async t => {
+  const labels = Array.from({ length: 30 }, (_, i) => '专题 ' + i)
+  const page = await open(t, { mode: 'grid', extra: 16, first: { labels } })
+  const grid = page.locator('.cn-main')
+  const list = page.locator('.cn-nav-labels')
+  await grid.hover()
+  await page.mouse.wheel(0, 240)
+  await page.locator('.cn-main[data-scrolling]').waitFor()
+  const top = await grid.evaluate(el => el.scrollTop)
+  await list.hover()
+  assert.equal(await page.locator('[data-scrolling], [data-scroll-edge]').count(), 0)
+  const manage = page.getByRole('button', { name: '管理全库标签', exact: true })
+  const position = await manage.boundingBox()
+  await manage.focus()
+  await page.keyboard.press('ArrowUp')
+  await page.locator('.cn-nav-labels[data-scrolling]').waitFor()
+  assert.ok(await list.locator('button').last().evaluate(el => el.matches(':focus')))
+  assert.deepEqual(await manage.boundingBox(), position)
+  assert.equal(await grid.evaluate(el => el.scrollTop), top)
+})
+
 test('正文悬停不亮滚动条，滚动和靠边显示，可拖动且不改变排版或笔记', async t => {
   const page = await open(t, { content: chapterNote })
   const pane = page.locator('.cn-modal-scroll')

@@ -694,6 +694,10 @@ body,
 }
 
 .cn-sidebar-nav > :not(.cn-nav-labels) { flex-shrink: 0; }
+/* Leave the inner half of the 16px resize handle clear of the scrollbar. */
+.cn-nav-labels, .cn-index { margin-right: 8px; }
+.cn-nav-labels .cn-nav-item { padding-right: 4px; }
+.cn-nav-labels .cn-nav-item::before { right: 4px; }
 .cn-nav-labels {
   flex: 1;
   min-height: 0;
@@ -2778,7 +2782,7 @@ body,
 }
 
 .cn-index {
-  padding: 0 10px 24px;
+  padding: 0 2px 24px 10px;
   overflow-y: auto;
   min-height: 0;
 }
@@ -3623,20 +3627,6 @@ body:has(.cn-caret-menu) .milkdown-toolbar { visibility: hidden; }
   .cn-document-actions [data-slot='button'][data-size='icon'] { width: 30px; }
   .cn-document-actions [data-slot='button'][data-size='icon'] svg { width: 16px; height: 16px; }
   .cn-editor-page .cn-document-title { font-size: 26px; line-height: 38px; }
-}
-
-/* Keep the scroll gutter stable when feedback appears. */
-:is(.cn-sidebar, .cn-nav-labels, .cn-index, .cn-main) {
-  scrollbar-width: thin;
-  scrollbar-color: transparent transparent;
-}
-:is(.cn-sidebar, .cn-nav-labels, .cn-index, .cn-main):is(:hover, [data-scrolling]) {
-  scrollbar-color: color-mix(in srgb, var(--cn-text-muted) 42%, transparent) transparent;
-}
-:is(.cn-sidebar, .cn-nav-labels, .cn-index, .cn-main)::-webkit-scrollbar { width: 7px; }
-:is(.cn-sidebar, .cn-nav-labels, .cn-index, .cn-main):is(:hover, [data-scrolling])::-webkit-scrollbar-thumb {
-  background: color-mix(in srgb, var(--cn-text-muted) 42%, transparent);
-  border-radius: var(--cn-radius-pill);
 }
 
 /* Fade only the native thumb. Its transparent border keeps the full 12px draggable. */
