@@ -292,7 +292,7 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
         onChange={next => onChange({ title: next })} onEnter={() => editorRef.current?.focus('start')} />
     )
     const chips = (labels.length > 0 || !page) && (
-      <LabelStrip labels={labels} document={page}
+      <LabelStrip labels={labels} document={fullscreen}
         onRemove={note.trashed ? undefined : label => {
           onChange({ labels: labels.filter(l => l !== label) })
           editorRef.current?.focus()
@@ -452,7 +452,7 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
               if (event.target === event.currentTarget) editorRef.current?.focus('end')
             }}>
               {!overlay && titleField}
-              {page && chips}
+              {fullscreen && chips}
               <NoteMilkdown
                 ref={editorRef}
                 readOnly={note.trashed}
@@ -470,6 +470,7 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
               <NoteImages images={markdown.images} onRemove={note.trashed ? undefined : images => onChange({ images })} />
             </div>
           </div>
+          {overlay && chips}
           {!page && (
             <div className="cn-composer-footer">
               {labelPicker}{chips}

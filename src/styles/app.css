@@ -3370,6 +3370,17 @@ body:has(.cn-caret-menu) .milkdown-toolbar { visibility: hidden; }
   padding: 4px var(--cn-sheet-inset) 20px;
   overscroll-behavior: contain;
 }
+.cn-card-sheet .cn-document:has(+ .cn-composer-chips) .cn-composer-body:has(.cn-markdown) {
+  padding-bottom: 4px;
+}
+.cn-card-sheet .cn-editor-page > .cn-composer-chips {
+  flex: none;
+  margin: 0 var(--cn-sheet-inset) 14px;
+  padding: 3px 0;
+  max-height: min(25vh, 120px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
 .cn-card-sheet .cn-editor-page .cn-document-title {
   flex: 1;
   min-width: 0;
@@ -3381,7 +3392,7 @@ body:has(.cn-caret-menu) .milkdown-toolbar { visibility: hidden; }
 .cn-card-sheet .cn-note-title-input { max-height: 3lh; }
 .cn-card-sheet .cn-document-title::after { overflow: clip; }
 .cn-card-sheet .cn-note-title-input { overflow-y: auto; overscroll-behavior: contain; }
-.cn-card-sheet .cn-editor-page .cn-markdown .milkdown .ProseMirror { min-height: 44px; }
+.cn-card-sheet .cn-editor-page .cn-markdown .milkdown .ProseMirror { min-height: 32px; }
 .cn-card-sheet .cn-popover { max-height: min(340px, 46vh); }
 
 /* Black labels in transparent SVG diagrams need a light surface at any zoom. */
