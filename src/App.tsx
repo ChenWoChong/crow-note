@@ -274,25 +274,30 @@ export default function App() {
 
       if (settings) return
       const page = settingsShortcut(event)
+      const command = hasPrimaryModifier(event) && !event.altKey && !event.shiftKey
+      if (document.querySelector('.cn-popover, .cn-markdown-positioner')) {
+        if (page || (command && (event.code === 'KeyN' || event.code === 'KeyG'))) event.preventDefault()
+        return
+      }
       if (page) {
         event.preventDefault()
         if (!event.repeat) setSettings(page)
         return
       }
-      if (hasPrimaryModifier(event) && !event.altKey && !event.shiftKey && event.code === 'KeyN') {
+      if (command && event.code === 'KeyN') {
         event.preventDefault()
         if (!event.repeat) void createNote()
         return
       }
 
       // ⌘G switches between cards and the document index.
-      if (hasPrimaryModifier(event) && !event.altKey && !event.shiftKey && event.code === 'KeyG') {
+      if (command && event.code === 'KeyG') {
         event.preventDefault()
         changeView(split ? 'grid' : 'split')
         return
       }
 
-      if (fullscreen || document.querySelector('.cn-popover')) return
+      if (fullscreen) return
 
       // A quick drag selects text in the read-only preview but leaves the card focused.
       const text = !split && !isEditableTarget(event.target) ? window.getSelection() : null
@@ -306,13 +311,7 @@ export default function App() {
       }
 
       // ⌘ + a: select all visible notes when not typing inside an editor/input
-      if (
-        hasPrimaryModifier(event) &&
-        !event.altKey &&
-        !event.shiftKey &&
-        event.code === 'KeyA' &&
-        !isEditableTarget(event.target)
-      ) {
+      if (command && event.code === 'KeyA' && !isEditableTarget(event.target)) {
         if (route.kind !== 'trash' && visibleNotes.length > 0) {
           event.preventDefault()
           toggleSelectAll()

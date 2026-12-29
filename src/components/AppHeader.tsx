@@ -120,10 +120,12 @@ export function AppHeader({
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (isComposing(event)) return
+      if (isComposing(event) || event.defaultPrevented) return
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
         if (document.querySelector('[aria-modal="true"]')) return
         event.preventDefault()
+        // Slash suggestions keep focus in the editor, where search is still available.
+        if (document.querySelector('.cn-popover:not(.cn-caret-menu), .cn-markdown-positioner')) return
         setMenu(null)
         if (selectedCount) {
           onClearSelection()

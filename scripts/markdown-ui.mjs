@@ -308,6 +308,26 @@ test('卡片标签排在链接下方，与无文字的收展箭头对齐', async
   assert.match(page.url(), /#label\//)
 })
 
+test('卡片与筛选菜单打开时快捷键不切换背景，Esc 后恢复全局命令', async t => {
+  const page = await open(t, { mode: 'grid' })
+  const card = page.locator('article[data-note-id="0"]')
+  const filter = page.getByRole('button', { name: '筛选', exact: true })
+  for (const trigger of [card.locator('.cn-card-title'), filter]) {
+    await trigger.click({ button: trigger === filter ? 'left' : 'right' })
+    await page.locator('.cn-popover').waitFor()
+    for (const key of ['Meta+g', 'Meta+n', 'Meta+Comma', 'Meta+Slash', 'Meta+k', 'Control+g']) {
+      await page.keyboard.press(key)
+      assert.equal(await page.locator('.cn-app').getAttribute('data-split'), 'false')
+      assert.equal(await page.locator('.cn-popover:focus-within').count(), 1)
+      assert.equal(await page.locator('[aria-modal="true"]').count(), 0)
+    }
+    await page.keyboard.press('Escape')
+    await page.locator('.cn-popover').waitFor({ state: 'hidden' })
+  }
+  await page.keyboard.press('Meta+g')
+  await page.locator('.cn-reader').waitFor()
+})
+
 test('窄窗卡片的选择圆点不会盖住标签和背景色面板的返回键', async t => {
   const labels = Array.from({ length: 12 }, (_, i) => '标签 ' + i)
   const page = await open(t, { mode: 'grid', first: { labels } })
