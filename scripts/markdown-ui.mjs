@@ -769,6 +769,31 @@ test('列表编辑只保留必要的文档操作，左侧刻度悬停展开，�
   assert.equal(await rail.locator('[aria-current="location"]').innerText(), '数据科学环境准备')
 })
 
+test('窄窗目录展开后刻度仍可见，宽度随可见章节调整，长标题截断', async t => {
+  const title = '很长的子章节标题'.repeat(6)
+  const page = await open(t, { theme: 'dark', content: '## Prerequisites\n\n### ' + title + '\n\n' + '正文\n\n'.repeat(40) })
+  await page.setViewportSize({ width: 820, height: 560 })
+  const trigger = page.getByRole('button', { name: '章节目录' })
+  const ticksVisible = () => page.locator('.cn-outline i').evaluateAll(ticks =>
+    ticks.length > 0 && ticks.every(tick => tick.checkVisibility({ opacityProperty: true })))
+  await trigger.hover()
+  const panel = page.locator('.cn-outline-panel')
+  await panel.waitFor()
+  assert.ok(await ticksVisible())
+  const long = panel.getByRole('button', { name: title, exact: true })
+  await long.hover()
+  assert.ok(await ticksVisible())
+  assert.ok(await long.evaluate(el => el.scrollWidth > el.clientWidth && getComputedStyle(el).textOverflow === 'ellipsis'))
+  const sheet = page.locator('.cn-outline-sheet')
+  const wide = await sheet.boundingBox()
+  assert.ok(wide.width <= 274 && wide.x + wide.width <= 820)
+  await panel.getByRole('button', { name: '收起 Prerequisites' }).click()
+  assert.ok((await sheet.boundingBox()).width < wide.width)
+  await page.keyboard.press('Escape')
+  await panel.waitFor({ state: 'hidden' })
+  assert.ok(await ticksVisible())
+})
+
 test('目录展开保持紧凑刻度，双向悬停不跳转，点击能区分同名章节', async t => {
   const content = chapterNote.replace('4.2 当前模板', '同名小节') + '\n\n### 同名小节\n\n结尾'
   const page = await open(t, { content })
@@ -908,7 +933,7 @@ test('卡片全文和放大输入卡的刻度都能定位，键盘折叠不改�
   await check(top)
 })
 
-test('六级文内导航共用两条文字左边线，刻度左对齐，无浮卡，保留真实折叠范围', async t => {
+test('六级文内导航共用两条文字左边线，刻度左对齐，圆角目录保留真实折叠范围', async t => {
   const page = await open(t, { content: ['# 先说结论', '## Prerequisites', '### 环境',
     '#### 系统', '##### 版本', '###### 参数', '## 验证', '操作步骤\n\n'.repeat(55)].join('\n\n') })
   const rail = page.locator('.cn-outline')
@@ -920,11 +945,12 @@ test('六级文内导航共用两条文字左边线，刻度左对齐，无浮�
   await trigger.hover()
   const panel = rail.locator('.cn-outline-panel')
   await panel.waitFor()
-  const style = await panel.evaluate(el => {
+  const style = await rail.locator('.cn-outline-sheet').evaluate(el => {
     const s = getComputedStyle(el)
-    return [s.borderWidth, s.borderRadius, s.boxShadow, s.fontSize]
+    const row = getComputedStyle(el.querySelector('.cn-outline-row'))
+    return [s.borderWidth, s.borderRadius, s.boxShadow !== 'none', s.backgroundColor, row.borderLeftWidth, row.fontSize]
   })
-  assert.deepEqual(style, ['0px', '0px', 'none', '14px'])
+  assert.deepEqual(style, ['0px', '8px', true, 'rgb(255, 255, 255)', '0px', '14px'])
   const rows = await rail.locator('.cn-outline-link').evaluateAll(nodes => nodes.map(el => {
     const { x, height } = el.getBoundingClientRect()
     return [x, height]

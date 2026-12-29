@@ -107,6 +107,7 @@
   --cn-shadow-card-action: 0 1px 2px -2px rgb(0 0 0 / 8%), 0 2px 6px rgb(0 0 0 / 4%), 0 4px 8px 1px rgb(0 0 0 / 2%);
   --cn-shadow-composer: 0 2px 5px #0e321d0d, 0 0 0 1px #10312005;
   --cn-shadow-popover: 0 0 0 1px var(--cn-divider), 0 7px 24px #16261b1c;
+  --cn-shadow-outline: 0 2px 6px rgb(18 25 32 / 6%), 0 8px 26px rgb(18 25 32 / 12%);
   --cn-shadow-modal: 0 16px 70px #12291930;
 
   --cn-paper-default: var(--cn-surface);
@@ -225,6 +226,7 @@
   --cn-shadow-card-action: 0 1px 2px -2px rgb(0 0 0 / 24%), 0 2px 6px rgb(0 0 0 / 16%), 0 4px 8px 1px rgb(0 0 0 / 10%);
   --cn-shadow-composer: 0 2px 5px #0003;
   --cn-shadow-popover: 0 0 0 1px var(--cn-border), 0 8px 25px #0005;
+  --cn-shadow-outline: 0 2px 6px rgb(0 0 0 / 20%), 0 8px 26px rgb(0 0 0 / 32%);
   --cn-shadow-modal: 0 16px 70px #0008;
 
   --cn-paper-default: var(--cn-surface);
@@ -958,26 +960,19 @@ body,
   opacity: 1;
 }
 
-/* The page stays still while the outline covers the left margin. Fade the
-   paper at the edges so no floating card or hard cut crosses a paragraph. */
 .cn-outline-sheet {
-  position: relative;
   display: flex;
   max-height: min(560px, 92%);
-}
-.cn-outline-sheet::before {
-  content: '';
-  position: absolute;
-  z-index: -1;
-  inset: -44px -88px -44px -38px;
-  background: linear-gradient(to right, var(--cn-bg) calc(100% - 88px), transparent);
-  mask-image: linear-gradient(transparent, currentColor 40px, currentColor calc(100% - 40px), transparent);
-  backdrop-filter: blur(5px);
-  -webkit-backdrop-filter: blur(5px);
+  padding-block: 10px;
+  border-radius: var(--cn-radius-panel);
+  background: var(--cn-surface);
+  box-shadow: var(--cn-shadow-outline);
+  pointer-events: auto;
 }
 .cn-outline-panel {
-  pointer-events: auto;
-  width: min(274px, 100cqw - 52px);
+  width: max-content;
+  min-width: 194px;
+  max-width: min(274px, 100cqw - 52px);
   overflow: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
@@ -988,10 +983,9 @@ body,
   display: flex;
   position: relative;
   align-items: center;
-  border-inline-start: 2px solid var(--cn-border);
-  padding-inline-start: 25px;
+  padding-inline-start: 24px;
 }
-.cn-outline-row[data-indented='true'] { padding-inline-start: 42px; }
+.cn-outline-row[data-indented='true'] { padding-inline-start: 41px; }
 .cn-outline-row:has([aria-current]) {
   color: var(--cn-text);
   font-weight: 700;
@@ -999,7 +993,7 @@ body,
 .cn-outline-row:has([aria-current])::before {
   content: '';
   position: absolute;
-  inset: 3px auto 3px -2px;
+  inset: 3px auto 3px 0;
   width: 2px;
   background: var(--cn-primary);
 }
