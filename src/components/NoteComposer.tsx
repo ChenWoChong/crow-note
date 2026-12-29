@@ -449,7 +449,7 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
 
           <div className="cn-document">
             {page && <DocumentRail scroll={scroll} />}
-            <div ref={scroll} className="cn-composer-body" onClick={event => {
+            <div ref={scroll} className="cn-composer-body" data-scrollbar={page ? '' : undefined} onClick={event => {
               if (event.target === event.currentTarget) editorRef.current?.focus('end')
             }}>
               {!overlay && titleField}

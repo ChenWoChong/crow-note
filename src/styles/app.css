@@ -3124,9 +3124,11 @@ body:has(.cn-caret-menu) .milkdown-toolbar { visibility: hidden; }
   border-radius: var(--cn-radius-pill);
 }
 
-.cn-editor-page .cn-markdown .milkdown .ProseMirror {
-  min-height: max(120px, 100vh - 390px);
-}
+/* Grow the clickable blank area only into the space left by the title and tags. */
+.cn-modal-scroll { display: flex; flex-direction: column; }
+.cn-modal-scroll > * { flex-shrink: 0; }
+.cn-modal-body { flex-grow: 1; }
+.cn-editor-page .cn-markdown .milkdown .ProseMirror { min-height: 120px; }
 .cn-editor-page .cn-milkdown-host .milkdown .crepe-placeholder::before {
   font-size: inherit;
   color: var(--cn-text-muted);
@@ -3624,18 +3626,67 @@ body:has(.cn-caret-menu) .milkdown-toolbar { visibility: hidden; }
 }
 
 /* Keep the scroll gutter stable when feedback appears. */
-:is(.cn-sidebar, .cn-nav-labels, .cn-index, .cn-main, .cn-modal-scroll, .is-page .cn-composer-body) {
+:is(.cn-sidebar, .cn-nav-labels, .cn-index, .cn-main) {
   scrollbar-width: thin;
   scrollbar-color: transparent transparent;
 }
-:is(.cn-sidebar, .cn-nav-labels, .cn-index, .cn-main, .cn-modal-scroll, .is-page .cn-composer-body):is(:hover, [data-scrolling]) {
+:is(.cn-sidebar, .cn-nav-labels, .cn-index, .cn-main):is(:hover, [data-scrolling]) {
   scrollbar-color: color-mix(in srgb, var(--cn-text-muted) 42%, transparent) transparent;
 }
-:is(.cn-sidebar, .cn-nav-labels, .cn-index, .cn-main, .cn-modal-scroll, .is-page .cn-composer-body)::-webkit-scrollbar { width: 7px; }
-:is(.cn-sidebar, .cn-nav-labels, .cn-index, .cn-main, .cn-modal-scroll, .is-page .cn-composer-body):is(:hover, [data-scrolling])::-webkit-scrollbar-thumb {
+:is(.cn-sidebar, .cn-nav-labels, .cn-index, .cn-main)::-webkit-scrollbar { width: 7px; }
+:is(.cn-sidebar, .cn-nav-labels, .cn-index, .cn-main):is(:hover, [data-scrolling])::-webkit-scrollbar-thumb {
   background: color-mix(in srgb, var(--cn-text-muted) 42%, transparent);
   border-radius: var(--cn-radius-pill);
 }
+
+/* Fade only the native thumb. Its transparent border keeps the full 12px draggable. */
+@property --cn-scroll-thumb {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: transparent;
+}
+[data-scrollbar] {
+  --cn-scroll-thumb: transparent;
+  transition: --cn-scroll-thumb 180ms ease;
+}
+/* WebKit inherits the animated color on the thumb. Stop it at the content boundary. */
+[data-scrollbar] > :where(:not([data-scrollbar])) { --cn-scroll-thumb: transparent; }
+:where(:root[data-scrollbars-always]) [data-scrollbar],
+[data-scrollbar]:where([data-scrolling], [data-scroll-edge]) {
+  --cn-scroll-thumb: color-mix(in srgb, var(--cn-text-muted) 50%, transparent);
+  transition-duration: 0s;
+}
+@media (prefers-contrast: more) {
+  [data-scrollbar] { --cn-scroll-thumb: var(--cn-text-secondary); }
+}
+@media not (forced-colors: active) {
+  [data-scrollbar]::-webkit-scrollbar {
+    width: 12px;
+    background: transparent;
+  }
+  [data-scrollbar]::-webkit-scrollbar-thumb {
+    min-height: 32px;
+    border: 4px solid transparent;
+    border-radius: var(--cn-radius-pill);
+    background: var(--cn-scroll-thumb) padding-box;
+  }
+  [data-scrollbar]::-webkit-scrollbar-thumb:hover,
+  [data-scrollbar]::-webkit-scrollbar-thumb:active {
+    border-width: 3px;
+    background-color: var(--cn-text-muted);
+  }
+  @supports not selector(::-webkit-scrollbar) {
+    [data-scrollbar] {
+      scrollbar-width: thin;
+      scrollbar-color: var(--cn-scroll-thumb) transparent;
+    }
+    [data-scrollbar] > :not([data-scrollbar]) { scrollbar-color: auto; }
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-scrollbar] { transition: none; }
+}
+
 .cn-document-toolbar { transition: color 150ms ease; }
 :is(.cn-page, .cn-composer-wrap.is-page)[data-typing] .cn-document-toolbar:not(:hover, :focus-within, :has(.cn-popover)) [data-slot='button']:not([aria-pressed='true']) {
   color: var(--cn-text-secondary);

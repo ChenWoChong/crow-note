@@ -17,7 +17,8 @@ const sample = [
 
 let browser
 before(async () => {
-  browser = await chromium.launch({ channel: 'chrome', headless: true })
+  // Playwright otherwise removes the draggable scrollbar from headless Chrome.
+  browser = await chromium.launch({ channel: 'chrome', headless: true, ignoreDefaultArgs: ['--hide-scrollbars'] })
 })
 after(async () => { await browser?.close() })
 
@@ -726,6 +727,51 @@ const chapterNote = [
   '### 4.2 当前模板', '模板细节\n\n'.repeat(18),
   '## 5. 怎么测', '测试步骤\n\n'.repeat(28),
 ].join('\n\n')
+
+test('带标签的短文没有多余滚动，仍能点文末空白继续写', async t => {
+  const page = await open(t, { content: '## Prerequisites\n\n短文', first: { labels: ['标签'] } })
+  const pane = page.locator('.cn-modal-scroll')
+  for (const [width, height] of [[1340, 860], [820, 560]]) {
+    await page.setViewportSize({ width, height })
+    assert.ok(await pane.evaluate(el => el.scrollHeight === el.clientHeight))
+    assert.equal(await page.locator('.cn-outline').count(), 0)
+  }
+  const body = page.locator('.cn-modal-body')
+  await body.click({ position: { x: 25, y: (await body.boundingBox()).height - 5 } })
+  await page.keyboard.insertText('续写')
+  assert.equal(await body.locator('p').last().innerText(), '短文续写')
+})
+
+test('正文悬停不亮滚动条，滚动和靠边显示，可拖动且不改变排版或笔记', async t => {
+  const page = await open(t, { content: chapterNote })
+  const pane = page.locator('.cn-modal-scroll')
+  const before = await storedNote(page)
+  const bounds = await pane.boundingBox()
+  const right = bounds.x + bounds.width
+  // Exclude the toolbar's shadow, which also appears after scrolling.
+  const gutter = () => page.screenshot({ clip: { x: right - 12, y: bounds.y + 16, width: 12, height: bounds.height - 16 } })
+  const width = () => pane.evaluate(el => el.clientWidth)
+  const initial = await width()
+  assert.equal(bounds.width - initial, 12)
+  await pane.hover()
+  const idle = await gutter()
+  await page.mouse.wheel(0, 180)
+  await page.locator('.cn-modal-scroll[data-scrolling]').waitFor()
+  assert.ok(!(await gutter()).equals(idle))
+  await page.locator('.cn-modal-scroll[data-scrolling]').waitFor({ state: 'detached' })
+  await pane.evaluate(el => Promise.all(el.getAnimations().map(a => a.finished)))
+  assert.ok((await gutter()).equals(idle))
+  await page.mouse.move(right - 16, bounds.y + 10)
+  assert.ok(!(await gutter()).equals(idle))
+  await pane.evaluate(el => { el.scrollTop = 0 })
+  await page.mouse.move(right - 2, bounds.y + 14)
+  await page.mouse.down()
+  await page.mouse.move(right - 2, bounds.y + 140, { steps: 6 })
+  await page.mouse.up()
+  assert.ok(await pane.evaluate(el => el.scrollTop > 0))
+  assert.equal(await width(), initial)
+  assert.deepEqual(await storedNote(page), before)
+})
 
 test('列表编辑只保留必要的文档操作，左侧刻度悬停展开，折叠、跳转与滚动高亮同步', async t => {
   const page = await open(t, { content: chapterNote })

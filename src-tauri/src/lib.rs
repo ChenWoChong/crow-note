@@ -10,6 +10,19 @@ use commands::vault::{
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let builder = tauri::Builder::default();
+    // A mouse can also give WebKit a permanent gutter in Automatic mode.
+    // Only an explicit Always preference should keep our thumbs visible.
+    #[cfg(target_os = "macos")]
+    let builder = builder.on_page_load(|view, page| {
+        if page.event() == tauri::webview::PageLoadEvent::Finished
+            && std::process::Command::new("/usr/bin/defaults")
+                .args(["read", "-g", "AppleShowScrollBars"])
+                .output()
+                .is_ok_and(|out| out.status.success() && out.stdout.trim_ascii() == b"Always")
+        {
+            let _ = view.eval("document.documentElement.dataset.scrollbarsAlways = ''");
+        }
+    });
     #[cfg(all(target_os = "ios", target_abi = "sim"))]
     let builder = builder.setup(|app| {
         use tauri::Manager;

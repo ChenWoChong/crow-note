@@ -207,7 +207,7 @@ export function NoteModal({
         )}
         <div className="cn-document">
           <DocumentRail scroll={scroll} />
-          <div ref={scroll} className="cn-modal-scroll">
+          <div ref={scroll} className="cn-modal-scroll" data-scrollbar="">
             <DocumentTitle title={title} readOnly={note.trashed}
               onEnter={() => editorRef.current?.focus('start')}
               onChange={title => change({ title })} />
