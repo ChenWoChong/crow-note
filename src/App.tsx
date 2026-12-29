@@ -294,6 +294,17 @@ export default function App() {
 
       if (fullscreen || document.querySelector('.cn-popover')) return
 
+      // A quick drag selects text in the read-only preview but leaves the card focused.
+      const text = !split && !isEditableTarget(event.target) ? window.getSelection() : null
+      if (text && !text.isCollapsed && (mainRef.current?.contains(text.anchorNode) || mainRef.current?.contains(text.focusNode))) {
+        if (event.key === 'Escape') {
+          event.preventDefault()
+          text.removeAllRanges()
+        }
+        if (event.key === 'Backspace' || event.key === 'Delete') event.preventDefault()
+        return
+      }
+
       // ⌘ + a: select all visible notes when not typing inside an editor/input
       if (
         hasPrimaryModifier(event) &&

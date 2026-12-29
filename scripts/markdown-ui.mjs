@@ -839,6 +839,24 @@ test('清空本次新建后移到回收站，撤销恢复清空前的文字', as
   await page.locator('article').getByText('清空前').waitFor()
 })
 
+test('拖选卡片文字后退格和整理键不会操作原件，Esc 清除选区后恢复快捷键', async t => {
+  const page = await open(t, { mode: 'grid' })
+  const card = page.locator('article[data-note-id="1"]')
+  await card.locator('.ProseMirror p').waitFor()
+  await card.focus()
+  await card.locator('.ProseMirror p').selectText()
+  for (const key of ['Backspace', 'Delete', 'f', 'e', 'x', 'Enter']) await page.keyboard.press(key)
+  assert.equal(await page.evaluate(() => window.getSelection().toString()), '切换后的另一篇')
+  assert.equal(await page.locator('.cn-card-sheet, .cn-header--selection').count(), 0)
+  assert.equal(await card.locator('.cn-pin-mark').count(), 0)
+  await page.keyboard.press('Escape')
+  assert.ok(await page.evaluate(() => window.getSelection().isCollapsed))
+  await page.keyboard.press('Backspace')
+  await card.waitFor({ state: 'detached' })
+  await page.locator('.cn-snackbar-undo').click()
+  await card.getByText('切换后的另一篇').waitFor()
+})
+
 test('右键与更多菜单一致，标签只在悬停或聚焦时显示移除，宽度稳定', async t => {
   const page = await open(t, { mode: 'grid', first: { labels: ['排版精选 10', 'NOTES'] } })
   const card = page.locator('article[data-note-id="0"]')
