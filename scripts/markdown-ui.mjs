@@ -308,6 +308,27 @@ test('卡片标签排在链接下方，与无文字的收展箭头对齐', async
   assert.match(page.url(), /#label\//)
 })
 
+test('窄窗卡片的选择圆点不会盖住标签和背景色面板的返回键', async t => {
+  const labels = Array.from({ length: 12 }, (_, i) => '标签 ' + i)
+  const page = await open(t, { mode: 'grid', first: { labels } })
+  await page.setViewportSize({ width: 820, height: 560 })
+  const card = page.locator('article[data-note-id="0"]')
+  await card.locator('.cn-card-title').click({ button: 'right' })
+  for (const name of ['标签', '背景色']) {
+    await card.getByRole('menuitem', { name }).click()
+    const panel = card.getByRole('dialog')
+    const [box, circle] = await Promise.all([panel, card.locator('.cn-card-select')].map(el => el.boundingBox()))
+    const point = { x: circle.x + 12, y: circle.y + 10 }
+    if (name === '标签') assert.ok(point.x > box.x && point.y > box.y)
+    if (point.x > box.x && point.y > box.y) {
+      assert.ok(await panel.evaluate((el, { x, y }) => el.contains(document.elementFromPoint(x, y)), point))
+    }
+    await panel.getByRole('button', { name: '返回' }).click()
+    await card.getByRole('menuitem', { name }).waitFor()
+    assert.equal(await page.locator('.cn-card.is-selected').count(), 0)
+  }
+})
+
 test('卡片菜单包含置顶，旧提醒不再触发，修改标签保留原字段', async t => {
   const reminder = '2000-01-01 08:00'
   const page = await open(t, { mode: 'grid', first: { reminder, labels: ['排版'] } })

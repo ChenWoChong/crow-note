@@ -1895,7 +1895,8 @@ body,
   position: absolute;
   top: 6px;
   right: 6px;
-  z-index: 4;
+  /* The attached menu can cover the selection circle in a narrow column. */
+  z-index: 6;
   display: grid;
   place-items: center;
 }
