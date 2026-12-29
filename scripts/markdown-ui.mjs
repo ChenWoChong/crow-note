@@ -2214,6 +2214,23 @@ test('空卡首张图片可直接键盘删除、撤销和重做，不生成空�
   assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('crow-note:browser-workspace-v1')).notes.length), 2)
 })
 
+test('超出一屏的标题按回车，输入前就能看见正文光标', async t => {
+  const page = await open(t, { content: '## Prerequisites\n\n正文末段' })
+  await page.setViewportSize({ width: 820, height: 560 })
+  const reader = page.locator('.cn-reader')
+  const field = reader.getByLabel('标题', { exact: true })
+  await field.fill('完全覆盖正文的超长标题'.repeat(40))
+  await field.press('Enter')
+  await reader.locator('.ProseMirror:focus').waitFor()
+  await page.waitForFunction(() => {
+    const pane = document.querySelector('.cn-modal-scroll').getBoundingClientRect()
+    const caret = window.getSelection().getRangeAt(0).getBoundingClientRect()
+    return caret.height > 0 && caret.top >= pane.top && caret.bottom <= pane.bottom - 24
+  })
+  await page.keyboard.insertText('开头')
+  await reader.getByRole('heading', { name: '开头Prerequisites' }).waitFor()
+})
+
 test('标题回车回到正文起点，窄窗段落菜单支持键盘定位，中文选词不执行插入', async t => {
   const page = await open(t, { content: '## Prerequisites\n\n正文末段' })
   await page.setViewportSize({ width: 820, height: 560 })

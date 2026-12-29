@@ -464,6 +464,12 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
                 if (!tr.docChanged) this.updateState(this.state.apply(tr))
               },
             }))
+          } else {
+            // Match the document's scroll padding when ProseMirror reveals a caret.
+            ctx.update(editorViewOptionsCtx, options => ({
+              ...options,
+              scrollMargin: { top: 18, right: 5, bottom: 46, left: 5 },
+            }))
           }
           ctx.update(remarkStringifyOptionsCtx, (prev) => ({
             ...prev,
@@ -648,11 +654,12 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
         if (readOnly || editor?.status !== EditorStatus.Created) return
         editor.action(ctx => {
           const view = ctx.get(editorViewCtx)
+          // ProseMirror scrolls the DOM selection only when the editor owns focus.
+          view.focus()
           if (edge) {
             const selection = edge === 'start' ? Selection.atStart(view.state.doc) : Selection.atEnd(view.state.doc)
             view.dispatch(view.state.tr.setSelection(selection).scrollIntoView())
           }
-          view.focus()
         })
       },
     }), [runAction, readOnly])
