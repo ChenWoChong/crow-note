@@ -1777,17 +1777,34 @@ body,
   box-shadow: var(--cn-sheet-shadow);
 }
 
+/* The same slot must fit a title, one line of body and the footer after editing. */
+.cn-card:not(.cn-pinned-summary) { min-height: 120px; }
+
 /* Keep the masonry cell measured while its card is in the foreground. */
 .cn-card[data-lifted] { visibility: hidden; }
+.cn-card[data-stable] { container: slot / size; }
 
 .cn-card[data-stable] .cn-card-inner {
-  min-height: 0;
+  container: preview / size;
+  min-height: 50px;
   overflow: clip;
   flex: 1;
 }
 
-.cn-card[data-stable] :is(.cn-card-toolbar, .cn-card-links) { min-height: 0; overflow: auto; }
+.cn-card[data-stable] .cn-card-inner:where(:has(.cn-card-title + .cn-card-body)) { min-height: 82px; }
+.cn-card[data-stable] .cn-card-toolbar:not(:empty) { min-height: 38px; }
+.cn-card[data-stable] .cn-chip-row--card { max-height: 100%; overflow-y: auto; }
+.cn-card[data-stable] .cn-card-links { min-height: 33px; overflow: auto; }
 .cn-card[data-stable] > .cn-note-images { min-height: 0; overflow: clip; }
+
+/* A newly added URL needs a row of its own in a previously short slot. */
+@container slot (height < 156px) {
+  .cn-card[data-stable]:has(.cn-card-links) .cn-card-inner { min-height: 63px; padding-block: 9px 1px; }
+  .cn-card[data-stable]:has(.cn-card-links) .cn-card-title { margin-bottom: 2px; }
+  .cn-card[data-stable] .cn-card-links { min-height: 25px; }
+  .cn-card[data-stable] .cn-link-summary { padding-block: 3px; }
+  .cn-card[data-stable] .cn-card-links + .cn-card-toolbar { min-height: 32px; padding-block: 2px 4px; }
+}
 
 .cn-card:hover,
 .cn-card.has-popover {
@@ -1918,6 +1935,15 @@ body,
   overflow: hidden;
 }
 
+/* A longer title must not push the first paragraph beyond the clip edge.
+   The query measures the inner content box, excluding padding and metadata. */
+@container preview (height < 107px) {
+  .cn-card[data-stable] .cn-card-title:has(+ .cn-card-body) { -webkit-line-clamp: 2; }
+}
+@container preview (height < 83px) {
+  .cn-card[data-stable] .cn-card-title:has(+ .cn-card-body) { -webkit-line-clamp: 1; }
+}
+
 .cn-card[data-expanded='false'] .cn-card-body {
   max-height: 360px;
   overflow: clip;
@@ -2014,6 +2040,7 @@ body,
   padding: 4px 10px 8px 18px;
 }
 
+.cn-card-toolbar:not(:empty) { margin-top: auto; }
 .cn-card-links + .cn-card-toolbar { padding-top: 7px; }
 .cn-card-toggle { color: var(--cn-text-muted); }
 .cn-card-toggle:is(:hover, :focus-visible) { color: var(--cn-strong); }

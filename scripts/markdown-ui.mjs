@@ -21,7 +21,7 @@ before(async () => {
 })
 after(async () => { await browser?.close() })
 
-async function open(t, { content = sample, mode = 'split', theme = 'light', trash = false, extra = 0, first = {} } = {}) {
+async function open(t, { content = sample, mode = 'split', theme = 'light', trash = false, extra = 0, first = {}, second = {} } = {}) {
   const page = await browser.newPage({ viewport: { width: 1400, height: 940 }, locale: 'zh-CN' })
   t.after(() => page.close())
   const errors = []
@@ -38,7 +38,7 @@ async function open(t, { content = sample, mode = 'split', theme = 'light', tras
     if (!path.href.startsWith(dist.href)) return route.abort()
     return route.fulfill({ path: fileURLToPath(path) })
   })
-  await page.addInitScript(({ content, mode, theme, trash, extra, first }) => {
+  await page.addInitScript(({ content, mode, theme, trash, extra, first, second }) => {
     const key = 'crow-note:browser-workspace-v1'
     if (localStorage.getItem(key)) return
     const vaultPath = '/local/Crow Note'
@@ -48,11 +48,12 @@ async function open(t, { content = sample, mode = 'split', theme = 'light', tras
       pinned: false, archived: false, trashed: trash, isChecklist: false, color: 'default',
       labels: [], reminder: null, images: [], order: i, createdAt: 1, updatedAt: 1,
       ...(!i && first),
+      ...(i === 1 && second),
     }))
     localStorage.setItem(key, JSON.stringify({ vaultPath, notes, labels: notes[0].labels }))
     localStorage.setItem('crow-note:view', mode)
     localStorage.setItem('crow-note:theme', theme)
-  }, { content, mode, theme, trash, extra, first })
+  }, { content, mode, theme, trash, extra, first, second })
   await page.goto(origin + (trash ? '/#trash' : '/#home'))
   await page.getByRole('heading', { name: 'Prerequisites' }).first().waitFor()
   return page
@@ -861,6 +862,35 @@ test('右键与更多菜单一致，标签只在悬停或聚焦时显示移除�
   await page.mouse.click(25, 240)
   await sheet.waitFor({ state: 'detached' })
   assert.deepEqual((await storedNote(page)).labels, ['NOTES'])
+})
+
+test('短卡补标题和标签后首行仍完整可见，标题变长也不挤掉正文或移动相邻卡', async t => {
+  const labels = ['你好', '排版精选 10']
+  const page = await open(t, { mode: 'grid', first: { labels }, second: { title: '', content: '史蒂芬森' } })
+  const card = page.locator('article[data-note-id="1"]')
+  const sheet = page.locator('.cn-card-sheet')
+  await card.getByText('史蒂芬森').waitFor()
+  const before = await card.boundingBox()
+  for (const title of ['我冲', '很长的标题'.repeat(20)]) {
+    await card.getByText('史蒂芬森').click()
+    await sheet.getByLabel('标题', { exact: true }).fill(title)
+    if (title === '我冲') {
+      await sheet.getByRole('button', { name: '更多' }).click()
+      await sheet.getByRole('menuitem', { name: '标签' }).click()
+      for (const name of labels) await sheet.getByRole('checkbox', { name, exact: true }).click()
+      await page.keyboard.press('Escape')
+    }
+    await page.keyboard.press('Escape')
+    await sheet.waitFor({ state: 'detached' })
+    await card.getByText('史蒂芬森').waitFor()
+    const [heading, text, footer, menu] = await Promise.all(
+      ['h3', '.ProseMirror p', '.cn-card-toolbar', '.cn-card-pin'].map(s => card.locator(s).boundingBox()))
+    assert.ok(heading.y + heading.height <= text.y)
+    assert.ok(text.y + text.height <= footer.y && menu.y + menu.height <= footer.y)
+    assert.deepEqual(await card.boundingBox(), before)
+    assert.equal(await card.getByRole('button', { name: '打开全文' }).count(), Number(title !== '我冲'))
+    assert.deepEqual(await card.locator('.cn-card-chip-action').allTextContents(), labels)
+  }
 })
 
 test('编辑正文前后保留卡片的多行标签和已展开的网址', async t => {
