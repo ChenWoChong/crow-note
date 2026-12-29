@@ -2388,6 +2388,21 @@ test('空卡首张图片可直接键盘删除、撤销和重做，不生成空�
   assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('crow-note:browser-workspace-v1')).notes.length), 2)
 })
 
+test('无标题文档和目录共用区分同名前缀的摘要，收起目录仍能辨认并查看路径', async t => {
+  const second = { title: '', content: '## Prerequisites\n\n明天出发' }
+  const page = await open(t, { first: { title: '' }, content: '## Prerequisites\n\n今天出发', second })
+  const captions = await page.locator('.cn-entry-content span').allTextContents()
+  assert.notEqual(captions[0], captions[1])
+  const name = page.locator('.cn-document-name')
+  assert.equal(await name.innerText(), captions[0])
+  await page.locator('.cn-entry-content').nth(1).click()
+  await page.getByRole('button', { name: '收起笔记目录' }).click()
+  assert.equal(await name.innerText(), captions[1])
+  assert.equal(await name.getAttribute('title'), '/local/Crow Note/1.md')
+  assert.equal(await page.locator('.cn-reader textarea').inputValue(), '')
+  assert.equal((await storedNote(page)).title, '')
+})
+
 test('超出一屏的标题按回车，输入前就能看见正文光标', async t => {
   const page = await open(t, { content: '## Prerequisites\n\n正文末段' })
   await page.setViewportSize({ width: 820, height: 560 })

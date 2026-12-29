@@ -2,6 +2,7 @@ import { useEditorMarkdown } from '../hooks/useMarkdownPreview'
 import { NoteImages } from './ImagePreview'
 import { useAttachmentInputs, type AttachmentProps } from '../hooks/useAttachmentInputs'
 import { DocumentRail } from './DocumentRail'
+import { indexTitle } from '../lib/notes'
 import { Copy, RotateCcw, Trash2 } from 'lucide-react'
 import { useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { usePopover } from '../hooks/usePopover'
@@ -16,6 +17,7 @@ import { Button } from './ui/button'
 interface NoteModalProps extends AttachmentProps {
   note: Note
   indexExpanded: boolean
+  indexCaption?: string
   externalVersion?: number
   holdSync: () => () => void
   onClose: () => void
@@ -60,6 +62,7 @@ export function NoteModal({
   note,
   externalVersion,
   indexExpanded,
+  indexCaption,
   holdSync,
   onClose,
   onSave,
@@ -92,6 +95,7 @@ export function NoteModal({
   const { title, content } = input
   const draft = { ...note, ...input }
   const markdown = useEditorMarkdown(draft, note, externalVersion)
+  const name = title.trim() || (!note.title.trim() && indexCaption) || indexTitle(draft).caption || '新建笔记'
 
   const handleClose = async () => {
     await flush()
@@ -172,7 +176,7 @@ export function NoteModal({
         {files.inputs}
 
         <div className="cn-note-toolbar cn-note-toolbar--modal cn-document-header">
-          <DocumentInfo name={title.trim() || note.fileName || '新建笔记'} color={note.color}
+          <DocumentInfo name={name} color={note.color}
             collapseName={indexExpanded && Boolean(title.trim())} path={note.path} status={status} />
           <div className="cn-note-toolbar-actions cn-document-actions">
             {note.trashed ? (

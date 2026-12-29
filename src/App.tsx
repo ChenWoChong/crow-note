@@ -3,7 +3,7 @@ import { useInteractionFeedback } from './hooks/useInteractionFeedback'
 import { Button } from './components/ui/button'
 import { PaneEdge } from './components/PaneEdge'
 import { Archive, ChevronUp, Search, Tag, Trash2, X } from 'lucide-react'
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { SettingsDialog, type SettingsPage } from './components/SettingsDialog'
 import { ConfirmDialog } from './components/ConfirmDialog'
 import { EditLabelsModal } from './components/EditLabelsModal'
@@ -21,6 +21,7 @@ import { blankCard } from './hooks/useRecovery'
 import { copyNoteText } from './lib/documentText'
 import { asRootDraft } from './lib/markdownIndex'
 import { rememberCardPosition } from './lib/noteQuery'
+import { indexTitles } from './lib/notes'
 import { useNoteVault, type WorkspaceView } from './hooks/useNoteVault'
 import { APP_NAME } from './lib/brand'
 import { formatShortcut, hasPrimaryModifier, isComposing, isEditableTarget, settingsShortcut } from './lib/shortcuts'
@@ -183,9 +184,9 @@ export default function App() {
       selectCards(ids)
     },
   )
-  const readingNote = split
-    ? newDocument ?? visibleNotes.find(note => note.path === readingPath) ?? visibleNotes[0]
-    : undefined
+  const titles = useMemo(() => split ? indexTitles(visibleNotes) : [], [split, visibleNotes])
+  const readingIndex = split && !newDocument ? Math.max(0, visibleNotes.findIndex(note => note.path === readingPath)) : -1
+  const readingNote = split ? newDocument ?? visibleNotes[readingIndex] : undefined
   if (readingNote?.path && !readingPath) setReadingPath(readingNote.path)
   const showComposer = Boolean(vaultPath) && !split && canCreate
   const trash = route.kind === 'trash' ? notes.filter(note => note.trashed) : []
@@ -668,6 +669,7 @@ export default function App() {
               <NoteIndex
                 pane={indexPane}
                 notes={visibleNotes}
+                titles={titles}
                 currentPath={readingNote.path}
                 focusedId={focusedNoteId}
                 onFocusNote={setFocusedNoteId}
@@ -708,6 +710,7 @@ export default function App() {
           <NoteModal
             key={[vaultPath, readingNote.id, readerVersion].join(':')}
             indexExpanded={!indexPane.collapsed}
+            indexCaption={titles[readingIndex]?.caption}
             externalVersion={externalEdits.get(readingNote.id)}
             holdSync={cloud.hold}
             onSave={upsertNote}

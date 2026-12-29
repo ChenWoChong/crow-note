@@ -2,13 +2,14 @@ import { Fragment, useMemo } from 'react'
 import { isComposing } from '../lib/shortcuts'
 import type { useSidebar } from '../hooks/useSidebar'
 import { Archive, Check, Circle, Pin } from 'lucide-react'
-import { indexTitles } from '../lib/notes'
+import type { indexTitles } from '../lib/notes'
 import type { Note } from '../types/note'
 import { Button } from './ui/button'
 
 interface NoteIndexProps {
   pane: ReturnType<typeof useSidebar>
   notes: Note[]
+  titles: ReturnType<typeof indexTitles>
   currentPath: string
   focusedId: string | null
   selectedIds: ReadonlySet<string>
@@ -18,14 +19,14 @@ interface NoteIndexProps {
 }
 
 export function NoteIndex({
-  pane, notes, currentPath, focusedId, selectedIds, onFocusNote, onOpen, onToggle,
+  pane, notes, titles, currentPath, focusedId, selectedIds, onFocusNote, onOpen, onToggle,
 }: NoteIndexProps) {
-  const { titles, archiveStart, markArchived } = useMemo(() => {
+  const { archiveStart, markArchived } = useMemo(() => {
     // Search appends an archive section. Other sorts (e.g. a tag) can interleave it.
     const first = notes.findIndex(note => note.archived && !note.trashed)
     const mixed = first >= 0 && notes.some(note => !note.archived)
     const grouped = mixed && first > 0 && notes.every((note, index) => index < first || note.archived)
-    return { titles: indexTitles(notes), archiveStart: grouped ? first : -1, markArchived: mixed && !grouped }
+    return { archiveStart: grouped ? first : -1, markArchived: mixed && !grouped }
   }, [notes])
   return (
     <section className="cn-index" id="cn-index" aria-label="笔记目录"
