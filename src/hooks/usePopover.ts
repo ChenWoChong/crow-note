@@ -42,7 +42,9 @@ export function usePopover<T extends string>(
       const target = event.target
       if (!(target instanceof HTMLElement) || (!panel.contains(target) && target !== trigger)) return
       const grid = target.closest('.cn-color-grid')
-      const items = Array.from((grid ?? panel).querySelectorAll<HTMLElement>(controls))
+      const horizontal = event.key === 'ArrowLeft' || event.key === 'ArrowRight'
+      const swatches = grid ?? (horizontal ? target.closest('.cn-search-colors-wrap') : null)
+      const items = Array.from((swatches ?? panel).querySelectorAll<HTMLElement>(controls))
         .filter(el => el.tabIndex >= 0 && el.getClientRects().length)
       if (!items.length) return
       const index = items.indexOf(target)
@@ -50,8 +52,7 @@ export function usePopover<T extends string>(
       let next: number
       if (event.key === 'ArrowDown') next = index + columns
       else if (event.key === 'ArrowUp') next = index < 0 ? items.length - 1 : index - columns
-      else if (grid && event.key === 'ArrowLeft') next = index - 1
-      else if (grid && event.key === 'ArrowRight') next = index + 1
+      else if (swatches && horizontal) next = index + (event.key === 'ArrowLeft' ? -1 : 1)
       else if (target.matches('input[type="text"]')) return
       else if (event.key === 'Home') next = 0
       else if (event.key === 'End') next = items.length - 1

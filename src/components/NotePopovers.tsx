@@ -23,6 +23,22 @@ function PanelHeading({ title, onBack }: { title: string; onBack?: () => void })
   )
 }
 
+export function ColorSwatch({ swatch, active, onClick, className = '' }: {
+  swatch: typeof NOTE_COLORS[number]
+  active: boolean
+  onClick: () => void
+  className?: string
+}) {
+  return (
+    <button type="button" className={`cn-color-swatch ${className}`}
+      style={{ backgroundColor: getNoteSurface(swatch.id) }}
+      title={swatch.label} aria-label={swatch.label} aria-pressed={active} onClick={onClick}>
+      {swatch.id === 'default' && !active && <DropletOff size={15} className="cn-color-default-icon" />}
+      {active && <span className="cn-color-check"><Check size={12} strokeWidth={3} /></span>}
+    </button>
+  )
+}
+
 interface ColorPalettePopoverProps {
   onBack?: () => void
   currentColor: string | null
@@ -43,30 +59,10 @@ export function ColorPalettePopover({
     >
       {onBack && <PanelHeading title="背景色" onBack={onBack} />}
       <div className="cn-color-grid">
-        {NOTE_COLORS.map((swatch) => {
-          const active = currentColor === swatch.id
-          return (
-            <button
-              key={swatch.id}
-              type="button"
-              className={`cn-color-swatch ${active ? 'is-active' : ''}`}
-              style={{ backgroundColor: getNoteSurface(swatch.id) }}
-              title={swatch.label}
-              aria-label={swatch.label}
-              aria-pressed={active}
-              onClick={() => onSelect(swatch.id)}
-            >
-              {swatch.id === 'default' && !active ? (
-                <DropletOff size={15} className="cn-color-default-icon" />
-              ) : null}
-              {active ? (
-                <span className="cn-color-check">
-                  <Check size={12} strokeWidth={3} />
-                </span>
-              ) : null}
-            </button>
-          )
-        })}
+        {NOTE_COLORS.map(swatch => (
+          <ColorSwatch key={swatch.id} swatch={swatch} active={currentColor === swatch.id}
+            onClick={() => onSelect(swatch.id)} />
+        ))}
       </div>
     </div>
   )

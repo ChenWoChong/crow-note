@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { Input } from './ui/input'
 import { CheckSquare, Image as ImageIcon, Link2, Tag } from 'lucide-react'
-import { getNoteSurface, NOTE_COLORS } from '../lib/notes'
+import { NOTE_COLORS } from '../lib/notes'
+import { ColorSwatch } from './NotePopovers'
 import { SEARCH_TYPES, type NoteQuery } from '../lib/noteQuery'
 import type { SearchTypeFilter } from '../types/note'
 
@@ -84,16 +85,9 @@ export function SearchExploreView({
           <div className="cn-search-section-header">颜色</div>
           <div className="cn-search-colors-wrap">
             {swatches.map((swatch) => (
-              <button
-                key={swatch.id}
-                type="button"
-                className="cn-search-color-circle"
-                style={{ backgroundColor: getNoteSurface(swatch.id) }}
-                title={swatch.label}
-                aria-label={swatch.label}
-                aria-pressed={query.color === swatch.id}
-                onClick={() => onQueryChange({ color: query.color === swatch.id ? null : swatch.id })}
-              />
+              <ColorSwatch key={swatch.id} className="cn-search-color-circle"
+                swatch={swatch} active={query.color === swatch.id}
+                onClick={() => onQueryChange({ color: query.color === swatch.id ? null : swatch.id })} />
             ))}
           </div>
         </section>

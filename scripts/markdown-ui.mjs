@@ -605,6 +605,24 @@ test('选区转换为多行任务后仍能切回普通段落，保留行内格�
   assert.equal(await root.locator('strong').innerText(), '粗体')
 })
 
+test('筛选色块支持左右循环，上下键仍可离开色块，焦点与选中勾号分别保留', async t => {
+  const page = await open(t, { mode: 'grid', second: { color: 'mint' } })
+  await page.getByRole('button', { name: '筛选', exact: true }).click()
+  const colors = page.locator('.cn-search-colors-wrap button')
+  await colors.first().focus()
+  await page.keyboard.press('ArrowLeft')
+  assert.equal(await page.locator('.cn-search-color-circle:focus').getAttribute('aria-label'), '薄荷绿')
+  await page.keyboard.press('Enter')
+  await colors.last().locator('.cn-color-check').waitFor()
+  await page.keyboard.press('ArrowRight')
+  assert.equal(await page.locator('.cn-search-color-circle:focus').getAttribute('aria-label'), '默认')
+  assert.equal(await colors.last().getAttribute('aria-pressed'), 'true')
+  await page.keyboard.press('ArrowUp')
+  assert.equal(await page.locator('.cn-search-tile:focus').count(), 1)
+  await page.keyboard.press('Escape')
+  assert.equal(await page.locator('article[data-note-id]').count(), 1)
+})
+
 test('清单筛选包含混排任务，不把代码示例当成待办', async t => {
   const page = await open(t, { mode: 'grid', content: '## Prerequisites\n\n一段话\n\n> - [x] 归档' })
   await page.getByRole('button', { name: '筛选', exact: true }).click()

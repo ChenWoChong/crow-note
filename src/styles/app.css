@@ -1279,22 +1279,6 @@ body,
   padding: 6px;
 }
 
-.cn-search-color-circle {
-  width: 28px;
-  height: 28px;
-  border-radius: 50%;
-  border: 1px solid var(--cn-edge);
-  cursor: pointer;
-}
-
-.cn-search-color-circle:hover {
-  border-color: var(--cn-text);
-}
-
-.cn-search-color-circle[aria-pressed='true'] {
-  box-shadow: var(--cn-focus-ring);
-}
-
 .cn-search-highlight {
   background: var(--cn-focus);
   color: inherit;
@@ -2168,7 +2152,7 @@ body,
   border-color: var(--cn-text);
 }
 
-.cn-color-swatch.is-active {
+.cn-color-swatch[aria-pressed='true'] {
   border-color: var(--cn-primary);
 }
 
