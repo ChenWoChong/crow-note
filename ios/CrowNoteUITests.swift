@@ -60,7 +60,7 @@ final class CrowNoteUITests: XCTestCase {
     }
 
     var entry: XCUIElement {
-        app.buttons.matching(NSPredicate(format: "label IN %@", ["写笔记", "继续写"])).firstMatch
+        app.buttons["写笔记"]
     }
 
     func checkTarget(_ button: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
@@ -143,7 +143,7 @@ final class CrowNoteUITests: XCTestCase {
         XCTAssertEqual(last.frame.minY, before, accuracy: 3)
         entry.tap()
         let keys = keyboard()
-        XCTAssertFalse(app.buttons["保存"].isEnabled)
+        XCTAssertFalse(app.buttons["完成"].isEnabled)
         tap("返回笔记")
         XCTAssertTrue(entry.waitForExistence(timeout: 5))
         XCTAssertTrue(keys.waitForNonExistence(timeout: 5))
@@ -158,7 +158,7 @@ final class CrowNoteUITests: XCTestCase {
         XCTAssertFalse(app.textViews["笔记标题"].exists)
         app.typeText(body)
         waitForTypingLayout()
-        let send = control("保存")
+        let send = control("完成")
         for button in [send, control("收起键盘"), control("返回笔记")] {
             checkTarget(button)
             XCTAssertLessThan(button.frame.maxY, keys.frame.minY)
@@ -183,24 +183,22 @@ final class CrowNoteUITests: XCTestCase {
         tap("返回笔记")
     }
 
-    func testDraftSurvivesRestart() {
+    func testBackAutosavesAcrossRestart() {
         let text = "傍晚去江边走了走"
         tap("写笔记")
         _ = keyboard()
         app.typeText(text)
         tap("返回笔记")
-        XCTAssertTrue(app.buttons["继续写"].waitForExistence(timeout: 6))
-        XCTAssertFalse(app.buttons[text].exists)
-        capture("Draft")
+        XCTAssertTrue(app.buttons[text].waitForExistence(timeout: 6))
+        capture("Autosaved")
         app.terminate()
         launchWorkspace()
-        tap("继续写")
-        _ = keyboard()
+        tap(text)
+        XCTAssertTrue(app.textViews.firstMatch.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.keyboards.firstMatch.exists)
         XCTAssertTrue((app.textViews.firstMatch.value as? String)?.contains(text) == true)
-        app.typeText("。")
-        tap("保存")
-        XCTAssertTrue(app.buttons[text + "。"].waitForExistence(timeout: 6))
-        XCTAssertTrue(app.buttons["写笔记"].exists)
+        tap("返回笔记")
+        XCTAssertTrue(entry.waitForExistence(timeout: 5))
     }
 
     func testEditSwipeAndRelaunch() {
@@ -249,9 +247,9 @@ final class CrowNoteUITests: XCTestCase {
         XCTAssertTrue(line.waitForExistence(timeout: 5))
         XCTAssertGreaterThanOrEqual(line.frame.minY, app.buttons["返回笔记"].frame.maxY - 1)
         XCTAssertLessThanOrEqual(line.frame.maxY, keys.frame.minY + 1)
-        checkTarget(control("保存"))
+        checkTarget(control("完成"))
         capture("LandscapeWriting")
-        tap("保存")
+        tap("完成")
         XCTAssertTrue(entry.waitForExistence(timeout: 5))
     }
 
@@ -265,7 +263,7 @@ final class CrowNoteUITests: XCTestCase {
         capture("LongWriting")
         XCTAssertLessThanOrEqual(line.frame.maxY, keys.frame.minY + 1)
         XCTAssertGreaterThan(line.frame.minY, app.buttons["返回笔记"].frame.maxY)
-        tap("保存")
+        tap("完成")
         XCTAssertTrue(entry.waitForExistence(timeout: 6))
         XCTAssertTrue(control("展开").waitForExistence(timeout: 5))
         tap("展开")
