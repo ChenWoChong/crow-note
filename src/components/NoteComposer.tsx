@@ -407,7 +407,8 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
                           <Pin size={16} />{pinned ? '取消置顶' : '置顶'}
                         </button>
                       )}
-                      <button className="cn-menu-item" type="button" onClick={() => setPopover('color')}>
+                      <button className="cn-menu-item" type="button" aria-haspopup="dialog"
+                        data-opens-panel="color" onClick={() => setPopover('color')}>
                         <Palette size={16} />背景色
                       </button>
                       {hasContent && (
@@ -421,7 +422,7 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
                     </div>
                   )}
                   {popover === 'color' && (
-                    <ColorPalettePopover currentColor={color} onSelect={(next) => {
+                    <ColorPalettePopover currentColor={color} onBack={() => setPopover('more')} onSelect={(next) => {
                       onChange({ color: next })
                       setPopover(null)
                     }} />

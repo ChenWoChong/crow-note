@@ -415,6 +415,31 @@ test('卡片与筛选菜单打开时快捷键不切换背景，Esc 后恢复全�
   await page.locator('.cn-reader').waitFor()
 })
 
+test('二级菜单返回后聚焦原项，再按回车重进原面板，Esc 回到更多按钮', async t => {
+  const page = await open(t, { mode: 'grid' })
+  const card = page.locator('article[data-note-id="0"]')
+  const top = page.locator('.cn-composer-frame')
+  const sheet = page.locator('.cn-card-sheet')
+  for (const scope of [top, card, sheet]) {
+    if (scope === sheet) await card.locator('.cn-card-title').click()
+    if (scope === card) await card.hover()
+    const trigger = scope.getByRole('button', { name: '更多', exact: true })
+    for (const name of scope === top ? ['背景色'] : ['标签', '背景色']) {
+      await trigger.click()
+      const item = scope.locator('.cn-menu-item').filter({ hasText: name })
+      await item.click()
+      const back = scope.getByRole('button', { name: '返回', exact: true })
+      await back.press('Enter')
+      assert.ok(await item.evaluate(el => el === document.activeElement))
+      await page.keyboard.press('Enter')
+      await back.waitFor()
+      await page.keyboard.press('Escape')
+      await back.waitFor({ state: 'detached' })
+      assert.ok(await trigger.evaluate(el => el === document.activeElement))
+    }
+  }
+})
+
 test('窄窗卡片的选择圆点不会盖住标签和背景色面板的返回键', async t => {
   const labels = Array.from({ length: 12 }, (_, i) => '标签 ' + i)
   const page = await open(t, { mode: 'grid', first: { labels } })

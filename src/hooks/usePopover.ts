@@ -1,4 +1,4 @@
-import { useLayoutEffect, useState, type RefObject } from 'react'
+import { useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { isComposing } from '../lib/shortcuts'
 
 const controls = 'button:enabled, input:enabled, [role="checkbox"]:not([aria-disabled="true"])'
@@ -9,8 +9,11 @@ export function usePopover<T extends string>(
   opener?: RefObject<HTMLElement | null>,
 ) {
   const [open, setOpen] = useState<T | null>(null)
+  const lastPanel = useRef<T | null>(null)
 
   useLayoutEffect(() => {
+    const previous = lastPanel.current
+    lastPanel.current = open
     if (!open) return
     const root = owner.current
     const panel = root?.querySelector<HTMLElement>('.cn-popover:not(.cn-format-popover)')
@@ -64,7 +67,8 @@ export function usePopover<T extends string>(
       item.scrollIntoView({ block: 'nearest' })
     }
 
-    const initial = panel.querySelector<HTMLElement>('.cn-label-search-input, .is-active, [aria-pressed="true"]')
+    const parentItem = previous ? panel.querySelector<HTMLElement>(`[data-opens-panel="${CSS.escape(previous)}"]`) : null
+    const initial = parentItem ?? panel.querySelector<HTMLElement>('.cn-label-search-input, .is-active, [aria-pressed="true"]')
       ?? panel.querySelector<HTMLElement>('button:enabled:not(.cn-danger-text), input:enabled')
     initial?.focus({ preventScroll: true })
     document.addEventListener('pointerdown', outside, true)

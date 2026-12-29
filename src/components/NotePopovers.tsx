@@ -250,7 +250,7 @@ export function NoteMoreMenu({
   )
   const submenu = (label: string, Icon: typeof Tag, next: NotePanel) => (
     <button type="button" className="cn-menu-item" role="menuitem" aria-haspopup="dialog"
-      onClick={() => onPanel(next)}>
+      data-opens-panel={next} onClick={() => onPanel(next)}>
       <Icon size={15} />{label}<ChevronRight size={13} />
     </button>
   )
