@@ -1970,13 +1970,13 @@ body,
 
 .cn-card-body .cn-markdown .milkdown .ProseMirror { min-height: 0; }
 .cn-card-body .cn-markdown-actions[inert] { visibility: hidden; }
-.cn-card-pin ~ .cn-card-inner > .cn-card-body:first-child .ProseMirror > :first-child:is(p,h1,h2,h3,h4,h5,h6)::before {
+.cn-card[data-selectable] > .cn-card-inner > .cn-card-body:first-child .ProseMirror > :first-child:is(p,h1,h2,h3,h4,h5,h6)::before {
   content: '';
   float: right;
   width: 26px;
   height: 24px;
 }
-.cn-card-pin ~ .cn-card-inner > .cn-card-body:first-child .ProseMirror > :first-child:not(p,h1,h2,h3,h4,h5,h6) {
+.cn-card[data-selectable] > .cn-card-inner > .cn-card-body:first-child .ProseMirror > :first-child:not(p,h1,h2,h3,h4,h5,h6) {
   margin-right: 26px;
 }
 
@@ -2081,7 +2081,21 @@ body,
 }
 
 .cn-card-delete { color: var(--cn-danger); }
-.cn-card-only { padding-inline: 5px; font-size: 12px; }
+.cn-card-only {
+  position: absolute;
+  top: -9px;
+  right: 8px;
+  z-index: 4;
+  height: 24px;
+  padding-inline: 8px;
+  font-size: 12px;
+  background: var(--cn-surface);
+  box-shadow: var(--cn-shadow-card-action);
+}
+.cn-card-only:is(:hover, :focus-visible) {
+  background: var(--cn-pill-active);
+  color: var(--cn-strong);
+}
 @media (hover: hover) {
   .cn-card:not(:hover, :focus-within, .has-popover)
     :is(.cn-card-delete, .cn-card-only) {

@@ -1513,6 +1513,32 @@ test('回收站按关键词筛选后，清空仍明示全部数量和隐藏数�
   assert.equal(await page.locator('article[data-note-id]').count(), 3)
 })
 
+test('多选与仅此篇保留正文换行、标签和网格坐标，按键选回原卡后仍有焦点', async t => {
+  const second = { title: '', content: '记得出门，也记得回家。带上相机和钥匙。', labels: ['今日行程', '随手记', '工作安排'] }
+  const page = await open(t, { mode: 'grid', content: '## Prerequisites', second, extra: 4 })
+  await page.setViewportSize({ width: 900, height: 980 })
+  const cards = page.locator('article[data-note-id]')
+  const target = page.locator('article[data-note-id="1"]')
+  await target.getByText(second.content).waitFor()
+  await cards.first().hover()
+  const positions = () => cards.evaluateAll(nodes => nodes.map(el => [
+    el.offsetLeft, el.offsetTop, el.offsetHeight, el.querySelector('.cn-card-inner').offsetHeight,
+    el.querySelector('.cn-card-toolbar').offsetHeight,
+  ]))
+  const before = await positions()
+  await cards.first().getByRole('button', { name: '选择笔记' }).click()
+  await target.hover()
+  await target.getByRole('button', { name: '选择笔记' }).click()
+  const only = target.getByRole('button', { name: '仅此篇' })
+  const action = await only.boundingBox()
+  assert.ok(action.y + action.height <= (await target.locator('p').boundingBox()).y)
+  assert.deepEqual(await positions(), before)
+  await only.press('Enter')
+  await target.locator('.cn-card-pin').waitFor()
+  assert.equal(await cards.evaluateAll(nodes => nodes.filter(n => n.matches('.is-selected:focus')).length), 1)
+  assert.deepEqual(await positions(), before)
+})
+
 test('批量打标签只补齐缺失项，可接着移除，完成保留选中集，撤销只回退最后一步', async t => {
   const page = await open(t, { mode: 'grid', first: { labels: ['计划'] } })
   await nativeWorkspace(page)

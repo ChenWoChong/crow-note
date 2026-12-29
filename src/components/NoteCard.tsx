@@ -193,6 +193,14 @@ export const NoteCard = memo(function NoteCard({
         <SelectCard note={note} selected={selected} onSelectToggle={onSelectToggle} />
       ) : null}
 
+      {canModify && bulkMode && (
+        <Button variant="ghost" size="sm" className="cn-card-only" title="只选中这篇笔记"
+          onClick={() => {
+            onSelectOnly(note)
+            cardRef.current?.focus({ preventScroll: true })
+          }}>仅此篇</Button>
+      )}
+
       {canModify && !bulkMode && (
         <div className="cn-card-pin" onClick={event => event.stopPropagation()}>
           {note.pinned && <Pin className="cn-pin-mark" size={14} aria-label="已置顶" />}
@@ -258,10 +266,6 @@ export const NoteCard = memo(function NoteCard({
               </Badge>
             ))}
           </div>
-        )}
-        {bulkMode && canModify && (
-          <Button variant="ghost" size="sm" className="cn-card-only"
-            title="只选中这篇笔记" onClick={() => onSelectOnly(note)}>仅此篇</Button>
         )}
         {note.trashed ? (
           <div className="cn-card-toolbar-actions">
