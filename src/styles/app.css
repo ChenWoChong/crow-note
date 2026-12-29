@@ -301,6 +301,8 @@ body,
   background: var(--cn-bg);
 }
 
+.cn-workspace-root { display: contents; }
+
 .cn-app[data-sidebar-collapsed='true'] {
   --cn-sidebar-width: 72px;
 }
@@ -894,13 +896,6 @@ body,
   box-shadow: var(--cn-shadow-divider);
 }
 
-.cn-draft-rail {
-  --cn-card-start: min(300px, 50vh - 32px);
-  left: min(50% + var(--cn-composer-width) / 2, 100% - 32px);
-  top: calc(16px + var(--cn-card-start) / 2);
-  max-height: var(--cn-card-start);
-}
-
 .cn-document {
   position: relative;
   min-height: 0;
@@ -908,65 +903,6 @@ body,
   flex-direction: column;
   flex: 1 1 auto;
 }
-
-.cn-ticks {
-  position: absolute;
-  z-index: 2;
-  display: flex;
-  flex-direction: column;
-  transform: translateY(-50%);
-  overflow: hidden;
-  width: 32px;
-  padding-block: 4px;
-  overscroll-behavior: contain;
-}
-
-.cn-ticks button {
-  display: flex;
-  flex: none;
-  align-items: center;
-  text-align: left;
-  height: 18px;
-  padding: 0 0 0 8px;
-  border: none;
-  background: transparent;
-  cursor: pointer;
-  color: var(--cn-text-secondary);
-}
-
-.cn-ticks button::before {
-  content: '';
-  flex: none;
-  width: 8px;
-  height: 2px;
-  border-radius: 1px;
-  background: var(--cn-text-muted);
-  opacity: .42;
-  transition: width 120ms ease, opacity 120ms ease;
-}
-
-.cn-ticks button:has(+ button + :is(:hover, :focus-visible))::before,
-.cn-ticks button:is(:hover, :focus-visible) + button + button::before {
-  width: 10px;
-}
-
-.cn-ticks button:has(+ :is(:hover, :focus-visible))::before,
-.cn-ticks button:is(:hover, :focus-visible) + button::before {
-  width: 16px;
-  opacity: .65;
-}
-
-.cn-ticks button:is(:hover, :focus-visible)::before {
-  width: 24px;
-  opacity: 1;
-}
-
-.cn-ticks button[aria-current='true']::before {
-  background: var(--cn-strong);
-  opacity: 1;
-}
-
-.cn-ticks button:focus-visible { outline: 1px solid var(--cn-primary); outline-offset: -1px; }
 
 .cn-outline {
   position: absolute;
@@ -1166,21 +1102,8 @@ body,
   transition: none;
 }
 
-.cn-main[data-selecting] .cn-card-side-actions {
+.cn-main[data-selecting] .cn-card-pin {
   visibility: hidden;
-}
-
-/* Keep the sticky editor controls flush with the edges of the scrollport. */
-.cn-main:has(.is-inline) {
-  padding-block: 0;
-}
-
-.cn-main:has(.is-inline) > .cn-notes-container {
-  padding-block: 28px 80px;
-}
-
-.cn-composer-frame + .cn-main:has(.is-inline) > .cn-notes-container {
-  padding-top: 16px;
 }
 
 .cn-feedback {
@@ -1400,7 +1323,7 @@ body,
   transition: box-shadow 200ms ease-in-out, background-color 180ms ease;
 }
 
-.cn-composer-wrap:not(.is-page, .is-inline) :is(.cn-composer-collapsed, .cn-composer-expanded):hover {
+.cn-composer-wrap:not(.is-page) :is(.cn-composer-collapsed, .cn-composer-expanded):hover {
   box-shadow: var(--cn-shadow-card-hover);
 }
 
@@ -1416,27 +1339,6 @@ body,
   cursor: text;
 }
 
-.cn-composer-wrap[data-collapsed='true'] { overflow: clip; border-radius: var(--cn-radius-panel); }
-.cn-composer-wrap[data-collapsed='true'] .cn-composer-expanded {
-  position: absolute;
-  inset: 0 0 auto;
-  visibility: hidden;
-}
-.cn-composer-collapsed:has(strong) {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  cursor: pointer;
-}
-.cn-composer-collapsed strong { font-weight: 500; font-size: 12px; color: var(--cn-strong); }
-.cn-composer-collapsed span {
-  flex: 1;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--cn-copy);
-}
-
 .cn-composer-collapsed:focus-visible {
   box-shadow: var(--cn-focus-ring);
   outline: none;
@@ -1448,22 +1350,6 @@ body,
   min-height: min(300px, 50vh - 32px);
   max-height: calc(50vh - 32px);
   border-radius: var(--cn-radius-panel);
-}
-
-.cn-composer-wrap:not(.is-page)[data-stack]:not([data-stack='0'])::before,
-.cn-composer-wrap:not(.is-page)[data-stack='2']::after {
-  content: '';
-  position: absolute;
-  inset: 50% 14px -6px;
-  border-radius: var(--cn-radius-panel);
-  background: var(--cn-surface);
-  box-shadow: var(--cn-sheet-shadow);
-  z-index: -1;
-}
-
-.cn-composer-wrap:not(.is-page)[data-stack='2']::after {
-  inset: 50% 28px -12px;
-  z-index: -2;
 }
 
 .cn-composer-expanded .cn-composer-tools {
@@ -1523,6 +1409,11 @@ body,
   padding: 10px 16px 14px;
 }
 
+.cn-capture-save {
+  min-width: 68px;
+  height: 32px;
+}
+
 .cn-composer-chips {
   flex: 1;
   min-width: 0;
@@ -1540,27 +1431,15 @@ body,
   overflow: auto;
 }
 
-.cn-composer-more .cn-popover,
-.cn-composer-drafts .cn-popover {
+.cn-composer-more .cn-popover {
   left: auto;
   right: 0;
-}
-
-.cn-composer-drafts .cn-popover {
-  width: 245px;
 }
 
 .cn-composer-footer .cn-popover {
   top: auto;
   bottom: calc(100% + 6px);
   max-height: min(340px, 50vh - 106px);
-}
-
-.cn-composer-drafts .cn-popover-title,
-.cn-composer-drafts .cn-menu-item span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .cn-composer-wrap.is-page {
@@ -1578,89 +1457,6 @@ body,
   border: none;
   border-radius: 0;
 }
-
-/* The expanded card and its editor share the grid and the history scroll area. */
-.cn-composer-wrap.is-inline {
-  z-index: 6;
-  max-width: none;
-  outline: none;
-}
-
-.cn-composer-wrap.is-inline:has(.cn-popover) {
-  z-index: 35;
-}
-
-.cn-composer-wrap.is-inline .cn-popover {
-  right: auto;
-  bottom: auto;
-  overscroll-behavior: contain;
-}
-
-.is-inline .cn-composer-expanded {
-  min-height: 144px;
-  max-height: none;
-}
-
-.is-inline :is(.cn-composer-tools, .cn-composer-footer, .cn-format-bar) {
-  position: sticky;
-  z-index: 2;
-  background-color: inherit;
-}
-
-.is-inline :is(.cn-composer-tools, .cn-composer-footer):has(.cn-popover) {
-  z-index: 3;
-}
-
-.is-inline .cn-composer-tools {
-  top: 0;
-  padding: 6px 8px;
-  border-radius: var(--cn-radius-panel) var(--cn-radius-panel) 0 0;
-}
-
-.is-inline .cn-note-toolbar-actions {
-  gap: 2px;
-}
-
-.is-inline :is(.cn-composer-tools, .cn-composer-footer) [data-size='icon'] {
-  width: 28px;
-  height: 28px;
-}
-
-.is-inline .cn-composer-tools [data-slot='button'] svg {
-  width: 16px;
-  height: 16px;
-}
-
-.is-inline .cn-composer-body {
-  padding: 4px 24px 6px;
-  overflow: visible;
-}
-
-.is-inline .cn-note-title-input {
-  scroll-margin-block: 48px 52px;
-}
-
-.is-inline .cn-format-bar + .cn-document .cn-note-title-input {
-  scroll-margin-top: 88px;
-}
-
-.is-inline .cn-composer-footer {
-  bottom: 0;
-  gap: 4px;
-  padding: 6px 8px 8px;
-  border-radius: 0 0 var(--cn-radius-panel) var(--cn-radius-panel);
-}
-
-.is-inline .cn-composer-footer > button {
-  padding-inline: 10px;
-}
-
-.is-inline .cn-format-bar {
-  top: 40px;
-  overflow: visible;
-  background-color: inherit;
-}
-.is-inline .cn-format-bar:has(.cn-format-popover) { z-index: 4; }
 
 .cn-document-title {
   display: grid;
@@ -1831,10 +1627,16 @@ body,
   white-space: nowrap;
 }
 
-/* Reserve equal space on both sides so revealing the remove button never shifts the label. */
+/* Preserve the natural width. Only the label text clips under the action. */
 .cn-chip:has(> .cn-chip-remove) {
   position: relative;
-  padding-inline: 16px;
+  min-width: 36px;
+  padding-inline: 8px;
+}
+
+.cn-chip:has(> .cn-chip-remove):is(:hover, :focus-within) span {
+  max-width: calc(100% - 10px);
+  transform: translateX(-5px);
 }
 
 .cn-chip > .cn-chip-remove {
@@ -1872,6 +1674,8 @@ body,
 }
 
 @media (hover: none) {
+  .cn-chip:has(> .cn-chip-remove) { padding-inline-end: 20px; }
+  .cn-chip:has(> .cn-chip-remove):is(:hover, :focus-within) span { max-width: 100%; transform: none; }
   .cn-chip-remove {
     opacity: 1;
     pointer-events: auto;
@@ -1905,9 +1709,8 @@ body,
 .cn-section,
 .cn-masonry {
   display: grid;
-  /* 8px to the floating buttons, 32px controls and 8px to the next card. */
   grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr));
-  column-gap: 48px;
+  column-gap: 20px;
   justify-content: center;
   align-items: start;
 }
@@ -1963,12 +1766,6 @@ body,
   grid-row-end: span 28;
 }
 
-@container (min-width: 488px) {
-  .cn-masonry-cell[data-expanded='true'] {
-    grid-column: span 2;
-  }
-}
-
 /* Note Card */
 .cn-card {
   position: relative;
@@ -1980,15 +1777,17 @@ body,
   box-shadow: var(--cn-sheet-shadow);
 }
 
-.cn-card[data-expanded='true'] .cn-card-inner {
-  padding: 20px 24px 5px;
-  overflow-wrap: anywhere;
+/* Keep the masonry cell measured while its card is in the foreground. */
+.cn-card[data-lifted] { visibility: hidden; }
+
+.cn-card[data-stable] .cn-card-inner {
+  min-height: 0;
+  overflow: clip;
+  flex: 1;
 }
 
-.cn-card-editing {
-  color: var(--cn-strong);
-  margin-bottom: 6px;
-}
+.cn-card[data-stable] :is(.cn-card-toolbar, .cn-card-links) { min-height: 0; overflow: auto; }
+.cn-card[data-stable] > .cn-note-images { min-height: 0; overflow: clip; }
 
 .cn-card:hover,
 .cn-card.has-popover {
@@ -1999,7 +1798,7 @@ body,
   z-index: 35;
 }
 
-.cn-masonry:has(.cn-card.has-popover, .is-inline .cn-popover) {
+.cn-masonry:has(.cn-card.has-popover) {
   z-index: 1;
 }
 
@@ -2041,8 +1840,7 @@ body,
 }
 
 .cn-card:focus-visible,
-.cn-card.is-selected,
-.is-inline .cn-composer-expanded {
+.cn-card.is-selected {
   outline: none;
   box-shadow: var(--cn-focus-ring), var(--cn-sheet-shadow);
 }
@@ -2080,16 +1878,19 @@ body,
   position: absolute;
   top: 6px;
   right: 6px;
-  opacity: 0;
   z-index: 4;
+  display: grid;
+  place-items: center;
 }
 
-.cn-card-pin.is-pinned > svg,
-.is-inline .cn-composer-tools .is-pinned > svg {
-  width: 14px;
-  height: 14px;
-  stroke-width: 2;
+.cn-card-pin > :is(button, svg) { grid-area: 1 / 1; }
+.cn-pin-mark {
+  color: var(--cn-strong);
+  fill: currentColor;
+  transform: rotate(30deg);
+  pointer-events: none;
 }
+.cn-card:is(:hover, :focus-within, .has-popover) .cn-pin-mark { opacity: 0; }
 
 .cn-card > .cn-note-images { margin: 4px 18px 8px; }
 
@@ -2099,8 +1900,7 @@ body,
 
 .cn-card-inner:empty { display: none; }
 
-.cn-card-title,
-.is-inline .cn-document-title {
+.cn-card-title {
   margin: 0 0 8px;
   padding-right: 22px;
   font-size: 17px;
@@ -2206,41 +2006,6 @@ body,
   flex-shrink: 0;
 }
 
-/* The invisible bridge keeps the card hovered all the way to its controls. */
-.cn-card-action-rail {
-  position: absolute;
-  z-index: 5;
-  inset: 0 auto 0 100%;
-  pointer-events: none;
-}
-
-.cn-card-side-actions {
-  position: sticky;
-  top: 8px;
-  padding-left: 8px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.cn-card-side-actions > button,
-.cn-card-side-actions > .cn-popover-anchor > button {
-  width: 32px;
-  height: 32px;
-  border-radius: var(--cn-radius-panel);
-  background: var(--cn-surface);
-  box-shadow: var(--cn-shadow-card-action);
-  color: var(--cn-text);
-}
-
-.cn-card-side-actions [data-slot='button']:is(:hover, :focus-visible, [aria-expanded='true']) {
-  color: var(--cn-strong);
-}
-
-.cn-card-side-actions [data-slot='button']:focus-visible {
-  box-shadow: var(--cn-focus-ring), var(--cn-shadow-card-action);
-}
-
 .cn-card-toolbar {
   display: flex;
   align-items: center;
@@ -2249,41 +2014,34 @@ body,
   padding: 4px 10px 8px 18px;
 }
 
-.cn-card[data-expanded='true'] .cn-card-toolbar { padding-inline-start: 24px; }
 .cn-card-links + .cn-card-toolbar { padding-top: 7px; }
 .cn-card-toggle { color: var(--cn-text-muted); }
-.cn-card-toggle:is(:hover, :focus-visible, [aria-expanded='true']) { color: var(--cn-strong); }
+.cn-card-toggle:is(:hover, :focus-visible) { color: var(--cn-strong); }
 
-.cn-card-toolbar > button[aria-expanded='true'] svg {
-  transform: rotate(180deg);
-}
-
-.cn-card :is(.cn-card-pin, .cn-card-side-actions, .cn-card-select) {
+.cn-card-pin > button,
+.cn-card-select {
   opacity: 0;
   pointer-events: none;
   transition: opacity 180ms ease;
 }
 
-.cn-card:is(:hover, :focus-visible, :has(:focus-visible), .has-popover)
-  :is(.cn-card-pin, .cn-card-side-actions, .cn-card-select),
-.cn-card :is(.cn-card-pin.is-pinned, .cn-card-select.is-selected),
+.cn-card:is(:hover, :focus-within, .has-popover) :is(.cn-card-pin > button, .cn-card-select),
+.cn-card .cn-card-select.is-selected,
 .cn-app:has(.cn-header--selection) .cn-card-select {
   opacity: 1;
   pointer-events: auto;
 }
 
 @media (hover: none) {
-  .cn-card :is(.cn-card-side-actions, .cn-card-select, .cn-card-pin) {
-    opacity: 1;
-    pointer-events: auto;
-  }
+  .cn-pin-mark { display: none; }
+  .cn-card :is(.cn-card-select, .cn-card-pin > button) { opacity: 1; pointer-events: auto; }
 }
 
 .cn-card-delete { color: var(--cn-danger); }
 .cn-card-only { padding-inline: 5px; font-size: 12px; }
 @media (hover: hover) {
   .cn-card:not(:hover, :focus-within, .has-popover)
-    :is(.cn-card-delete, .cn-card-only, .cn-card-toggle[data-optional='true']) {
+    :is(.cn-card-delete, .cn-card-only) {
     opacity: 0;
     pointer-events: none;
   }
@@ -3419,7 +3177,9 @@ body:has(.cn-caret-menu) .milkdown-toolbar { visibility: hidden; }
     outline: none;
     background: transparent;
   }
-  &[contenteditable='true'] .cn-md-image img { cursor: default; }
+  [data-image-click='card'] & .cn-md-image img { cursor: pointer; }
+  [data-image-click='select'] & .cn-md-image img { cursor: default; }
+  & a .cn-md-image img { cursor: pointer; }
   .cn-image-tools {
     position: absolute;
     inset: 6px 6px auto auto;
@@ -3549,6 +3309,43 @@ body:has(.cn-caret-menu) .milkdown-toolbar { visibility: hidden; }
   }
   &[contenteditable='false'] .milkdown-table-block .handle { display: none; }
 }
+
+/* The sheet floats over a mounted, inert grid. Only its document scrolls. */
+.cn-card-backdrop {
+  background: color-mix(in srgb, var(--cn-scrim) 66%, transparent);
+  overscroll-behavior: contain;
+}
+.cn-card-backdrop .cn-card-sheet {
+  flex: none;
+  max-width: 800px;
+  height: auto;
+  border-radius: var(--cn-radius-modal);
+  box-shadow: var(--cn-shadow-modal);
+}
+.cn-card-sheet.is-page .cn-composer-expanded {
+  height: auto;
+  max-height: 85vh;
+  border-radius: inherit;
+}
+.cn-card-sheet .cn-document-header {
+  border: none;
+  border-radius: inherit;
+  padding-inline: 16px 10px;
+}
+.cn-card-sheet .cn-document-actions { gap: 4px; }
+.cn-card-sheet .cn-document { flex: 0 1 auto; }
+.cn-card-sheet .cn-editor-page .cn-composer-body:has(.cn-markdown) {
+  flex: 0 1 auto;
+  padding: 0 clamp(40px, 6cqw, 48px) 44px;
+  overscroll-behavior: contain;
+}
+.cn-card-sheet .cn-editor-page .cn-document-title {
+  font-size: 26px;
+  line-height: 36px;
+  margin-bottom: 14px;
+}
+.cn-card-sheet .cn-editor-page .cn-markdown .milkdown .ProseMirror { min-height: 44px; }
+.cn-card-sheet .cn-popover { max-height: min(340px, 46vh); }
 
 /* Black labels in transparent SVG diagrams need a light surface at any zoom. */
 :is(.cn-markdown .cn-md-image, .cn-app:has(.cn-markdown) + .cn-preview .cn-preview-frame, .cn-ios-gallery)
@@ -3775,7 +3572,7 @@ body:has(.cn-caret-menu) .milkdown-toolbar { visibility: hidden; }
 @media (prefers-reduced-motion: reduce) {
   .cn-app { --cn-sidebar-motion: 0s; }
   .cn-app :is(button, [data-slot='checkbox'], .cn-sidebar-edge span, .cn-note-toolbar,
-    .cn-search-box, .cn-composer-wrap, .cn-composer-expanded, .cn-document-toolbar, .cn-card, .cn-card-side-actions, .cn-card-toolbar),
+    .cn-search-box, .cn-composer-wrap, .cn-composer-expanded, .cn-document-toolbar, .cn-card, .cn-card-pin, .cn-card-toolbar),
   .cn-app button::before {
     transition: none;
   }

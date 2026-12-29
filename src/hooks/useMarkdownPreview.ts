@@ -115,7 +115,8 @@ export function clipPreviewControls(body: HTMLElement, clipped: boolean) {
       .forEach(el => { el.inert = false })
     return
   }
-  const bottom = body.getBoundingClientRect().bottom + 1
+  const clip = body.closest('.cn-card[data-stable] .cn-card-inner')
+  const bottom = Math.min(body.getBoundingClientRect().bottom, clip?.getBoundingClientRect().bottom ?? Infinity) + 1
   for (const el of body.querySelectorAll<HTMLElement>('a, .cn-markdown-actions, .cn-md-task > button, .cn-md-image img[tabindex]')) {
     const rect = el.getBoundingClientRect()
     el.inert = (el.matches('a, img') ? rect.top : rect.bottom) > bottom

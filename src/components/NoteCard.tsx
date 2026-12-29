@@ -4,7 +4,6 @@ import {
   Check,
   ChevronDown,
   MoreHorizontal,
-  Pencil,
   Pin,
   RotateCcw,
   Trash2,
@@ -21,12 +20,11 @@ import { Button } from './ui/button'
 
 interface NoteCardProps {
   note: Note
+  lifted: boolean
   selected: boolean
   bulkMode: boolean
   onSelectOnly: (note: Note) => void
-  expanded: boolean
-  editing: boolean
-  onEdit: (note: Note) => void
+  height?: number
   onFocusNote: (id: string) => void
   searchQuery?: string
   allLabels: string[]
@@ -43,7 +41,7 @@ interface NoteCardProps {
   onCreateLabel: (label: string) => Promise<void>
 }
 
-const cardControls = 'a, button, input, img, [role="checkbox"], .cn-chip, .cn-popover, .cn-card-action-rail, .cn-card-links'
+const cardControls = 'a, button, input, [role="checkbox"], .cn-chip, .cn-popover, .cn-card-pin, .cn-card-links'
 
 function highlightText(text: string, query: string): ReactNode {
   const needle = query.trim()
@@ -60,23 +58,14 @@ function highlightText(text: string, query: string): ReactNode {
   )
 }
 
-function useCardPreview(note: Note, expanded: boolean, editing: boolean, searchQuery: string) {
-  const { bodyRef, hasBody, renderBody, markdown } = useMarkdownPreview(note, expanded, searchQuery)
+function useCardPreview(note: Note, searchQuery: string) {
+  const { bodyRef, hasBody, renderBody, markdown } = useMarkdownPreview(note, false, searchQuery)
   const cardRef = useRef<HTMLElement>(null)
   const [clipped, setClipped] = useState(true)
-  const previousExpanded = useRef(expanded)
-  useEffect(() => {
-    if (previousExpanded.current !== expanded) {
-      // A card at the right edge can move to the next row to fit both columns.
-      cardRef.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
-      previousExpanded.current = expanded
-    }
-  }, [expanded])
-
   useLayoutEffect(() => {
     const card = cardRef.current
-    if (!card || expanded) return
-    const preview = Array.from(card.querySelectorAll<HTMLElement>('.cn-card-title, .cn-card-body'))
+    if (!card) return
+    const preview = Array.from(card.querySelectorAll<HTMLElement>('.cn-card-title, .cn-card-body, .cn-card-inner'))
     const body = bodyRef.current
     const measure = () => {
       if (body) clipPreviewControls(body, true)
@@ -93,7 +82,7 @@ function useCardPreview(note: Note, expanded: boolean, editing: boolean, searchQ
       observer.disconnect()
       if (body) clipPreviewControls(body, false)
     }
-  }, [expanded, note.title, note.content, editing, searchQuery, renderBody, bodyRef])
+  }, [note.title, note.content, searchQuery, renderBody, bodyRef])
 
   return { cardRef, bodyRef, hasBody, renderBody, markdown, clipped }
 }
@@ -118,20 +107,19 @@ function SelectCard({ note, selected, onSelectToggle }: SelectionProps) {
   )
 }
 
-export function PinnedSummary({ note, selected, onSelectToggle, onFocusNote, onOpen, editing }:
-  SelectionProps & Pick<NoteCardProps, 'onFocusNote' | 'onOpen' | 'editing'>) {
+export function PinnedSummary({ note, selected, onSelectToggle, onFocusNote, onOpen }:
+  SelectionProps & Pick<NoteCardProps, 'onFocusNote' | 'onOpen'>) {
   const summary = stripMarkdownSyntax(note.content).replace(/\s+/g, ' ').slice(0, 120)
   return (
-    <article tabIndex={-1} data-note-id={note.id} data-selectable={!editing || undefined}
+    <article tabIndex={-1} data-note-id={note.id} data-selectable
       className={`cn-card cn-pinned-summary${selected ? ' is-selected' : ''}`}
       onFocus={() => onFocusNote(note.id)} style={{ backgroundColor: getNoteSurface(note.color) }}>
-      {!editing && <SelectCard note={note} selected={selected} onSelectToggle={onSelectToggle} />}
+      <SelectCard note={note} selected={selected} onSelectToggle={onSelectToggle} />
       <button type="button" className="cn-pin-open" aria-expanded={false}
         title="展开已固定的笔记" onClick={() => onOpen(note.path)}>
         <Pin size={14} aria-label="已固定" />
         <strong>{note.title || summary || note.fileName}</strong>
         {note.title && <span>{summary}</span>}
-        {editing && <small>有草稿</small>}
         <ChevronDown size={14} />
       </button>
     </article>
@@ -140,12 +128,11 @@ export function PinnedSummary({ note, selected, onSelectToggle, onFocusNote, onO
 
 export const NoteCard = memo(function NoteCard({
   note,
+  lifted,
   selected,
   bulkMode,
   onSelectOnly,
-  expanded,
-  editing,
-  onEdit,
+  height,
   onFocusNote,
   searchQuery = '',
   allLabels,
@@ -161,22 +148,15 @@ export const NoteCard = memo(function NoteCard({
   onCopyText,
   onCreateLabel,
 }: NoteCardProps) {
-  const { cardRef, bodyRef, hasBody, renderBody, markdown, clipped } = useCardPreview(note, expanded, editing, searchQuery)
-  const toggleLabel = expanded ? '收起笔记' : clipped ? '展开笔记' : '放宽卡片'
-  const menuTrigger = useRef<HTMLElement>(null)
+  const { cardRef, bodyRef, hasBody, renderBody, markdown, clipped } = useCardPreview(note, searchQuery)
+  const menuTrigger = useRef<HTMLButtonElement>(null)
   const [popover, setPopover] = useCardPopover<NotePanel>(cardRef, menuTrigger)
-
-  const togglePopover = (trigger: HTMLElement, panel: NotePanel) => {
-    const open = popover && menuTrigger.current === trigger
-    menuTrigger.current = trigger
-    setPopover(open ? null : panel)
-  }
 
   useEffect(() => {
     if (bulkMode) setPopover(null)
   }, [bulkMode, setPopover])
 
-  const canModify = !note.trashed && !editing
+  const canModify = !note.trashed
   const toggleTask = useCardTasks(note, onPatch)
 
   return (
@@ -185,15 +165,18 @@ export const NoteCard = memo(function NoteCard({
       tabIndex={-1}
       onFocus={() => onFocusNote(note.id)}
       data-note-id={note.id}
-      data-expanded={expanded}
+      data-lifted={lifted || undefined}
+      data-stable={height != null || undefined}
+      data-expanded="false"
       data-selectable={canModify || undefined}
       className={`cn-card ${selected ? 'is-selected' : ''} ${popover ? 'has-popover' : ''}`}
-      style={{ backgroundColor: getNoteSurface(note.color) }}
-      onMouseDown={(event) => {
-        // A rapid second click should fold the card, even over a word.
-        if (event.button === 0 && event.detail > 1 && !(event.target as Element).closest(cardControls)) {
-          event.preventDefault()
-        }
+      style={{ backgroundColor: getNoteSurface(note.color), height }}
+      onContextMenu={event => {
+        const selection = window.getSelection()
+        if (!canModify || bulkMode || (event.target as Element).closest(cardControls) ||
+          (selection && !selection.isCollapsed && selection.containsNode(event.currentTarget, true))) return
+        event.preventDefault()
+        setPopover('more')
       }}
       onClick={(event) => {
         if ((event.target as Element).closest(cardControls)) return
@@ -206,75 +189,32 @@ export const NoteCard = memo(function NoteCard({
         onOpen(note.path)
       }}
     >
-      {!note.trashed && (!editing || selected) ? (
+      {!note.trashed ? (
         <SelectCard note={note} selected={selected} onSelectToggle={onSelectToggle} />
       ) : null}
 
-      {canModify && !bulkMode ? (
-        <Button
-          variant="ghost"
-          size="icon"
-          className={`cn-card-pin ${note.pinned ? 'is-pinned' : ''}`}
-          aria-pressed={note.pinned}
-          title={note.pinned ? '取消置顶' : '置顶笔记'}
-          aria-label={note.pinned ? '取消置顶' : '置顶笔记'}
-          onClick={(event) => {
-            event.stopPropagation()
-            void onTogglePin(note)
-          }}
-        >
-          <Pin size={16} />
-        </Button>
-      ) : null}
-
-      {!note.trashed && !bulkMode ? (
-        <div className="cn-card-action-rail" onClick={(event) => event.stopPropagation()}>
-          <div className="cn-card-side-actions">
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              title={editing ? '继续编辑' : '编辑笔记'}
-              aria-label={editing ? '继续编辑' : '编辑笔记'}
-              onClick={() => {
-                setPopover(null)
-                onEdit(note)
-              }}
-            >
-              <Pencil size={15} />
-            </Button>
-            {canModify ? (
-              <div className="cn-popover-anchor">
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  title="更多"
-                  aria-label="更多"
-                  aria-haspopup="menu"
-                  aria-expanded={Boolean(popover)}
-                  onClick={(event) => togglePopover(event.currentTarget, 'more')}
-                >
-                  <MoreHorizontal size={15} />
-                </Button>
-                {popover && (
-                  <NoteMoreMenu panel={popover} onPanel={setPopover}
-                    note={note} allLabels={allLabels} onPatch={onPatch} onCreateLabel={onCreateLabel}
-                    onDelete={() => void onMoveToTrash(note)}
-                    onCopyText={() => onCopyText(note)}
-                    onToggleArchive={() => void onToggleArchive(note)}
-                  />
-                )}
-              </div>
-            ) : null}
-          </div>
+      {canModify && !bulkMode && (
+        <div className="cn-card-pin" onClick={event => event.stopPropagation()}>
+          {note.pinned && <Pin className="cn-pin-mark" size={14} aria-label="已置顶" />}
+          <Button variant="ghost" size="icon" title="更多" aria-label="更多"
+            aria-haspopup="menu" aria-expanded={Boolean(popover)}
+            ref={menuTrigger}
+            onClick={() => setPopover(popover ? null : 'more')}>
+            <MoreHorizontal size={16} />
+          </Button>
+          {popover && <NoteMoreMenu panel={popover} onPanel={setPopover}
+            note={note} allLabels={allLabels} onPatch={onPatch} onCreateLabel={onCreateLabel}
+            onDelete={() => void onMoveToTrash(note)}
+            onCopyText={() => onCopyText(note)}
+            onTogglePin={() => void onTogglePin(note)}
+            onToggleArchive={() => void onToggleArchive(note)}
+          />}
         </div>
-      ) : null}
+      )}
 
       <div className="cn-card-inner">
-        {editing && !note.trashed ? (
-          <Badge variant="secondary" className="cn-card-editing">有草稿</Badge>
-        ) : null}
         {note.title ? (
-          <h3 className="cn-card-title" title={expanded ? undefined : note.title}>
+          <h3 className="cn-card-title" title={note.title}>
             {highlightText(note.title, searchQuery)}
           </h3>
         ) : null}
@@ -286,6 +226,7 @@ export const NoteCard = memo(function NoteCard({
               initialValue={markdown.content}
               notePath={note.path}
               readOnly
+              imageClick="card"
               onToggleTask={canModify ? toggleTask : undefined}
               onChange={() => {}}
             />}
@@ -293,8 +234,8 @@ export const NoteCard = memo(function NoteCard({
         ) : null}
       </div>
 
-      <NoteImages images={markdown.images} />
-      <CardLinks title={note.title} content={note.content} expanded={expanded} />
+      <NoteImages images={markdown.images} inCard />
+      <CardLinks title={note.title} content={note.content} />
 
       <div className="cn-card-toolbar">
         {note.labels.length > 0 && (
@@ -337,18 +278,10 @@ export const NoteCard = memo(function NoteCard({
             </Button>
           </div>
         ) : null}
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          className="cn-card-toggle"
-          data-optional={!expanded && !clipped}
-          aria-label={toggleLabel}
-          aria-expanded={expanded}
-          title={toggleLabel}
-          onClick={() => onOpen(note.path)}
-        >
+        {clipped && <Button variant="ghost" size="icon-sm" className="cn-card-toggle"
+          aria-label="打开全文" title="打开全文" onClick={() => onOpen(note.path)}>
           <ChevronDown size={15} />
-        </Button>
+        </Button>}
       </div>
     </article>
   )

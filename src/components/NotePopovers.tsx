@@ -2,7 +2,7 @@ import type { NoteSelection } from '../hooks/useNoteVault'
 import { isComposing } from '../lib/shortcuts'
 import {
   Archive, ArchiveRestore, ArrowLeft, Check, ChevronRight, Copy,
-  DropletOff, Palette, Plus, Search, Tag, Trash2,
+  Baseline, DropletOff, Palette, Pin, Plus, Search, Tag, Trash2,
 } from 'lucide-react'
 import type { Note, SaveNotePayload } from '../types/note'
 import { useState } from 'react'
@@ -207,11 +207,14 @@ interface NoteMoreMenuProps {
   onDelete: () => void
   onCopyText: () => void
   onToggleArchive: () => void
+  onTogglePin: () => void
+  formatOpen?: boolean
+  onFormat?: () => void
 }
 
 export function NoteMoreMenu({
   panel, onPanel, note, allLabels, onCreateLabel, onPatch,
-  onDelete, onCopyText, onToggleArchive,
+  onDelete, onCopyText, onToggleArchive, onTogglePin, formatOpen, onFormat,
 }: NoteMoreMenuProps) {
   const back = () => onPanel('more')
   const close = () => onPanel(null)
@@ -257,8 +260,10 @@ export function NoteMoreMenu({
   )
   return (
     <div className="cn-popover cn-more-menu" onClick={event => event.stopPropagation()} role="menu">
-      {submenu('背景色', Palette, 'color')}
+      {onFormat && action(formatOpen ? '隐藏格式栏' : '显示格式栏', Baseline, onFormat)}
+      {action(note.pinned ? '取消置顶' : '置顶', Pin, onTogglePin)}
       {submenu('标签', Tag, 'labels')}
+      {submenu('背景色', Palette, 'color')}
       {action('复制', Copy, onCopyText)}
       <hr />
       {action(note.archived ? '取消归档' : '归档', note.archived ? ArchiveRestore : Archive, onToggleArchive)}

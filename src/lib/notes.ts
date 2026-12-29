@@ -173,36 +173,6 @@ export function indexTitles(notes: Note[]) {
   return titles.map((item, i) => ({ ...item, caption: captions[i] }))
 }
 
-export function draftSummaries(drafts: SaveNotePayload[]) {
-  const bodies = drafts.map(item => summaryText(item.content))
-  const captions = drafts.map((item, i) => item.title.trim() || firstChars(bodies[i], 80) || '图片')
-  const values = drafts.map((item, i) => [item.title.trim(), bodies[i]].filter(Boolean).join(' · '))
-  return distinctSummaries(values, captions, 10)
-}
-
-export function formatEditedTime(timestamp: number): string {
-  if (!timestamp) return ''
-  const date = new Date(timestamp)
-  const now = new Date()
-  const sameDay =
-    date.getFullYear() === now.getFullYear() &&
-    date.getMonth() === now.getMonth() &&
-    date.getDate() === now.getDate()
-
-  if (sameDay) {
-    return `上次修改时间：${date.toLocaleTimeString('zh-CN', {
-      hour: '2-digit',
-      minute: '2-digit',
-      hour12: false,
-    })}`
-  }
-
-  return `上次修改时间：${date.toLocaleDateString('zh-CN', {
-    month: 'numeric',
-    day: 'numeric',
-  })}`
-}
-
 // Only rewrite the rendered URL. The Markdown serializer keeps the original relative link.
 export function resolveMarkdownImage(url: string, notePath?: string, vaultPath?: string | null): string {
   if (!isTauri() || /^(?:[a-z][a-z0-9+.-]*:|[/\\])/i.test(url)) return url

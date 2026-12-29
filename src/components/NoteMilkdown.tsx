@@ -4,7 +4,7 @@ import { slashQuery } from './formatTools'
 import { CaretPopover, type CaretMenu } from './InsertMenu'
 import { orderedListAttrs } from '../lib/markdown'
 import { markdownCodeConfig } from '../lib/markdownCode'
-import type { DraftPlace } from '../hooks/useCardDrafts'
+
 import { adjacentTask, pasteTasks, stepTask, taskInput, taskKey, taskListPlugins, toggleTasks, type ChangeTask } from '../lib/markdownTasks'
 import { attachmentAnchor, prepareAttachment, type DropPoint } from '../lib/markdownAttachments'
 import { Crepe } from '@milkdown/crepe'
@@ -39,8 +39,8 @@ import {
 } from '@milkdown/kit/preset/commonmark'
 import { insertTableCommand, toggleStrikethroughCommand } from '@milkdown/kit/preset/gfm'
 import { toggleMark } from '@milkdown/kit/prose/commands'
-import { redoDepth, undoDepth } from '@milkdown/kit/prose/history'
-import { emptyGap, nativeCaret, noteDocument } from '../lib/nativeCaret'
+import { closeHistory, redoDepth, undoDepth } from '@milkdown/kit/prose/history'
+import { nativeCaret, noteDocument } from '../lib/nativeCaret'
 import { Plugin, Selection, TextSelection, type EditorState } from '@milkdown/kit/prose/state'
 import type { EditorView } from '@milkdown/kit/prose/view'
 import { resolveMarkdownImage } from '../lib/notes'
@@ -55,6 +55,7 @@ import {
   useRef,
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
+  type MouseEvent as ReactMouseEvent,
 } from 'react'
 import { hasPrimaryModifier, isComposing } from '../lib/shortcuts'
 
@@ -110,7 +111,6 @@ function readFormat(state: EditorState): EditorFormat {
 }
 
 export interface NoteEditorHandle {
-  selection: () => DraftPlace['selection']
   exec: (action: NoteFormatAction) => void
   openLink: () => void
   prepareAttachment: (point?: DropPoint) => ReturnType<typeof prepareAttachment> | undefined
@@ -123,12 +123,13 @@ interface NoteMilkdownProps {
   mobile?: boolean
   onToggleTask?: ChangeTask
   notePath?: string
-  resume?: DraftPlace
+  previousContent?: string
   initialValue: string
   externalVersion?: number
   placeholder?: string
   autoFocus?: boolean
   readOnly?: boolean
+  imageClick?: 'card' | 'preview' | 'select'
   onChange: (markdown: string) => void
   onFormatChange?: (format: EditorFormat) => void
   insert?: { onImage: () => void, onFile: () => void }
@@ -249,10 +250,11 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
       notePath,
       initialValue,
       externalVersion,
-      resume,
+      previousContent,
       placeholder = '写点什么…',
       autoFocus = false,
       readOnly = false,
+      imageClick = readOnly ? 'preview' : 'select',
       mobile = false,
       onToggleTask,
       onChange,
@@ -269,7 +271,7 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
     const crepeRef = useRef<Crepe | null>(null)
     const onChangeRef = useRef(onChange)
     const formatRef = useRef(onFormatChange)
-    const initialPlace = useRef(resume)
+    const undoSource = useRef(previousContent)
     const initialValueRef = useRef(initialValue)
     const versionRef = useRef(externalVersion)
     const applying = useRef(false)
@@ -493,7 +495,7 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
         dom.className = 'cn-md-image'
         const img = document.createElement('img')
         img.alt = node.attrs.alt ?? ''
-        // Keep the centre clear for selection and double-click preview. A
+        // Keep the centre clear for selection and preview. A
         // wide panorama can become short when the document column narrows.
         const size = !readOnly && !mobile ? new ResizeObserver(([{ contentRect }]) => {
           dom.toggleAttribute('data-small', contentRect.width < 100 || contentRect.height < 80)
@@ -503,7 +505,7 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
         if (node.attrs.src && !(mobile && readOnly && !isLocalImage(node.attrs.src))) {
           img.src = resolveMarkdownImage(node.attrs.src, notePathRef.current, vaultPath)
         }
-        if ((readOnly || mobile) && img.src && !node.marks.some(mark => mark.type.name === 'link')) {
+        if ((mobile || (readOnly && imageClick === 'preview')) && img.src && !node.marks.some(mark => mark.type.name === 'link')) {
           img.tabIndex = 0
           img.setAttribute('role', 'button')
           img.setAttribute('aria-label', img.alt ? '预览图片 ' + img.alt : '预览图片')
@@ -524,28 +526,12 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
       if (!readOnly) crepe.editor.use(nativeCaret).use(attachmentAnchor)
       crepe.setReadonly(readOnly)
 
-      // Inline cards scroll with the grid. The formatting bar can be toggled
-      // without recreating the editor, so read the tools' combined height live.
-      const inline = root.closest('.is-inline')
-      const history = inline?.closest('.cn-main')
-      const tools = inline?.querySelector<HTMLElement>('.cn-composer-tools')
-      const footer = inline?.querySelector<HTMLElement>('.cn-composer-footer')
-      const inset = {
-        get top() {
-          const format = inline?.querySelector<HTMLElement>('.cn-format-bar')
-          return (tools?.offsetHeight ?? 0) + (format?.offsetHeight ?? 0) + 8
-        },
-        get bottom() { return (footer?.offsetHeight ?? 0) + 10 },
-        right: 0, left: 0,
-      }
-
       // The bundled Markdown listener waits 200 ms and drops pending changes on destroy.
       // Keep the draft current even when the next index entry is clicked immediately.
       let initialized = false
       const syncFormat = (state: EditorState) => formatRef.current?.(readFormat(state))
       crepe.editor.use($prose((ctx) => new Plugin({
         props: {
-          ...(history && { scrollThreshold: inset, scrollMargin: inset }),
           // A selected inline image cannot form a document by itself. Wrap
           // it for the plain-text clipboard only, leaving HTML copy intact.
           clipboardTextSerializer({ content }, { state: { schema } }) {
@@ -587,53 +573,33 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
         // Focusing a list must never rewrite a file or create a draft.
         crepe.editor.action(ctx => {
           const view = ctx.get(editorViewCtx)
+          // Reopen the last saved body with one undo step. Apply both
+          // transactions before mounting the result, without emitting edits.
+          if (!readOnly && undoSource.current != null && defaultValue === initialValueRef.current) {
+            const before = ctx.get(parserCtx)(undoSource.current)
+            const current = view.state.doc
+            if (!before.eq(current)) {
+              const base = view.state.apply(view.state.tr.replaceWith(0, current.content.size, before.content)
+                .setMeta('addToHistory', false))
+              const restored = base.apply(base.tr.replaceWith(0, base.doc.content.size, current.content))
+              view.updateState(restored.apply(closeHistory(restored.tr)))
+            }
+          }
           if (mobile && readOnly) view.dom.removeAttribute('role')
           view.dispatch(view.state.tr.setMeta('addToHistory', false))
         })
         if (defaultValue !== initialValueRef.current) updateDocument(crepe, initialValueRef.current, !readOnly)
         initialized = true
         if (readOnly) return
-        const place = initialPlace.current
-        const focus = autoFocus && !readOnly && !document.activeElement?.matches('input, textarea')
-        if (!focus && !place) return
+        const focus = autoFocus && !document.activeElement?.matches('input, textarea')
+        if (!focus) return
         crepe.editor.action(ctx => {
           const view = ctx.get(editorViewCtx)
           const doc = view.state.doc
-          const saved = place?.selection
-          const valid = (pos: number) => Number.isInteger(pos) && pos >= 0 && pos <= doc.content.size
           const emptyTask = /^[-*+] \[ \]\s*(?:<br \/>)?\s*$/.test(initialValueRef.current)
-          let selection = emptyTask ? Selection.atStart(doc) : Selection.atEnd(doc)
-          if (saved && valid(saved.anchor) && valid(saved.head)) {
-            const anchor = doc.resolve(saved.anchor)
-            const head = doc.resolve(saved.head)
-            selection = view.someProp('createSelectionBetween', create => create(view, anchor, head))
-              ?? TextSelection.between(anchor, head)
-          } else if (history) {
-            // The pencil and F2 have no click offset. Start in the visible text
-            // instead of jumping to the last line of a long article.
-            const pane = history.getBoundingClientRect()
-            let text = root.getBoundingClientRect()
-            // Opening a card near the bottom can leave only the heading between
-            // the sticky tools. Reveal a few lines without moving a mid-page caret.
-            const room = pane.height - inset.top - inset.bottom
-            const visible = pane.bottom - inset.bottom - text.top
-            const desired = Math.min(160, text.height, room)
-            if (visible < desired && text.top >= pane.top) {
-              history.scrollTop += desired - visible
-              text = root.getBoundingClientRect()
-            }
-            if (text.bottom > pane.bottom - inset.bottom || text.top < pane.top) {
-              const hit = view.posAtCoords({ left: text.left + 4, top: Math.max(text.top + 8, pane.top + inset.top + 32) })
-              selection = hit ? Selection.near(doc.resolve(hit.pos)) : Selection.atStart(doc)
-            }
-          }
-          if (focus) view.focus()
-          const tr = view.state.tr.setSelection(selection)
-          const body = root.closest(mobile ? '.cn-ios-writing' : '.cn-composer-body')
-          if (place && body && !history) {
-            view.dispatch(tr)
-            body.scrollTop = place.scroll
-          } else view.dispatch(tr.scrollIntoView())
+          const selection = emptyTask || root.closest('.cn-card-sheet') ? Selection.atStart(doc) : Selection.atEnd(doc)
+          view.focus()
+          view.dispatch(view.state.tr.setSelection(selection).scrollIntoView())
         })
       })
 
@@ -642,31 +608,9 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
         crepeRef.current = null
         void crepe.destroy()
       }
-    }, [autoFocus, mobile, canToggle, placeholder, readOnly, runAction, vaultPath])
+    }, [autoFocus, mobile, canToggle, placeholder, readOnly, imageClick, runAction, vaultPath])
 
     useImperativeHandle(ref, () => ({
-      selection() {
-        const editor = crepeRef.current?.editor
-        if (!editor || editor.status !== EditorStatus.Created) return
-        return editor.action(ctx => {
-          const view = ctx.get(editorViewCtx)
-          const { state } = view
-          const gap = emptyGap(state)
-          if (gap != null) return { anchor: gap, head: gap }
-          // A fast arrow key followed by Esc can precede selectionchange.
-          // Use the live text endpoints before switching editor surfaces.
-          const range = view.dom.ownerDocument.getSelection()
-          if (view.dom === document.activeElement && range?.anchorNode && range.focusNode &&
-            view.dom.contains(range.anchorNode) && view.dom.contains(range.focusNode)) {
-            return {
-              anchor: view.posAtDOM(range.anchorNode, range.anchorOffset),
-              head: view.posAtDOM(range.focusNode, range.focusOffset),
-            }
-          }
-          const { anchor, head } = state.selection
-          return { anchor, head }
-        })
-      },
       exec: runAction,
       prepareAttachment(point) {
         const editor = crepeRef.current?.editor
@@ -767,23 +711,21 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
       }
     }
 
+    const previewImage = (event: ReactMouseEvent<HTMLDivElement>) => {
+      const image = event.target
+      if (!(image instanceof HTMLImageElement) || !image.src || image.closest('a')) return
+      event.stopPropagation()
+      preview(image.src)
+    }
+
     return (
       <>
         <div
           ref={containerRef}
           className="cn-milkdown-host cn-markdown"
-          onClick={event => {
-            if (!mobile && readOnly && event.target instanceof HTMLImageElement && event.target.src && !event.target.closest('a')) {
-              event.stopPropagation()
-              preview(event.target.src)
-            }
-          }}
-          onDoubleClick={event => {
-            if (!mobile && !readOnly && event.target instanceof HTMLImageElement && event.target.src && !event.target.closest('a')) {
-              event.stopPropagation()
-              preview(event.target.src)
-            }
-          }}
+          data-image-click={mobile ? undefined : imageClick}
+          onClick={!mobile && imageClick === 'preview' ? previewImage : undefined}
+          onDoubleClick={!mobile && imageClick === 'select' ? previewImage : undefined}
           onKeyDownCapture={handleKeyDownCapture}
           onPasteCapture={event => {
             if (readOnly || event.defaultPrevented || event.clipboardData.types.includes('text/html') ||

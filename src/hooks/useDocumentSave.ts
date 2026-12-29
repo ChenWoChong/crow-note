@@ -3,7 +3,8 @@ import { noteFields } from '../lib/notePayload'
 import { hasCardContent } from '../lib/notes'
 import type { Note, NoteFields, SaveNotePayload } from '../types/note'
 
-type Input = Pick<NoteFields, 'title' | 'content' | 'images'>
+type Input = Pick<NoteFields, 'title' | 'content' | 'images'> &
+  Partial<Pick<NoteFields, 'labels' | 'pinned' | 'archived' | 'color'>>
 type SaveState = 'clean' | 'pending' | 'saving' | 'failed'
 
 interface DocumentSave {
@@ -14,14 +15,14 @@ interface DocumentSave {
   onSave: (note: SaveNotePayload, fields?: NoteFields) => Promise<Note | null>
   onRecover: (input: NoteFields | null, previous: SaveNotePayload | null) => SaveNotePayload | null
   onCreated?: (saved: Note) => void
-  onDraft?: (input: NoteFields) => void
+  onEmpty?: (saved: Note) => Promise<boolean>
 }
 
 function inputOf({ title, content, images }: NoteFields): Input {
   return { title, content, images }
 }
 
-export function useDocumentSave({ initial, note, externalVersion, holdSync, onSave, onRecover, onCreated, onDraft }: DocumentSave) {
+export function useDocumentSave({ initial, note, externalVersion, holdSync, onSave, onRecover, onCreated, onEmpty }: DocumentSave) {
   const [draft, setDraft] = useState<Input>(() => inputOf(initial))
   const [status, setStatus] = useState<SaveState>('clean')
   const latest = useRef(draft)
@@ -35,7 +36,9 @@ export function useDocumentSave({ initial, note, externalVersion, holdSync, onSa
   // Keep the last committed input. A page can lose focus or hide before
   // compositionend, while the DOM still contains a provisional candidate.
   const composing = useRef<Input | null>(null)
-  const auto = !onDraft && !note?.trashed
+  const auto = !note?.trashed
+  const creating = useRef(!note?.path)
+  const finished = useRef(false)
 
   // A pin or label edit can advance the revision without replacing the open editor.
   useLayoutEffect(() => {
@@ -62,30 +65,40 @@ export function useDocumentSave({ initial, note, externalVersion, holdSync, onSa
   }
 
   function recover(input: NoteFields | null) {
-    if (!onDraft && (input || backup.current)) backup.current = onRecover(input, backup.current)
+    if (input || backup.current) backup.current = onRecover(input, backup.current)
+  }
+
+  function checkpoint() {
+    const value = fields(latest.current)
+    recover((!creating.current || hasCardContent(value)) ? value : null)
   }
 
   async function write(input: Input) {
+    if (finished.current) return true
     const previous = source.current
     const saved = persisted.current
-    const unchanged = input.title === saved.title && input.content === saved.content && input.images === saved.images
+    const unchanged = input === saved || (input.title === saved.title && input.content === saved.content &&
+      input.images === saved.images && input.labels === saved.labels && input.color === saved.color &&
+      input.pinned === saved.pinned && input.archived === saved.archived)
     const value = fields(input)
-    if (previous?.trashed || (previous ? unchanged : !hasCardContent(value))) {
-      recover(null)
-      setStatus('clean')
+    // Keep the last nonempty version for undo if a new note is cleared.
+    if (previous?.trashed || unchanged || (creating.current && !hasCardContent(value))) {
+      if (latest.current === input) {
+        recover(null)
+        setStatus('clean')
+      }
       return true
     }
     setStatus('saving')
     const result = previous ? await onSave(previous, value) : await onSave({ ...value, id: note?.id })
     if (!result) {
-      const current = fields(latest.current)
-      recover(previous || hasCardContent(current) ? current : null)
+      if (!composing.current) checkpoint()
       setStatus('failed')
       return false
     }
     source.current = result
     persisted.current = input
-    recover(null)
+    if (latest.current === input) recover(null)
     if (!previous) onCreated?.(result)
     setStatus(latest.current === input ? 'clean' : 'pending')
     return true
@@ -110,16 +123,45 @@ export function useDocumentSave({ initial, note, externalVersion, holdSync, onSa
     return composing.current ? Promise.resolve(false) : enqueue(latest.current)
   }
 
+  // A revision conflict can make retries impossible. Let the user keep
+  // working in an independent copy without ever writing the stale source.
+  async function saveCopy(create: (input: NoteFields) => Promise<Note | null>) {
+    if (pending.current || composing.current || !auto || status !== 'failed') return false
+    const input = latest.current
+    setStatus('saving')
+    const copy = await create(fields(input))
+    if (!copy) {
+      setStatus('failed')
+      return false
+    }
+    if (input !== latest.current) return false
+    finished.current = true
+    recover(null)
+    setStatus('clean')
+    return true
+  }
+
+  async function finish() {
+    if (composing.current || finished.current) return false
+    const input = latest.current
+    if (!await flush() || input !== latest.current || composing.current) return false
+    if (creating.current && source.current && !hasCardContent(fields(input)) && onEmpty) {
+      finished.current = true
+      if (!await onEmpty(source.current)) {
+        finished.current = false
+        setStatus('failed')
+        return false
+      }
+    }
+    return true
+  }
+
   function change(patch: Partial<Input> | ((current: Input) => Partial<Input>)) {
     if (source.current?.trashed) return
     const current = latest.current
     latest.current = { ...current, ...(typeof patch === 'function' ? patch(current) : patch) }
     setDraft(latest.current)
-    if (onDraft) {
-      onDraft(fields(latest.current))
-      setStatus('clean')
-      return
-    }
+    if (!composing.current) checkpoint()
     resume.current ??= holdSync()
     setStatus('pending')
     window.clearTimeout(timer.current)
@@ -137,28 +179,36 @@ export function useDocumentSave({ initial, note, externalVersion, holdSync, onSa
       if (!composing.current) return
       composing.current = null
       if (latest.current === persisted.current && !pending.current) release()
-      else timer.current = window.setTimeout(() => void flush(), 450)
+      else {
+        checkpoint()
+        timer.current = window.setTimeout(() => void flush(), 450)
+      }
     },
   }
 
-  const saveOnLeave = useEffectEvent(() => {
+  const saveOnLeave = useEffectEvent((unmount = false) => {
+    if (unmount && onEmpty && creating.current && !hasCardContent(fields(latest.current))) {
+      void finish()
+      return
+    }
     void enqueue(composing.current ?? latest.current)
   })
   useEffect(() => {
     if (!auto) return
     const hide = () => { if (document.hidden) saveOnLeave() }
     document.addEventListener('visibilitychange', hide)
-    window.addEventListener('pagehide', saveOnLeave)
+    const pagehide = () => saveOnLeave()
+    window.addEventListener('pagehide', pagehide)
     return () => {
       document.removeEventListener('visibilitychange', hide)
-      window.removeEventListener('pagehide', saveOnLeave)
+      window.removeEventListener('pagehide', pagehide)
       if (composing.current) {
         latest.current = composing.current
         composing.current = null
       }
-      saveOnLeave()
+      saveOnLeave(true)
     }
   }, [auto])
 
-  return { draft, change, status, flush, composition, savedNote: () => source.current }
+  return { draft, change, status, flush, finish, saveCopy, composition, savedNote: () => source.current }
 }

@@ -12,14 +12,13 @@ interface NoteIndexProps {
   currentPath: string
   focusedId: string | null
   selectedIds: ReadonlySet<string>
-  isEditing: (path: string) => boolean
   onFocusNote: (id: string) => void
   onOpen: (note: Note) => void
   onToggle: (note: Note) => void
 }
 
 export function NoteIndex({
-  pane, notes, currentPath, focusedId, selectedIds, isEditing, onFocusNote, onOpen, onToggle,
+  pane, notes, currentPath, focusedId, selectedIds, onFocusNote, onOpen, onToggle,
 }: NoteIndexProps) {
   const { titles, archiveStart, markArchived } = useMemo(() => {
     // Search appends an archive section. Other sorts (e.g. a tag) can interleave it.
@@ -63,7 +62,7 @@ export function NoteIndex({
                 {note.pinned && <Pin size={14} aria-label="已置顶" />}
                 {markArchived && note.archived && <Archive size={14} aria-label="已归档" />}
               </button>
-              {!note.trashed && !isEditing(note.path) && (
+              {!note.trashed && (
                 <Button variant="ghost" size="icon-sm" className="cn-entry-select" aria-pressed={selected}
                   title={selected ? '取消选择' : '选择笔记'} onClick={() => onToggle(note)}>
                   {selected ? <Check /> : <Circle />}

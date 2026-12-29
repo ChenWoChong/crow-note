@@ -5,7 +5,7 @@ import { CloudSettings } from '../components/CloudSettings'
 import { useModalFocus } from '../hooks/useModalFocus'
 import { useNoteVault } from '../hooks/useNoteVault'
 import { usePhonePreferences } from '../hooks/usePhonePreferences'
-import { hasCardContent, stripMarkdownSyntax } from '../lib/notes'
+import { blankCard } from '../hooks/useRecovery'
 import type { Note, NoteFields } from '../types/note'
 import { IconButton, Notice } from './Controls'
 import { feedback, openNoteLink, usePhoneAppearance, type Vault } from './device'
@@ -35,7 +35,7 @@ function SyncPanel({ vault, close }: { vault: Vault, close: () => void }) {
 export function MobileApp() {
   const { appearance, library } = usePhonePreferences()
   const vault = useNoteVault(library)
-  const { cloud, drafts, route, setRoute } = vault
+  const { cloud, route, setRoute } = vault
   const root = useViewport()
   const [writing, setWriting] = useState<Writing | null>(null)
   const [picture, setPicture] = useState<{ images: string[], index: number } | null>(null)
@@ -53,12 +53,7 @@ export function MobileApp() {
   }, [route.kind, setRoute])
 
   const open = useCallback((note: Note) => setWriting({ id: note.id }), [])
-  const draft = drafts.cards.find(hasCardContent)
-  const summary = draft && (draft.title.trim() || stripMarkdownSyntax(draft.content).slice(0, 150) || '图片笔记')
-  const start = () => {
-    if (draft && draft !== drafts.current) drafts.activate(draft)
-    setWriting({ initial: drafts.read(0) })
-  }
+  const start = () => setWriting({ initial: blankCard({ kind: 'home' }) })
   const close = (saved?: Note) => {
     setWriting(null)
     if (!saved) return
@@ -94,9 +89,8 @@ export function MobileApp() {
         </header>
         <Feed vault={vault} covered={covered} open={open} />
         {vault.vaultPath && <div className="cn-ios-capture">
-          <button aria-label={draft ? '继续写' : '写笔记'} onClick={start}>
-            {draft && <strong>草稿</strong>}
-            <span>{summary || '记下此刻的想法…'}</span>
+          <button aria-label="写笔记" onClick={start}>
+            <span>记下此刻的想法…</span>
             <i><SquarePen size={21} aria-hidden /></i>
           </button>
         </div>}

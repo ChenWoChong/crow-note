@@ -29,7 +29,8 @@ function captureNoticeTap(notice: HTMLDivElement | null) {
 }
 
 export function Notice({ vault }: { vault: Vault }) {
-  const { toast, error, dismissToast, clearError } = vault
+  const { toast, dismissToast, clearError } = vault
+  const error = vault.error || vault.recovery.warning
   if (!error && !toast) return null
   return (
     <div ref={captureNoticeTap} className="cn-ios-notice" key={error || toast?.id} role={error ? 'alert' : 'status'}

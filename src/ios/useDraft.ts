@@ -24,21 +24,20 @@ export function useDraft(vault: Vault, initial: NoteFields, note?: Note) {
   const start = useMemo(() => localImages(noteFields(initial, { trashed: false }), root, false), [initial, root])
   const externalVersion = note && vault.externalEdits.get(note.id)
   const editor = useRef<NoteEditorHandle>(null)
-  const { drafts, upsertNote, clearError } = vault
-  const { draft, change, status, flush, savedNote, composition } = useDocumentSave({
+  const { recovery, upsertNote, clearError } = vault
+  const { draft, change, status, finish, savedNote, composition } = useDocumentSave({
     note, initial: start, externalVersion, holdSync: vault.cloud.hold,
-    onDraft: note ? undefined : input => drafts.patch(0, localImages(input, root, true)),
+    onEmpty: vault.discardEmpty,
     onSave: upsertNote,
     onRecover(input, previous) {
       if (!input) clearError()
-      return drafts.recover(input && localImages(asRootDraft(input, root, note?.path), root, true), previous)
+      return recovery.recover(input && localImages(asRootDraft(input, root, note?.path), root, true), previous)
     },
     onCreated() {
       clearError()
-      drafts.finish(0)
     },
   })
 
   return { draft, change, editor, status, composition, externalVersion,
-    hasContent: hasCardContent({ ...start, ...draft }), save: flush, savedNote }
+    hasContent: hasCardContent({ ...start, ...draft }), save: finish, savedNote }
 }

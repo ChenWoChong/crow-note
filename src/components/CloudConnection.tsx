@@ -193,7 +193,7 @@ export function CloudConnection({ cloud, renew, defaultProvider, close }: {
         </div>
         <Mode manual={manual} onChange={setManual} disabled={cloud.busy} />
         <p>{manual ? '连接时只验证服务并初始化目录，点「立即同步」才会传输笔记。' :
-          '连接后自动双向合并已保存的笔记、标签和附件，草稿留在本机。'}服务端可读取内容，请仅连接可信的私有存储。</p>
+          '连接后自动双向合并已保存的笔记、标签和附件，未写入的恢复记录留在本机。'}服务端可读取内容，请仅连接可信的私有存储。</p>
         {preview && <output className="cn-cloud-address">目标 · {preview}</output>}
         {(error || (!cloud.busy && cloud.error && (!cloud.profiles.length || cloud.errorSource === 'connection'))) && (
           <div role="alert" className="cn-cloud-error">{error || cloud.error}</div>

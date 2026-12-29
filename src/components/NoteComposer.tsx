@@ -1,20 +1,19 @@
 import { useEditorMarkdown } from '../hooks/useMarkdownPreview'
 import { NoteImages } from './ImagePreview'
 import { useAttachmentInputs, type AttachmentProps } from '../hooks/useAttachmentInputs'
-import { CardLinks } from './CardLinks'
-import type { useCardDrafts } from '../hooks/useCardDrafts'
+import { useDocumentSave } from '../hooks/useDocumentSave'
+import { asRootDraft } from '../lib/markdownIndex'
+import { useDialogFocus } from '../hooks/useDialogFocus'
+import type { useNoteVault } from '../hooks/useNoteVault'
 import { DocumentRail } from './DocumentRail'
-import { DocumentInfo, DocumentStatus, DocumentTitle, DocumentToolbar } from './DocumentToolbar'
+import { DocumentTitle, DocumentToolbar } from './DocumentToolbar'
 import {
   Archive,
-  ArchiveRestore,
   Baseline,
   BookmarkPlus,
   CheckSquare,
-  ChevronUp,
   Ellipsis,
   Image as ImageIcon,
-  Layers,
   Maximize,
   Minimize,
   Palette,
@@ -28,6 +27,7 @@ import {
 import {
   forwardRef,
   useEffect,
+  useEffectEvent,
   useImperativeHandle,
   useLayoutEffect,
   useRef,
@@ -35,72 +35,72 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
 } from 'react'
 import {
-  draftSummaries,
   getNoteSurface,
   hasCardContent,
-  stripMarkdownSyntax,
 } from '../lib/notes'
 import { useCardPopover } from '../hooks/usePopover'
-import { focusToolbarFirstButton, formatShortcut, hasPrimaryModifier, isComposing, isEditorMenuTarget, isTaskShortcut } from '../lib/shortcuts'
-import type { SaveNotePayload } from '../types/note'
+import { focusToolbarFirstButton, hasPrimaryModifier, isComposing, isEditorMenuTarget, isTaskShortcut } from '../lib/shortcuts'
+import type { Note } from '../types/note'
 import { NoteMilkdown, type EditorFormat, type NoteEditorHandle } from './NoteMilkdown'
-import { ColorPalettePopover, LabelPickerPopover } from './NotePopovers'
+import { ColorPalettePopover, LabelPickerPopover, NoteMoreMenu } from './NotePopovers'
 import { LabelStrip } from './LabelStrip'
 import { Button } from './ui/button'
 
 export interface NoteComposerHandle {
+  id: string
   focus: () => void
+  finish: (next?: boolean) => Promise<boolean>
 }
 
 interface NoteComposerProps extends AttachmentProps {
-  draftPosition?: number
-  places: ReturnType<typeof useCardDrafts>['places']
-  draft: SaveNotePayload
-  drafts: SaveNotePayload[]
-  onChange: (patch: Partial<SaveNotePayload>) => void
-  onSwitch: (index: number) => void
-  onDiscard: () => void
-  onCloseInline?: () => void
-  inlineChanged: boolean
-  saveEmphasis?: 'primary' | 'secondary'
-  onActivate: () => void
-  onCollapse?: () => void
-  onSave: (nextBlank?: boolean, archive?: boolean) => void
-  pending: 'save' | 'upload' | 'blocked' | null
-  compact: boolean
-  onExpand: () => void
-  fullscreen: boolean
-  onFullscreen: (value: boolean) => void
-  listPage?: boolean
-  indexExpanded: boolean
+  note: Note
+  previousContent?: string
+  vault: ReturnType<typeof useNoteVault>
+  compact?: boolean
+  onExpand?: () => void
+  fullscreen?: boolean
+  onFullscreen?: (value: boolean) => void
   autoFocus: boolean
-  allLabels: string[]
-  onCreateLabel: (label: string) => Promise<void>
   onUploadChange: (uploading: boolean) => void
+  onFinish: (saved?: Note, next?: boolean) => void
+  onContent?: (hasContent: boolean) => void
+  onCopy?: (note: Note) => void
 }
 
-type Popover = 'color' | 'more' | 'labels' | 'drafts'
+type Popover = 'color' | 'more' | 'labels'
 
 export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
   function NoteComposer(
     {
-      draftPosition, places, draft, drafts, onChange, onSwitch, onDiscard, onSave, pending,
-      onCloseInline, inlineChanged, saveEmphasis, onActivate, onCollapse, compact, onExpand, fullscreen, onFullscreen, listPage, indexExpanded, autoFocus,
-      allLabels, onCreateLabel, onAttachFile, onUploadChange,
+      note, previousContent, vault, compact, onExpand, fullscreen, onFullscreen, autoFocus, onAttachFile,
+      onUploadChange, onFinish, onContent, onCopy,
     },
     ref,
   ) {
+    const { labels: allLabels, addLabel: onCreateLabel, recovery, cloud, upsertNote } = vault
+    const overlay = Boolean(note.path)
+    const page = fullscreen || overlay
+    const [busy, setBusy] = useState(false)
+    const [error, setError] = useState('')
+    const source = overlay ? note : vault.notes.find(item => item.id === note.id) ?? note
+    const externalVersion = vault.externalEdits.get(note.id)
+    const { draft: input, change: onChange, savedNote, flush, finish, saveCopy, composition, status } = useDocumentSave({
+      initial: source, note: source, externalVersion, holdSync: cloud.hold,
+      onRecover: (value, previous) => recovery.recover(value && asRootDraft(value, vault.vaultPath, note.path), previous),
+      onEmpty: vault.discardEmpty,
+      onSave: (value, patch) => upsertNote(value, patch, setError),
+    })
+    const draft = { ...source, ...input }
     const { title, content, color, pinned, labels } = draft
-    const markdown = useEditorMarkdown(draft)
-    const page = fullscreen || listPage
-    const inline = Boolean(onCloseInline)
-    const hasDraft = hasCardContent(draft)
+    const markdown = useEditorMarkdown(draft, source, externalVersion)
+    const hasContent = overlay || hasCardContent({ ...draft, path: undefined })
+    useLayoutEffect(() => onContent?.(hasContent), [onContent, hasContent])
     const [format, setFormat] = useState<EditorFormat>()
     const [formatBarOpen, setFormatBarOpen] = useState(false)
-    const busy = pending !== null
     const [focusOnMount, setFocusOnMount] = useState(autoFocus)
     const scroll = useRef<HTMLDivElement>(null)
     const containerRef = useRef<HTMLDivElement>(null)
+    const finishButton = useRef<HTMLButtonElement>(null)
     const overflowTrigger = useRef<HTMLElement | null>(null)
     const [popover, setPopover] = useCardPopover<Popover>(containerRef, overflowTrigger)
     const [historyVisible, setHistoryVisible] = useState(false)
@@ -109,66 +109,91 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
     }, [popover])
     const editorRef = useRef<NoteEditorHandle>(null)
 
-    const [resume] = useState(() => draftPosition == null ? undefined : places.read(draftPosition))
-    const rememberPlace = useRef<() => void>(undefined)
-    useLayoutEffect(() => {
-      const editor = containerRef.current
-      const history = editor?.closest('.cn-main')
-      if (!inline || !editor || !history) return
-      // Reflow can move a card to another row. Don't scroll away from a
-      // paragraph in view when the editor grows or Markdown finishes mounting.
-      const observer = new ResizeObserver(() => {
-        if (!editor.contains(document.activeElement)) return
-        const card = editor.getBoundingClientRect()
-        const pane = history.getBoundingClientRect()
-        if (card.bottom < pane.top || card.top > pane.bottom) {
-          editor.scrollIntoView({ block: 'nearest' })
-        }
-      })
-      observer.observe(history)
-      observer.observe(editor)
-      return () => observer.disconnect()
-    }, [inline])
+    const closing = useRef(false)
+    const [copying, setCopying] = useState(false)
+    async function recoverCopy() {
+      setCopying(true)
+      const copied = await saveCopy(value => upsertNote(asRootDraft(value, vault.vaultPath, note.path), {}, setError))
+      if (!copied) {
+        setCopying(false)
+        return
+      }
+      vault.showToast('已另存为副本，原件未改动')
+      onFinish()
+    }
 
-    useLayoutEffect(() => {
-      const body = scroll.current
-      if (!body || draftPosition == null) return
-      const remember = () => {
-        places.save(draftPosition, {
-          scroll: body.scrollTop,
-          selection: editorRef.current?.selection(),
-        })
+    async function complete(next = false, action?: (current: Note) => Promise<void>) {
+      if (busy || copying || closing.current) return false
+      closing.current = true
+      await Promise.resolve()
+      if (!await finish()) {
+        closing.current = false
+        return false
       }
-      rememberPlace.current = remember
-      window.addEventListener('pagehide', remember)
-      window.addEventListener('blur', remember)
-      return () => {
-        remember()
-        rememberPlace.current = undefined
-        window.removeEventListener('pagehide', remember)
-        window.removeEventListener('blur', remember)
+      const current = savedNote()
+      if (action && current) await action(current)
+      onFinish(hasContent && !action ? current : undefined, next)
+      return true
+    }
+
+    useDialogFocus(containerRef, overlay, () => {
+      if (!document.querySelector('dialog[open], .cn-popover, .cn-markdown-positioner')) void complete()
+    })
+    const finishOutside = useEffectEvent((event: MouseEvent) => {
+      const target = event.target
+      if (!(target instanceof Element) || (!hasContent && !savedNote())) return
+      if (overlay) {
+        if (target === containerRef.current?.parentElement) void complete()
+        return
       }
-    }, [draftPosition, places, compact])
+      if (containerRef.current?.contains(target) || target.closest(
+        '.cn-popover, .cn-markdown-positioner, .milkdown-toolbar, dialog, [aria-modal="true"], .cn-create'
+      )) return
+      void complete()
+    })
+    useEffect(() => {
+      // macOS can consume the press to commit marked text. WKWebView then
+      // sends a zero-count mouseup without a click. Only recover finish actions.
+      let committed = false
+      const reset = () => { committed = false }
+      const release = (event: MouseEvent) => {
+        const missingClick = committed && event.button === 0 && event.detail === 0
+        reset()
+        if (!missingClick) return
+        const button = finishButton.current
+        if (button?.contains(event.target as Node)) button.click()
+        else finishOutside(event)
+      }
+      const controller = new AbortController()
+      const options = { capture: true, signal: controller.signal }
+      document.addEventListener('compositionend', event => {
+        committed = !!containerRef.current?.contains(event.target as Node)
+      }, options)
+      document.addEventListener('pointerdown', reset, options)
+      document.addEventListener('keydown', reset, options)
+      document.addEventListener('mouseup', release, options)
+      if (!overlay) document.addEventListener('click', finishOutside, options)
+      return () => controller.abort()
+    }, [overlay])
 
     const focus = () => {
       if (compact && !page) {
-        if (hasDraft) requestAnimationFrame(() => editorRef.current?.focus())
-        else setFocusOnMount(true)
-        onExpand()
+        setFocusOnMount(true)
+        onExpand?.()
       } else {
         editorRef.current?.focus()
       }
     }
 
-    useImperativeHandle(ref, () => ({ focus }))
+    useImperativeHandle(ref, () => ({ id: note.id, focus, finish: complete }))
 
     useEffect(() => {
       if (compact && !page) {
         // Clearing a search can expand the card without leaving the search field.
-        if (!hasDraft) setFocusOnMount(false)
+        setFocusOnMount(false)
         setPopover(null)
       }
-    }, [compact, hasDraft, page, setPopover])
+    }, [compact, page, setPopover])
 
     const toggleTasks = () => {
       editorRef.current?.exec('task')
@@ -178,26 +203,27 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
 
     const handleKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
       if (isComposing(event.nativeEvent) || isEditorMenuTarget(event.target)) return
-      if (inline && event.currentTarget === event.target && (event.key === 'F2' || event.key === 'Enter')) {
-        event.preventDefault()
-        event.stopPropagation()
-        if (!busy) focus()
-        return
-      }
       if (event.key === 'Escape' && !popover) {
         if (event.target instanceof Element && event.target.closest('.cn-outline, .cn-format-bar')) return
+        if (document.querySelector('dialog[open], .cn-caret-menu, .cn-markdown-positioner, .cn-format-popover')) return
         event.preventDefault()
         event.stopPropagation()
-        if (busy) return
-        if (onCloseInline) onCloseInline()
-        else if (fullscreen) {
-          rememberPlace.current?.()
-          onFullscreen(false)
-        } else if (event.target instanceof HTMLElement) event.target.blur()
+        if (!hasContent && !savedNote() && !page && !content && !title) {
+          if (event.target instanceof HTMLElement) event.target.blur()
+        } else void complete()
         return
       }
       const primary = hasPrimaryModifier(event.nativeEvent)
-      if (isTaskShortcut(event.nativeEvent)) {
+      if (primary && !event.altKey && !event.shiftKey &&
+        (event.code === 'KeyS' || event.key === 'Enter' || event.code === 'KeyN')) {
+        event.preventDefault()
+        event.stopPropagation()
+        if (event.repeat) return
+        if (event.code === 'KeyS') void flush()
+        else void complete(!overlay || event.code === 'KeyN')
+        return
+      }
+      if (!note.trashed && isTaskShortcut(event.nativeEvent)) {
         event.preventDefault()
         event.stopPropagation()
         toggleTasks()
@@ -217,14 +243,18 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
     }, [busy])
 
     const files = useAttachmentInputs({
-      editor: editorRef, disabled: busy, onAttachFile,
+      editor: editorRef, disabled: busy || note.trashed, onAttachFile, holdSync: cloud.hold,
+      onInserted(afterLeave) {
+        if (afterLeave !== undefined) onChange({ content: afterLeave, images: markdown.images })
+      },
       onBusy(uploading) {
         restoreAfterUpload.current = !uploading
+        setBusy(uploading)
         onUploadChange(uploading)
       },
     })
 
-    if (compact && !page && !hasDraft) {
+    if (compact && !page && !hasContent) {
       return (
         <div className="cn-composer-wrap" ref={containerRef}>
           <button type="button" className="cn-composer-collapsed" onClick={focus}>
@@ -257,64 +287,29 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
         )}
       </div>
     )
-    const removeFromCard = (patch: Partial<SaveNotePayload>) => {
-      // The remove button unmounts. Keep Esc and save on this card.
-      if (inline) containerRef.current?.focus({ preventScroll: true })
-      onChange(patch)
-    }
     const chips = (labels.length > 0 || !page) && (
       <LabelStrip labels={labels} document={page}
-        onRemove={listPage ? undefined : label => removeFromCard({ labels: labels.filter(l => l !== label) })}
+        onRemove={note.trashed ? undefined : label => {
+          onChange({ labels: labels.filter(l => l !== label) })
+          editorRef.current?.focus()
+        }}
         onPick={page ? undefined : trigger => {
           overflowTrigger.current = trigger
           setPopover('labels')
         }} />
     )
-    const summaries = popover === 'drafts' ? draftSummaries([draft, ...drafts]) : []
-    const draftPicker = drafts.length > 0 && (
-      <div className="cn-popover-anchor cn-composer-drafts">
-        <Button variant="ghost" size="icon" aria-label="切换草稿"
-          title="切换草稿" onClick={() => setPopover(popover === 'drafts' ? null : 'drafts')}
-          aria-expanded={popover === 'drafts'}>
-          <Layers />
-        </Button>
-        {popover === 'drafts' && (
-          <div className="cn-popover">
-            {hasDraft && (
-              <div className="cn-popover-title">当前 · {summaries[0]}</div>
-            )}
-            {drafts.map((item, index) => (
-              <button key={index} className="cn-menu-item" type="button" onClick={() => {
-                setPopover(null)
-                onSwitch(index)
-              }}>
-                <span title={item.title.trim() || item.content.slice(0, 120)}>{summaries[index + 1]}</span>
-              </button>
-            ))}
-          </div>
-        )}
-      </div>
-    )
-    const saveLabel = saveEmphasis ? draft.path ? '保存修改' : '保存新稿' : '保存'
-    const saveButton = (
-      <Button size="sm" variant={saveEmphasis === 'secondary' ? 'outline' : 'default'}
-        disabled={!hasDraft || busy} title={formatShortcut(saveLabel + ' (⌘Enter)')} onClick={() => onSave()}>
-        {pending === 'upload' ? '添加中…' : pending === 'save' ? '保存中…' : saveLabel}
-      </Button>
-    )
-
+    const toggleFormat = () => {
+      setFormatBarOpen(!formatBarOpen)
+      setPopover(null)
+      focus()
+    }
     return (
       <div
-        className={`cn-composer-wrap${page ? ' is-page' : ''}${inline ? ' is-inline' : ''}`}
-        data-note-id={inline ? draft.id : undefined}
-        data-expanded={inline || undefined}
-        tabIndex={inline ? -1 : undefined}
-        role={inline ? 'group' : undefined}
-        aria-label={inline ? '原地编辑笔记' : undefined}
-        data-stack={compact ? 0 : Math.min(drafts.length, 2)}
-        data-collapsed={compact && !page}
-        onFocusCapture={onActivate}
-        onPointerDownCapture={onActivate}
+        className={`cn-composer-wrap${page ? ' is-page' : ''}${overlay ? ' cn-card-sheet' : ''}`}
+        role={overlay ? 'dialog' : undefined}
+        aria-modal={overlay || undefined}
+        aria-label={overlay ? title || '编辑笔记' : undefined}
+        {...composition}
         ref={containerRef}
         onKeyDownCapture={handleKeyDown}
         onPasteCapture={files.onPaste}
@@ -323,25 +318,13 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
         aria-busy={busy}
       >
         {files.inputs}
-        {compact && !page && (
-          <button type="button" className="cn-composer-collapsed" onClick={focus} aria-label="展开草稿">
-            <strong>草稿 · 待保存</strong>
-            <span>{title.trim() || stripMarkdownSyntax(content).slice(0, 100) || '图片'}</span>
-            展开
-          </button>
-        )}
-
         <div
           className={page ? 'cn-composer-expanded cn-editor-page' : 'cn-composer-expanded'}
-          inert={busy || (compact && !page)}
+          inert={busy || copying}
           style={page ? undefined : { backgroundColor: getNoteSurface(color) }}
         >
           <div className={page ? 'cn-note-toolbar cn-document-header' : 'cn-note-toolbar cn-composer-tools'}>
-            {page ? (
-              <DocumentInfo name={title.trim() || draft.path?.split('/').pop() || ''} color={color}
-                collapseName={listPage && indexExpanded && Boolean(title.trim())}
-                path={draft.path} status={pending === 'save' ? '保存中…' : hasDraft ? '草稿 · 待保存' : '卡片草稿'} />
-            ) : (
+            {page ? <span /> : (
               <div className="cn-note-toolbar-actions">
                 {!formatBarOpen && <>
                   <Button variant="ghost" size="icon" title="添加图片" aria-label="添加图片" onMouseDown={event => event.preventDefault()} onClick={files.onImage}>
@@ -360,7 +343,6 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
                     <Paperclip />
                   </Button>
                 </>}
-                {formatBarOpen && hasDraft && <span className="cn-document-state">草稿 · 待保存</span>}
                 {pinned && (
                   <Button variant="ghost" size="icon" title="取消置顶" aria-label="取消置顶" aria-pressed className="is-pinned"
                     onClick={() => onChange({ pinned: false })}>
@@ -370,26 +352,26 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
               </div>
             )}
             <div className={page ? 'cn-note-toolbar-actions cn-document-actions' : 'cn-note-toolbar-actions'}>
-              {page && !listPage && (
-                <>
-                  <Button variant="ghost" size="icon" className={pinned ? 'is-pinned' : ''} aria-pressed={pinned}
-                    title={pinned ? '取消置顶' : '置顶'} aria-label={pinned ? '取消置顶' : '置顶'}
-                    onClick={() => onChange({ pinned: !pinned, archived: false })}>
-                    <Pin />
-                  </Button>
-                  {labelPicker}
-                  {draftPicker}
-                </>
-              )}
-              {onCollapse && (
-                <Button variant="ghost" size="icon" title="暂时收起" aria-label="暂时收起"
-                  onClick={() => {
-                    rememberPlace.current?.()
-                    onCollapse()
-                  }}><ChevronUp /></Button>
-              )}
-              {listPage ? (
-                <Button variant="ghost" size="sm" disabled={busy} onClick={onDiscard}>放弃修改</Button>
+              {busy && <span role="status">添加中…</span>}
+              {status === 'failed' && <div className="cn-write-failure" role="alert" title={error}>
+                未保存
+                {overlay && <Button variant="ghost" size="sm" onClick={() => void recoverCopy()}>另存副本</Button>}
+                <Button variant="outline" size="sm" onClick={() => void flush()}>重试</Button>
+              </div>}
+              {fullscreen && labelPicker}
+              {note.trashed ? <span>回收站 · 只读</span> : overlay ? (
+                <div className="cn-popover-anchor cn-composer-more">
+                  <Button variant="ghost" size="icon" title="更多" aria-label="更多" aria-expanded={!!popover}
+                    onClick={() => setPopover(popover ? null : 'more')}><Ellipsis /></Button>
+                  {popover && <NoteMoreMenu panel={popover} onPanel={setPopover} note={draft}
+                    allLabels={allLabels} onCreateLabel={onCreateLabel}
+                    onPatch={async (_, patch) => onChange(patch)}
+                    onTogglePin={() => onChange({ pinned: !pinned, archived: false })}
+                    onToggleArchive={() => void complete(false, vault.toggleArchive)}
+                    onCopyText={() => onCopy?.(draft)}
+                    formatOpen={formatBarOpen} onFormat={toggleFormat}
+                    onDelete={() => void complete(false, vault.moveToTrash)} />}
+                </div>
               ) : (
                 <div className="cn-popover-anchor cn-composer-more">
                   <Button variant="ghost" size="icon" title="更多" aria-label="更多" aria-expanded={Boolean(popover && ['more', 'color'].includes(popover))}
@@ -408,42 +390,29 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
                               <Redo2 />
                             </Button>
                           </div>}
-                          <button className="cn-menu-item" type="button" onClick={() => {
-                            setFormatBarOpen(!formatBarOpen)
-                            setPopover(null)
-                            focus()
-                          }}>
+                          <button className="cn-menu-item" type="button" onClick={toggleFormat}>
                             <Baseline size={16} />{formatBarOpen ? '隐藏格式栏' : '显示格式栏'}
                           </button>
                         </>
                       )}
-                      {!page && !pinned && (
+                      {(!pinned || page) && (
                         <button className="cn-menu-item" type="button" onClick={() => {
-                          onChange({ pinned: true, archived: false })
+                          onChange({ pinned: !pinned, archived: false })
                           setPopover(null)
                         }}>
-                          <Pin size={16} />置顶
+                          <Pin size={16} />{pinned ? '取消置顶' : '置顶'}
                         </button>
                       )}
                       <button className="cn-menu-item" type="button" onClick={() => setPopover('color')}>
                         <Palette size={16} />背景色
                       </button>
-                      {hasDraft && (
-                        <>
-                          <button className="cn-menu-item" type="button" onClick={() => {
-                            setPopover(null)
-                            onSave(false, !draft.archived)
-                          }}>
-                            {draft.archived ? <ArchiveRestore size={16} /> : <Archive size={16} />}
-                            {draft.archived ? '保存并取消归档' : '保存并归档'}
-                          </button>
-                          <button className="cn-menu-item cn-danger-text" type="button" onClick={() => {
-                            setPopover(null)
-                            onDiscard()
-                          }}>
-                            <X size={16} />放弃修改
-                          </button>
-                        </>
+                      {hasContent && (
+                        <button className="cn-menu-item" type="button" onClick={() => {
+                          setPopover(null)
+                          void complete(false, vault.toggleArchive)
+                        }}>
+                          <Archive size={16} />归档
+                        </button>
                       )}
                     </div>
                   )}
@@ -455,64 +424,57 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
                   )}
                 </div>
               )}
-              {!listPage && (
+              {overlay ? (
+                <Button ref={finishButton} variant="ghost" size="icon" title="关闭" aria-label="关闭"
+                  onClick={() => void complete()}><X /></Button>
+              ) : (
                 <Button variant="ghost" size="icon" title={fullscreen ? '缩小' : '放大'}
                   aria-label={fullscreen ? '缩小' : '放大'}
-                  onClick={() => {
-                    rememberPlace.current?.()
-                    onFullscreen(!fullscreen)
-                    focus()
-                  }}>
+                  onClick={() => { onFullscreen?.(!fullscreen); focus() }}>
                   {fullscreen ? <Minimize /> : <Maximize />}
                 </Button>
               )}
-              {page && saveButton}
             </div>
           </div>
 
-          {(page || formatBarOpen) && (
+          {(fullscreen || formatBarOpen) && (
             <DocumentToolbar editor={editorRef} format={format} onHistoryVisible={setHistoryVisible}
               onImage={files.onImage} onFile={files.onFile} />
           )}
 
           <div className="cn-document">
             {page && <DocumentRail scroll={scroll} />}
-            <div ref={scroll} className="cn-composer-body"
-              onFocusCapture={event => {
-                if (inline && event.target.matches('.cn-note-title-input')) {
-                  event.target.scrollIntoView({ block: 'nearest' })
-                }
-              }} onClick={(event) => {
+            <div ref={scroll} className="cn-composer-body" onClick={event => {
               if (event.target === event.currentTarget) editorRef.current?.focus('end')
             }}>
-              {(page || inline || title) && (
-                <DocumentTitle title={title} onChange={next => onChange({ title: next })} onEnter={() => editorRef.current?.focus('start')} />
+              {(page || title) && (
+                <DocumentTitle readOnly={note.trashed} title={title} onChange={next => onChange({ title: next })} onEnter={() => editorRef.current?.focus('start')} />
               )}
               {page && chips}
               <NoteMilkdown
                 ref={editorRef}
+                readOnly={note.trashed}
+                imageClick={overlay ? 'preview' : 'select'}
                 insert={files}
                 onFormatChange={setFormat}
                 notePath={draft.path}
                 initialValue={draft.images.length ? markdown.content : content}
                 placeholder="记录此刻的想法…"
                 autoFocus={focusOnMount}
-                resume={resume}
-                onChange={(value) => onChange({ content: value, images: markdown.images, isChecklist: false })}
+                previousContent={previousContent}
+                externalVersion={externalVersion}
+                onChange={(value) => onChange({ content: value, images: markdown.images })}
               />
-              <NoteImages images={markdown.images} onRemove={images => removeFromCard({ images })} />
+              <NoteImages images={markdown.images} onRemove={note.trashed ? undefined : images => onChange({ images })} />
             </div>
-            {page && <DocumentStatus content={content} />}
           </div>
-          {inline && <CardLinks title={title} content={content} />}
           {!page && (
             <div className="cn-composer-footer">
               {labelPicker}{chips}
-              {onCloseInline ? (
-                <Button variant="ghost" size="sm" title={inlineChanged ? '收起并保留草稿 (Esc)' : '取消编辑 (Esc)'}
-                  onClick={onCloseInline}>{inlineChanged ? '收起' : '取消'}</Button>
-              ) : draftPicker}
-              {saveButton}
+              {hasContent && (
+                <Button ref={finishButton} type="button" size="sm" className="cn-capture-save" disabled={busy}
+                  onClick={() => void complete(true)}>保存</Button>
+              )}
             </div>
           )}
         </div>

@@ -3,15 +3,14 @@ import type { Note } from '../types/note'
 
 interface CardGridProps {
   notes: Note[]
-  expandedPaths: ReadonlySet<string>
   renderCard: (note: Note) => ReactNode
 }
 
-export function CardGrid({ notes, expandedPaths, renderCard }: CardGridProps) {
+export function CardGrid({ notes, renderCard }: CardGridProps) {
   const gridRef = useRef<HTMLDivElement>(null)
 
   // Measure natural card heights, including late-loading images. CSS handles
-  // column count and two-column spans without moving cards between parents.
+  // column count without moving cards between parents.
   useLayoutEffect(() => {
     const grid = gridRef.current
     if (!grid) return
@@ -32,7 +31,7 @@ export function CardGrid({ notes, expandedPaths, renderCard }: CardGridProps) {
   return (
     <div className="cn-masonry" ref={gridRef}>
       {notes.map((note) => (
-        <div className="cn-masonry-cell" key={note.path} data-expanded={expandedPaths.has(note.path)}>
+        <div className="cn-masonry-cell" key={note.path}>
           {renderCard(note)}
         </div>
       ))}

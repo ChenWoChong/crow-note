@@ -6,7 +6,6 @@ import { Copy, RotateCcw, Trash2 } from 'lucide-react'
 import { useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { usePopover } from '../hooks/usePopover'
 import { useDocumentSave } from '../hooks/useDocumentSave'
-import { formatEditedTime, hasCardContent } from '../lib/notes'
 import { focusToolbarFirstButton, hasPrimaryModifier, isComposing, isEditorMenuTarget, isTaskShortcut } from '../lib/shortcuts'
 import type { Note, SaveNotePayload } from '../types/note'
 import { DocumentInfo, DocumentStatus, DocumentTitle, DocumentToolbar } from './DocumentToolbar'
@@ -20,9 +19,10 @@ interface NoteModalProps extends AttachmentProps {
   externalVersion?: number
   holdSync: () => () => void
   onClose: () => void
-  draftWarning: string
+  recoveryWarning: string
   onSave: (note: SaveNotePayload, patch?: Partial<SaveNotePayload>,
     onFailure?: (message: string) => void) => Promise<Note | null>
+  onEmpty: (saved: Note) => Promise<boolean>
   onCreated?: (saved: Note) => void
   onRecover: (input: SaveNotePayload | null, previous: SaveNotePayload | null, lateFailure?: string) => SaveNotePayload | null
   onRestore: (note: Note) => Promise<void>
@@ -38,7 +38,7 @@ function WriteFailure({ message, recovered, warning, retry }: {
 }) {
   const anchor = useRef<HTMLSpanElement>(null)
   const [details, setDetails] = usePopover<'cause'>(anchor)
-  const status = !recovered ? '未写入' : warning ? '未写入 · 未暂存' : '未写入 · 已留草稿'
+  const status = !recovered ? '未写入' : warning ? '未写入 · 未暂存' : '未写入 · 本机已备份'
   return (
     <span className="cn-write-failure">
       <span className="cn-popover-anchor" ref={anchor}>
@@ -48,7 +48,7 @@ function WriteFailure({ message, recovered, warning, retry }: {
         </Button>
         {details && <span className="cn-popover" role="status">
           {message || '无法写入笔记，请重试。'}
-          {recovered && !warning && ' 可从卡片草稿继续编辑。'}
+          {recovered && !warning && ' 重新打开笔记库时可恢复为副本。'}
         </span>}
       </span>
       <Button size="sm" variant="outline" onClick={() => void retry()}>重试</Button>
@@ -63,8 +63,8 @@ export function NoteModal({
   holdSync,
   onClose,
   onSave,
-  draftWarning,
-  onCreated,
+  recoveryWarning,
+  onCreated, onEmpty,
   onRecover,
   onRestore,
   onRequestDeleteForever,
@@ -79,12 +79,12 @@ export function NoteModal({
   const writeError = useRef('')
   const [failure, setFailure] = useState({ message: '', recovered: false })
   const { draft: input, change, flush, status: saveState, composition } = useDocumentSave({
-    note, initial: note, externalVersion, holdSync,
+    note, initial: note, externalVersion, holdSync, onEmpty,
     onSave: (value, patch) => onSave(value, patch, message => { writeError.current = message }),
     onRecover: (value, previous) => {
       const message = writeError.current
       const backup = onRecover(value, previous, modalRef.current ? undefined : message)
-      if (value && modalRef.current) setFailure({ message, recovered: Boolean(backup) })
+      if (value && message && modalRef.current) setFailure({ message, recovered: Boolean(backup) })
       return backup
     },
     onCreated: saved => { if (modalRef.current) onCreated?.(saved) },
@@ -148,16 +148,10 @@ export function NoteModal({
     },
   })
 
-  const changed = title !== note.title || content !== note.content ||
-    (note.path ? saveState !== 'clean' && draft.images !== note.images : hasCardContent(draft))
   const status = note.trashed ? '回收站 · 只读' : saveState === 'failed' ? (
     <WriteFailure message={failure.message} recovered={failure.recovered}
-      warning={draftWarning} retry={flush} />
-  ) : saveState === 'saving' ? '保存中…' : changed ? '待保存' : !note.path ? null : (
-    <time title={formatEditedTime(note.updatedAt)}>
-      已保存 {new Date(note.updatedAt).toLocaleTimeString('zh-CN', { hour12: false })}
-    </time>
-  )
+      warning={recoveryWarning} retry={flush} />
+  ) : null
 
   return (
     <div className="cn-reader">

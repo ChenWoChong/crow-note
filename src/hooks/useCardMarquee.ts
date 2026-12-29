@@ -5,7 +5,7 @@ import { isComposing } from '../lib/shortcuts'
 
 const controls = [
   'button', 'a', 'input', 'textarea', 'select', 'img', '[role="checkbox"]', '[contenteditable="true"]',
-  '.cn-chip', '.cn-popover', '.cn-composer-wrap', '.cn-card-action-rail', '.cn-card-links',
+  '.cn-chip', '.cn-popover', '.cn-composer-wrap', '.cn-card-pin', '.cn-card-links',
 ].join(',')
 const readableText = '.cn-card-title, .cn-card-body, .cn-milkdown-host'
 const dragThreshold = 4

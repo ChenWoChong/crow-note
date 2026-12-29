@@ -15,7 +15,6 @@ interface AppSidebarProps {
   labels: string[]
   cloudError: string
   onOpenSettings: () => void
-  savesBeforeCreating: boolean
   onNew?: () => void
   onSearch: () => void
   onNavigate: (route: AppRoute) => void
@@ -30,7 +29,6 @@ export function AppSidebar({
   cloudError,
   onOpenSettings,
   onNew,
-  savesBeforeCreating,
   onSearch,
   onNavigate,
   onOpenEditLabels,
@@ -38,7 +36,7 @@ export function AppSidebar({
   const { collapsed, preview } = sidebar
 
   const isExpanded = !collapsed || preview
-  const createLabel = savesBeforeCreating ? '保存并新建' : '新建笔记'
+  const createLabel = '新建笔记'
   const labelList = useRef<HTMLDivElement>(null)
   const activeLabel = route.kind === 'label' ? route.label : null
 

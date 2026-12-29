@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useCloudSync } from './useCloudSync'
-import { useCardDrafts } from './useCardDrafts'
+import { useRecovery } from './useRecovery'
 import { APP_SLUG } from '../lib/brand'
 import { includeLabels, replaceNote, undoChange, type NoteChange } from '../lib/workspace'
 import { savePayload } from '../lib/notePayload'
-import { EMPTY_QUERY, queryNotes, sortNotes, type NoteQuery, type NoteSort } from '../lib/noteQuery'
+import { EMPTY_QUERY, queryNotes, sortNotes, type CardSlot, type NoteQuery, type NoteSort } from '../lib/noteQuery'
 import { parseHashRoute, toHashRoute } from '../lib/notes'
 import { managedLink } from '../lib/markdownIndex'
 import {
@@ -86,16 +86,25 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
     route.kind === 'search' ? { kind: 'home' } : route,
   )
 
-  // iOS may allocate a new absolute container path after an update.
-  const drafts = useCardDrafts(phoneLibrary && vaultPath ? `ios-${phoneLibrary}` : vaultPath, route)
   const [sort, setSort] = useState<NoteSort>('default')
   const [query, setQuery] = useState(EMPTY_QUERY)
-  const results = useMemo(() => queryNotes(notes, route, query, sort), [notes, route, query, sort])
+  const [captureId, setCaptureId] = useState<string>()
+  const [layout, setLayout] = useState(new Map<string, CardSlot>())
+  const [viewMode, setViewMode] = useState<WorkspaceView>(loadInitialView)
+  const [layoutScope, setLayoutScope] = useState({ session, viewMode, route, query, sort })
+  if (layoutScope.session !== session || layoutScope.viewMode !== viewMode ||
+      layoutScope.route !== route || layoutScope.query !== query || layoutScope.sort !== sort) {
+    setLayoutScope({ session, viewMode, route, query, sort })
+    setLayout(new Map())
+  }
+  const results = useMemo(() => {
+    const grid = !phoneLibrary && viewMode === 'grid'
+    const listed = grid && captureId ? notes.filter(note => note.id !== captureId) : notes
+    return queryNotes(listed, route, query, sort, grid ? layout : undefined)
+  }, [notes, route, query, sort, phoneLibrary, viewMode, captureId, layout])
   const { visibleNotes } = results
   const [theme, setTheme] = useState<ThemeMode>(loadInitialTheme)
-  const [viewMode, setViewMode] = useState<WorkspaceView>(loadInitialView)
   const [selectedIds, setSelectedIds] = useState(EMPTY_SELECTION)
-  const { isEditing } = drafts
   const [loading, setLoading] = useState<'open' | 'refresh' | null>('open')
   const [failure, setFailure] = useState<{ message: string, refresh?: boolean } | null>(null)
   const [toast, setToast] = useState<AppToast | null>(null)
@@ -251,6 +260,7 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
   }, [loadWorkspace])
 
   const refreshWorkspace = useCallback(async () => {
+    setLayout(new Map())
     setLoading('refresh')
     setFailure(null)
     const refreshed = await loadWorkspace(vaultPath ?? undefined, true)
@@ -302,18 +312,18 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
     [currentWorkspace, localChange, publish, vaultPath],
   )
 
+  const recovery = useRecovery(phoneLibrary && vaultPath ? `ios-${phoneLibrary}` : vaultPath,
+    currentWorkspace, upsertNote, showToast)
+
   async function moveNoteOrder(id: string, direction: -1 | 1) {
     if (route.kind === 'trash' || sort !== 'default') return
     const section = [results.pinnedNotes, results.otherNotes, results.archivedSearchNotes]
       .find(group => group.some(note => note.id === id))
     if (!section) return
-    if (section.some(note => isEditing(note.path))) {
-      showToast('请先保存或放弃该分区正在编辑的笔记')
-      return
-    }
     const from = section.findIndex(note => note.id === id)
     const to = from + direction
     if (!section[to]) return
+    setLayout(new Map())
     const ordered = [...section]
     ordered[from] = section[to]
     ordered[to] = section[from]
@@ -387,7 +397,6 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
       : await deleteLabelApi(before.vaultPath, name)
     localChange()
     if (!currentWorkspace()) return
-    drafts.changeLabel(before.notes, workspace.notes, name, clean)
     publish(workspace)
     if (route.kind === 'label' && route.label === name) {
       setRoute(clean ? { kind: 'label', label: clean } : { kind: 'home' })
@@ -410,7 +419,7 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
     }
   }
 
-  const selectable = useCallback((note: Note) => !note.trashed && !isEditing(note.path), [isEditing])
+  const selectable = useCallback((note: Note) => !note.trashed, [])
   const selected = selectedIds.size ? visibleNotes.filter(note => selectedIds.has(note.id) && selectable(note)) : []
   if (selected.length < selectedIds.size) setSelectedIds(new Set(selected.map(note => note.id)))
   const labelCounts = new Map<string, number>()
@@ -455,10 +464,6 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
     const batch = 'notes' in target
     const targets = batch ? target.notes : [target]
     if (!targets.length || targets.some(note => note.trashed)) return
-    if (targets.some(note => isEditing(note.path))) {
-      showToast('请先保存或放弃正在编辑的草稿')
-      return
-    }
     const results = await Promise.all(targets.map(async before => {
       const change = typeof patch === 'function' ? patch(before) : patch
       if (!change) return undefined // Already labeled. Skip both writing and undo.
@@ -482,14 +487,14 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
       const byPath = new Map(currentWorkspace()?.notes.map(note => [note.path, note]))
       for (const { before, saved } of applied) {
         const current = byPath.get(saved.path)
-        if (!current || isEditing(current.path)) continue
+        if (!current) continue
         const patch = undoChange(before, saved, current)
         if (patch) void upsertNote(current, patch)
       }
     }
     showToast(failed ? `已更新 ${applied.length} 条，${failed} 条失败并保留选中` : message,
       applied.length ? undo : undefined)
-  }, [currentWorkspace, isEditing, showToast, upsertNote])
+  }, [currentWorkspace, showToast, upsertNote])
 
   const togglePin = useCallback((target: Target) => {
     const message = target.pinned ? '已取消置顶' : '已置顶'
@@ -505,6 +510,11 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
   const moveToTrash = useCallback((target: Target) =>
     changeNotes(target, { trashed: true, pinned: false }, '已移至回收站'), [changeNotes])
 
+  const discardEmpty = async (note: Note) => {
+    await moveToTrash(note)
+    return Boolean(currentWorkspace()?.notes.some(n => n.id === note.id && n.trashed))
+  }
+
   const bulkColor = (color: string) => changeNotes(selection, { color }, '已更新背景颜色')
   const bulkLabel = (label: string) => {
     const remove = selection.labelCounts.get(label) === selected.length
@@ -516,8 +526,8 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
 
   return {
     toggleWindowFullscreen,
-    cloud, externalEdits, drafts, sort, setSort, attachFile,
-    query, updateQuery, ...results,
+    cloud, externalEdits, recovery, sort, setSort, attachFile,
+    query, updateQuery, ...results, layout, setLayout, setCaptureId,
     vaultPath,
     canPickVaultFolder,
     isDefaultVault: vaultPath !== null && vaultPath.replace(/[\\/]+$/, '') === defaultVaultPath,
@@ -550,7 +560,7 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
     moveNoteOrder,
     togglePin,
     toggleArchive,
-    moveToTrash,
+    moveToTrash, discardEmpty,
     restoreFromTrash,
     deleteForever,
     emptyTrash,

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { EMPTY_QUERY, filterNames, queryNotes, sortNotes } from '../src/lib/noteQuery.ts'
-import { draftSummaries, extractLinks, indexTitle, indexTitles, parseHashRoute, toHashRoute } from '../src/lib/notes.ts'
+import { EMPTY_QUERY, filterNames, queryNotes, rememberCardPosition, sortNotes } from '../src/lib/noteQuery.ts'
+import { extractLinks, indexTitle, indexTitles, parseHashRoute, toHashRoute } from '../src/lib/notes.ts'
 import { asRootDraft, markdownBody } from '../src/lib/markdownIndex.ts'
 
 test('旧地址和不完整标签回到首页，现有路由和带特殊字符的标签可往返', () => {
@@ -97,13 +97,30 @@ test('目录只延长重名的五字摘要，保留标题、重复项、短句�
   assert.equal(indexTitles([same, same])[1].caption, '🌇落日把远...')
 })
 
-test('草稿只为重名摘要补充相异片段，不向独立标题追加正文', () => {
-  const title = '周六河口观鸟的行程安排'
-  const drafts = ['走水路', '走公路'].map(content => make(title, { content }))
-  assert.deepEqual(draftSummaries([...drafts, make('地点', { content: '不需要展示' })]),
-    ['周六河口…水路', '周六河口…公路', '地点'])
-  const short = ['西安', '北京'].map(content => make('旅行', { content }))
-  assert.deepEqual(draftSummaries(short), ['旅行 · 西安', '旅行 · 北京'])
+test('当前网格编辑后保留排序位置，重新查询和主动置顶仍用最新排序', () => {
+  const before = make('Z', { updatedAt: 10 })
+  const after = { ...before, updatedAt: 30, title: 'A' }
+  const other = make('B', { updatedAt: 20 })
+  const layout = rememberCardPosition(new Map(), [other, before], before, 180)
+  for (const sort of ['default', 'updated', 'title']) {
+    const grid = (note, anchors) => queryNotes([note, other], { kind: 'home' }, EMPTY_QUERY, sort, anchors)
+    assert.deepEqual(ids(grid(after, layout).visibleNotes), ['B', 'Z'])
+    assert.deepEqual(ids(grid(after).visibleNotes), ['Z', 'B'])
+    assert.deepEqual(ids(grid({ ...after, pinned: true }, layout).pinnedNotes), ['Z'])
+  }
+})
+
+test('同一批导入的同名同时间笔记，编辑后仍沿用原网格顺序', () => {
+  const original = ['B', 'C', 'A'].map(id => make(id, { title: '归档记录' }))
+  const edited = { ...original[2], content: '补充细节', updatedAt: 2 }
+  const layout = rememberCardPosition(new Map(), original, original[2], 180)
+  const latest = sortNotes([original[0], original[1], edited])
+  assert.deepEqual(ids(latest), ['A', 'B', 'C'])
+  for (const sort of ['default', 'updated', 'created', 'title']) {
+    const result = queryNotes(latest, { kind: 'home' }, EMPTY_QUERY, sort, layout)
+    assert.deepEqual(ids(result.visibleNotes), ['B', 'C', 'A'])
+    assert.equal(result.visibleNotes[2].content, '补充细节')
+  }
 })
 
 test('重复模板末尾的差异仍能区分，目录提示保持简短', () => {
@@ -112,7 +129,6 @@ test('重复模板末尾的差异仍能区分，目录提示保持简短', () =>
   const titles = indexTitles(notes)
   assert.deepEqual(titles.map(item => item.caption), ['每周读书…🌄', '每周读书…🌅'])
   assert.ok(titles.every(item => item.description.length === 100))
-  assert.deepEqual(draftSummaries(notes), ['每周读书…🌄', '每周读书…🌅'])
 })
 
 test('旧图无法完整转换时保留原值，恢复稿只改写正文中原件使用的受管链接', () => {

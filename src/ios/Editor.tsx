@@ -12,7 +12,6 @@ import { feedback, type Vault } from './device'
 import { Photos } from './Photos'
 import { slideOut, useBackSwipe } from './useBackSwipe'
 import { useDraft } from './useDraft'
-import { useDraftPlace } from './useDraftPlace'
 import { useCaretScroll } from './useViewport'
 
 interface EditorProps {
@@ -37,24 +36,18 @@ export function Editor({ vault, note, initial, close }: EditorProps) {
   })
   const [editing, setEditing] = useState(!note)
   const lock = useRef(false)
-  // Saving removes this draft before the closing animation ends. Don't let
-  // the outgoing editor write its selection into the next draft.
-  const { place, remember } = useDraftPlace(note || busy ? undefined : vault.drafts, editor, scroll)
-
   const finish = async (submit = false) => {
-    if (lock.current || uploading || (!note && !submit && hasContent && vault.drafts.warning)) return
-    remember()
+    if (lock.current || uploading) return
     lock.current = true
     setBusy(true)
-    if ((note || submit) && !await save()) {
+    if (!await save()) {
       lock.current = false
       setBusy(false)
       return
     }
-    if (!note && !hasContent) vault.drafts.finish(0)
     if (!note && submit) feedback('success')
     await slideOut(root.current)
-    close(note || !submit ? undefined : savedNote())
+    close(note || !hasContent ? undefined : savedNote())
   }
   useModalFocus(() => void finish(), root)
   const swipe = useBackSwipe(() => finish())
@@ -72,12 +65,8 @@ export function Editor({ vault, note, initial, close }: EditorProps) {
   }, [draft.title])
 
   const changed = draft.content !== original.content || draft.title !== original.title
-  const warning = !vault.drafts.warning || vault.drafts.unreadable ? vault.drafts.warning
-    : status === 'failed' ? '草稿未暂存，请先点右上角重试。'
-    : note ? '恢复稿未暂存，请先完成保存。' : '草稿未暂存，请先点右上角保存。'
-  const state = status === 'failed' ? '未保存' : status === 'saving' || status === 'pending' ? '正在保存…'
-    : note ? changed ? '已保存' : dayKey(new Date(note.createdAt))
-    : !hasContent ? '新笔记' : vault.drafts.warning ? '未暂存' : '已暂存'
+  const warning = vault.recovery.warning
+  const state = status === 'failed' ? '未保存' : note ? dayKey(new Date(note.createdAt)) : '新笔记'
 
   return (
     <div className="cn-ios-editor" ref={root} role="dialog" aria-modal="true" tabIndex={-1}
@@ -89,7 +78,7 @@ export function Editor({ vault, note, initial, close }: EditorProps) {
           onClick={() => { if (document.activeElement instanceof HTMLElement) document.activeElement.blur() }} />
         {(editing || changed) && <button className="cn-ios-save" disabled={busy || uploading || (!note && !hasContent)}
           onClick={() => void finish(true)}>
-          {status === 'failed' ? '重试' : note ? '完成' : '保存'}
+          {status === 'failed' ? '重试' : '完成'}
         </button>}
       </header>
       {warning && <div role="alert" className="cn-ios-warning">{warning}</div>}
@@ -110,7 +99,7 @@ export function Editor({ vault, note, initial, close }: EditorProps) {
             }} />}
           <NoteMilkdown ref={editor} mobile notePath={note?.path} initialValue={markdown.content}
             externalVersion={externalVersion}
-            autoFocus={!note} resume={place} placeholder="写下此刻的想法…"
+            autoFocus={!note} placeholder="写下此刻的想法…"
             onChange={content => change({ content, images: markdown.images })} />
           {markdown.images.length > 0 && <Photos images={markdown.images} />}
         </div>

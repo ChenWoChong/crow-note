@@ -13,9 +13,9 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
   {
     title: '导航',
     items: [
-      { keys: '↑ / ↓ / Home / End', desc: '在侧栏、目录、卡片、草稿刻度或菜单中定位' },
+      { keys: '↑ / ↓ / Home / End', desc: '在侧栏、目录、卡片或菜单中定位' },
       { keys: 'j / k', desc: '转到下一条或上一条笔记' },
-      { keys: 'Enter', desc: '展开或收起卡片，打开列表文档' },
+      { keys: 'Enter', desc: '打开卡片或列表文档' },
       { keys: 'Shift + j / k', desc: '默认排序下调整分区内的笔记顺序' },
       { keys: '← / →', desc: '聚焦分隔线后调整侧栏或目录宽度' },
     ],
@@ -58,9 +58,10 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
   {
     title: '编辑器',
     items: [
-      { keys: 'Esc', desc: '关闭菜单或退出编辑，保留草稿' },
+      { keys: 'Esc', desc: '关闭最上层菜单或保存并结束编辑' },
       { keys: '/', desc: '空段落中快捷插入，↑ ↓ 选择，Enter 确认' },
-      { keys: '⌘ + Enter / ⌘ + s', desc: '保存当前卡片或文档' },
+      { keys: '⌘ + s', desc: '立即保存，不离开编辑器' },
+      { keys: '⌘ + Enter', desc: '结束编辑，新建卡片时继续写下一篇' },
       { keys: '⌘ + Shift + 8 / 9', desc: '切换任务列表' },
       { keys: '⌘ + ] / [', desc: '增加或减少列表缩进' },
       { keys: '⌘ + b', desc: '粗体' },
