@@ -383,7 +383,7 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
                     <Ellipsis />
                   </Button>
                   {popover === 'more' && (
-                    <div className="cn-popover">
+                    <div className="cn-popover" data-scrollbar="">
                       {!page && (
                         <>
                           {(!formatBarOpen || !historyVisible) && <div className="cn-composer-history">

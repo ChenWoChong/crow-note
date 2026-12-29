@@ -52,7 +52,7 @@ export function ColorPalettePopover({
 }: ColorPalettePopoverProps) {
   return (
     <div
-      className="cn-popover cn-color-popover"
+      className="cn-popover cn-color-popover" data-scrollbar=""
       onClick={(event) => event.stopPropagation()}
       role="dialog"
       aria-label="背景色"
@@ -118,7 +118,7 @@ export function LabelPickerPopover({
 
   return (
     <div
-      className="cn-popover cn-label-popover"
+      className="cn-popover cn-label-popover" data-scrollbar=""
       onClick={(event) => event.stopPropagation()}
       role="dialog"
       aria-label={title}
@@ -149,7 +149,7 @@ export function LabelPickerPopover({
         <Search size={14} className="cn-label-search-icon" />
       </div>
 
-      <div className="cn-label-options">
+      <div className="cn-label-options" data-scrollbar="">
         {filtered.map((label) => {
           const applied = selection ? selection.labelCounts.get(label) ?? 0 : Number(selectedLabels.includes(label))
           const partial = applied > 0 && applied < count
@@ -255,7 +255,7 @@ export function NoteMoreMenu({
     </button>
   )
   return (
-    <div className="cn-popover cn-more-menu" onClick={event => event.stopPropagation()} role="menu">
+    <div className="cn-popover cn-more-menu" data-scrollbar="" onClick={event => event.stopPropagation()} role="menu">
       {onFormat && action(formatOpen ? '隐藏格式栏' : '显示格式栏', Baseline, onFormat)}
       {action(note.pinned ? '取消置顶' : '置顶', Pin, onTogglePin)}
       {submenu('标签', Tag, 'labels')}

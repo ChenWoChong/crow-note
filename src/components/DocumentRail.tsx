@@ -134,7 +134,7 @@ export function DocumentRail({ scroll }: { scroll: RefObject<HTMLDivElement | nu
           <i key={index} data-position={index} data-hover={open && hover === index} data-active={index === tick} />)}
       </button>
       {open && <div className="cn-outline-sheet">
-        <div className="cn-outline-panel" ref={panel} id={panelId}>
+        <div className="cn-outline-panel" data-scrollbar="" ref={panel} id={panelId}>
           {indices.map((i, position) => {
             const section = sections[i]
             const parent = sections[i + 1]?.parent === i

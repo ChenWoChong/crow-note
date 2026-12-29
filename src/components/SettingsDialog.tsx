@@ -197,7 +197,7 @@ export function SettingsDialog({
             clear()
           }
         }}>
-        <div className="cn-settings-sidebar">
+        <div className="cn-settings-sidebar" data-scrollbar="">
           <div className="cn-settings-search">
             <Search size={16} />
             <Input type="search" ref={search} value={query} onChange={event => {
@@ -249,7 +249,7 @@ export function SettingsDialog({
             )}
             <Button variant="ghost" size="icon-sm" title="关闭" aria-label="关闭" onClick={onClose}><X size={16} /></Button>
           </div>
-          <div ref={resultsPane} key={needle ? 'search' : page} className="cn-settings-scroll" tabIndex={0} role="region"
+          <div ref={resultsPane} key={needle ? 'search' : page} className="cn-settings-scroll" data-scrollbar="" tabIndex={0} role="region"
             aria-label={needle ? '搜索结果' : pages[page].name}>
             <div className="cn-settings-content">
               {results.map(group => (

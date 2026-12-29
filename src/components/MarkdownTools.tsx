@@ -125,7 +125,7 @@ function CodeLanguage({ button, editor, readOnly }: {
               }
             }} />
             <Combobox.Empty>没有匹配的语言</Combobox.Empty>
-            <Combobox.List>
+            <Combobox.List data-scrollbar="">
               {item => (
                 <Combobox.Item className="cn-menu-item" key={item.name} value={item}>
                   {item.name}

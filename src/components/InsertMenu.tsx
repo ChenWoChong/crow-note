@@ -45,7 +45,7 @@ export function InsertMenu({ slash, inCode, run }: {
           aria-controls={id} aria-activedescendant={current >= 0 ? id + current : undefined}
           onChange={event => { setInput(event.target.value); setIndex(0) }} />
       </div>}
-      <div className="cn-insert-options" id={id} ref={list} role={slash === undefined ? undefined : 'listbox'}
+      <div className="cn-insert-options" data-scrollbar="" id={id} ref={list} role={slash === undefined ? undefined : 'listbox'}
         aria-label={slash === undefined ? undefined : '快捷插入'}>
         {options.map(({ title, icon: Icon, action, aliases }, i) => (
           <button type="button" className="cn-menu-item" key={action} id={id + i} tabIndex={-1}
@@ -111,7 +111,7 @@ export function CaretPopover({ menu, run, close }: {
   }, [close, view, query])
 
   return createPortal(
-    <div className="cn-popover cn-caret-menu" ref={panel} onClick={event => event.stopPropagation()}>
+    <div className="cn-popover cn-caret-menu" data-scrollbar="" ref={panel} onClick={event => event.stopPropagation()}>
       {query !== null ? <InsertMenu key={query} slash={query} run={run} /> : (
         <form onSubmit={event => {
           event.preventDefault()

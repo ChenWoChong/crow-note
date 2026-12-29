@@ -114,7 +114,7 @@ export function EditLabelsModal({
           )}
         </div>
 
-        <div className="cn-edit-labels-list">
+        <div className="cn-edit-labels-list" data-scrollbar="">
           {labels.map(label => {
             const rename = () => {
               if (pending || busy) return

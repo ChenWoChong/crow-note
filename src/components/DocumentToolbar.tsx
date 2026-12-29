@@ -245,7 +245,7 @@ export function DocumentToolbar({ editor, format, onImage, onFile, onHistoryVisi
         </Button>
       )}
       {menu && (
-        <div ref={panel} className="cn-popover cn-format-popover" data-panel={menu}
+        <div ref={panel} className="cn-popover cn-format-popover" data-scrollbar="" data-panel={menu}
           onClick={event => event.stopPropagation()}>
           {menu === 'insert' && <InsertMenu inCode={format?.inCode} run={run} />}
           {menu === 'overflow' && overflow.map(item => tool(item, true))}

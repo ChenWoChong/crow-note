@@ -742,6 +742,22 @@ test('带标签的短文没有多余滚动，仍能点文末空白继续写', as
   assert.equal(await body.locator('p').last().innerText(), '短文续写')
 })
 
+async function dragScrollbar(page, pane, inset, endFromTop) {
+  // The native thumb is painted asynchronously. Let both the reset and the drag
+  // reach the screen before the next mouse action or scrollTop assertion.
+  const painted = () => page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))))
+  await pane.evaluate(el => { el.scrollTop = 0 })
+  await painted()
+  const box = await pane.boundingBox()
+  const x = box.x + box.width - inset
+  await page.mouse.move(x, box.y + 14)
+  await page.mouse.down()
+  await page.mouse.move(x, box.y + endFromTop, { steps: 8 })
+  await page.mouse.up()
+  await painted()
+  assert.ok(await pane.evaluate(el => el.scrollTop > 0), `${pane} at ${inset}px from the right`)
+}
+
 test('标签和笔记目录的滚动条两侧及中心都能拖动，不触发调宽或收起', async t => {
   const labels = Array.from({ length: 30 }, (_, i) => '专题 ' + i)
   const page = await open(t, { extra: 30, first: { labels } })
@@ -752,12 +768,7 @@ test('标签和笔记目录的滚动条两侧及中心都能拖动，不触发�
     const right = box.x + box.width
     assert.ok(right <= (await edge.boundingBox()).x)
     for (const offset of [1, 6, 11]) {
-      await pane.evaluate(el => { el.scrollTop = 0 })
-      await page.mouse.move(right - offset, box.y + 14)
-      await page.mouse.down()
-      await page.mouse.move(right - offset, box.y + 104, { steps: 6 })
-      await page.mouse.up()
-      assert.ok(await pane.evaluate(el => el.scrollTop > 0))
+      await dragScrollbar(page, pane, offset, 104)
       assert.equal(await edge.getAttribute('aria-expanded'), 'true')
       assert.deepEqual(await pane.boundingBox(), box)
     }
@@ -806,12 +817,7 @@ test('正文悬停不亮滚动条，滚动和靠边显示，可拖动且不改�
   assert.ok((await gutter()).equals(idle))
   await page.mouse.move(right - 16, bounds.y + 10)
   assert.ok(!(await gutter()).equals(idle))
-  await pane.evaluate(el => { el.scrollTop = 0 })
-  await page.mouse.move(right - 2, bounds.y + 14)
-  await page.mouse.down()
-  await page.mouse.move(right - 2, bounds.y + 140, { steps: 6 })
-  await page.mouse.up()
-  assert.ok(await pane.evaluate(el => el.scrollTop > 0))
+  await dragScrollbar(page, pane, 2, 140)
   assert.equal(await width(), initial)
   assert.deepEqual(await storedNote(page), before)
 })
@@ -1081,6 +1087,8 @@ test('左下角只有一个设置入口，搜索切换分类、修改外观并�
   await footer.click()
   const dialog = page.getByRole('dialog', { name: '设置', exact: true })
   await dialog.getByText('/local/Crow Note', { exact: true }).waitFor()
+  const general = dialog.getByRole('region', { name: '常规' })
+  assert.ok(await general.evaluate(el => el.scrollHeight === el.clientHeight))
   await dialog.getByRole('button', { name: '刷新笔记库' }).click()
   await dialog.getByText('已刷新', { exact: true }).waitFor()
   const search = dialog.getByRole('searchbox', { name: '搜索设置' })
@@ -1108,6 +1116,35 @@ test('左下角只有一个设置入口，搜索切换分类、修改外观并�
   await page.keyboard.press('Escape')
   await dialog.waitFor({ state: 'hidden' })
   assert.ok(await footer.evaluate(el => el === document.activeElement))
+})
+
+test('设置滚动条随键盘焦点显示，支持翻页和拖至末项，背景位置不变', async t => {
+  const page = await open(t, { mode: 'grid', theme: 'dark', extra: 12 })
+  await page.setViewportSize({ width: 820, height: 560 })
+  await page.keyboard.press('Meta+Slash')
+  const pane = page.getByRole('region', { name: '快捷键' })
+  const color = () => pane.evaluate(el => getComputedStyle(el).getPropertyValue('--cn-scroll-thumb'))
+  const width = () => pane.locator('.cn-settings-card').first().evaluate(el => el.clientWidth)
+  const initial = await width()
+  const idle = await color()
+  await page.keyboard.press('Shift+Tab')
+  assert.ok(await pane.evaluate(el => el.matches(':focus-visible')))
+  assert.notEqual(await color(), idle)
+  await page.keyboard.press('PageDown')
+  await page.locator('.cn-settings-scroll[data-scrolling]').waitFor()
+  await page.locator('.cn-settings-scroll[data-scrolling]').waitFor({ state: 'detached' })
+  assert.ok(await pane.evaluate(el => el.scrollTop > 0))
+  assert.notEqual(await color(), idle)
+  await page.keyboard.press('Tab')
+  await pane.evaluate(el => Promise.all(el.getAnimations().map(animation => animation.finished)))
+  assert.equal(await color(), idle)
+  await dragScrollbar(page, pane, 6, (await pane.boundingBox()).height - 5)
+  await page.waitForFunction(() => {
+    const el = document.querySelector('.cn-settings-scroll')
+    return el.scrollHeight - el.scrollTop - el.clientHeight <= 1
+  })
+  assert.equal(await width(), initial)
+  assert.equal(await page.locator('.cn-main').evaluate(el => el.scrollTop), 0)
 })
 
 test('设置更换关键词时回到首组，保留输入焦点，忽略大小写和首尾空格', async t => {

@@ -36,7 +36,7 @@ export function SearchExploreView({
   )
 
   return (
-    <div className="cn-popover cn-search-explore" role="group" aria-label="筛选条件">
+    <div className="cn-popover cn-search-explore" data-scrollbar="" role="group" aria-label="筛选条件">
       <section className="cn-search-section">
         <div className="cn-search-section-header">类型</div>
         <div className="cn-search-tile-grid cn-search-types">
@@ -61,7 +61,7 @@ export function SearchExploreView({
             <Input className="cn-filter-label-input" type="text" placeholder="搜索标签" aria-label="搜索标签"
               value={filter} onChange={event => setFilter(event.target.value)} />
           ) : <div className="cn-search-section-header">标签</div>}
-          <div className="cn-search-tile-grid">
+          <div className="cn-search-tile-grid" data-scrollbar="">
             {!choices.length && <span role="status">没有匹配的标签</span>}
             {choices.map((label) => (
               <button
