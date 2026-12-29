@@ -46,6 +46,7 @@ export function useDocumentOutline(scroll: RefObject<HTMLDivElement | null>) {
   const [open, setOpen] = useState(false)
   const [folded, setFolded] = useState(new Set<HTMLElement>())
   const endTarget = useRef<HTMLElement | null>(null)
+  const destination = useRef<number | null>(null)
 
   useEffect(() => {
     const body = scroll.current
@@ -55,6 +56,8 @@ export function useDocumentOutline(scroll: RefObject<HTMLDivElement | null>) {
     let wasAtEnd = false
     const track = () => {
       if (!items.length) return
+      if (destination.current !== null && Math.abs(body.scrollTop - destination.current) > 1) return
+      destination.current = null
       const bottom = body.scrollTop + body.clientHeight >= body.scrollHeight - 2
       // Several short sections can share the final scroll position.
       if (!bottom && wasAtEnd) endTarget.current = null
@@ -63,6 +66,11 @@ export function useDocumentOutline(scroll: RefObject<HTMLDivElement | null>) {
       const index = bottom ? (selected < 0 ? items.length - 1 : selected)
         : items.findLastIndex(item => item.top <= body.scrollTop + 3)
       setActive(Math.max(0, index))
+    }
+    const resumeTracking = () => {
+      if (destination.current === null) return
+      destination.current = null
+      track()
     }
     const schedule = () => {
       if (frame) return
@@ -73,6 +81,7 @@ export function useDocumentOutline(scroll: RefObject<HTMLDivElement | null>) {
           items[i].element !== item.element || items[i].title !== item.title || items[i].level !== item.level || items[i].top !== item.top)
         if (!changed) return
         items = next
+        destination.current = null
         setSections(next)
         if (!items.length) setOpen(false)
         setFolded(previous => {
@@ -89,6 +98,8 @@ export function useDocumentOutline(scroll: RefObject<HTMLDivElement | null>) {
     mutations.observe(body, { subtree: true, childList: true, characterData: true, attributeFilter: ['data-title'] })
     body.addEventListener('load', schedule, true)
     body.addEventListener('scroll', track)
+    const interrupts = ['scrollend', 'wheel', 'pointerdown', 'touchstart', 'keydown']
+    for (const event of interrupts) body.addEventListener(event, resumeTracking)
     schedule()
     return () => {
       cancelAnimationFrame(frame)
@@ -96,6 +107,7 @@ export function useDocumentOutline(scroll: RefObject<HTMLDivElement | null>) {
       mutations.disconnect()
       body.removeEventListener('load', schedule, true)
       body.removeEventListener('scroll', track)
+      for (const event of interrupts) body.removeEventListener(event, resumeTracking)
     }
   }, [scroll])
 
@@ -122,10 +134,13 @@ export function useDocumentOutline(scroll: RefObject<HTMLDivElement | null>) {
     if (!body) return
     const end = body.scrollHeight - body.clientHeight
     endTarget.current = section.top >= end - 2 ? section.element : null
-    if (endTarget.current && body.scrollTop >= end - 2) setActive(index)
+    // Keep the chosen row selected while smooth scrolling passes other headings.
+    const top = Math.min(section.top, end)
+    destination.current = Math.abs(body.scrollTop - top) > 1 ? top : null
+    setActive(index)
     body.scrollTo({
-      top: section.top, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
+      top, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
     })
   }
-  return { sections, active, open, setOpen, folded, visible, current, fold, jump }
+  return { sections, open, setOpen, folded, visible, current, fold, jump }
 }

@@ -925,17 +925,27 @@ body,
   align-items: flex-start;
   width: 32px;
   max-height: 80%;
-  padding: 8px 0 8px 8px;
+  padding-block: 8px;
   pointer-events: auto;
+}
+.cn-outline .cn-outline-trigger[aria-expanded='true'] {
+  position: absolute;
+  pointer-events: none;
+  opacity: 0;
+}
+.cn-outline-trigger:focus-visible + .cn-outline-sheet [aria-current] {
+  outline: 2px solid var(--cn-primary);
+  outline-offset: -2px;
 }
 .cn-outline-trigger i {
   display: flex;
   align-items: center;
   width: 100%;
+  padding-left: 8px;
   height: 8px;
   min-height: 3px;
 }
-.cn-outline-trigger i::before {
+.cn-outline i::before {
   content: '';
   width: 8px;
   height: 2px;
@@ -943,24 +953,26 @@ body,
   opacity: .32;
   transition: width 120ms ease, opacity 120ms ease;
 }
-.cn-outline-trigger i:has(+ i:hover)::before,
-.cn-outline-trigger i:hover + i::before {
+.cn-outline-row:has(+ .cn-outline-row:hover) i::before,
+.cn-outline-row:hover + .cn-outline-row i::before {
   width: 16px;
   opacity: .56;
 }
-.cn-outline-trigger i:hover::before { width: 24px; opacity: .8; }
-.cn-outline-trigger i[data-active='true']::before {
-  background: var(--cn-copy);
+.cn-outline-row:is(:hover, :focus-within) i::before { width: 24px; opacity: .8; }
+.cn-outline-trigger i[data-active='true']::before,
+.cn-outline-link[aria-current] i::before {
+  background: var(--cn-primary);
   opacity: 1;
 }
-.cn-outline:has(.cn-outline-panel) .cn-outline-trigger:not(:hover, :focus-visible) i { opacity: 0; }
 
 /* The page stays still while the outline covers the left margin. Fade the
    paper at the edges so no floating card or hard cut crosses a paragraph. */
 .cn-outline-sheet {
   position: relative;
+  margin-left: 32px;
+  margin-block: var(--outline-top, auto) auto;
   display: flex;
-  max-height: min(560px, 92%);
+  max-height: min(560px, 92%, 100% - var(--outline-top, 0px), var(--outline-limit, 100%));
 }
 .cn-outline-sheet::before {
   content: '';
@@ -973,6 +985,10 @@ body,
   -webkit-backdrop-filter: blur(5px);
 }
 .cn-outline-panel {
+  /* One scrollable row includes both the outside mark and the title on paper. */
+  box-sizing: content-box;
+  margin-left: -32px;
+  padding-left: 32px;
   pointer-events: auto;
   width: min(274px, 100cqw - 52px);
   overflow: auto;
@@ -1024,6 +1040,16 @@ body,
   padding-inline-end: 8px;
   color: inherit;
   text-align: left;
+}
+.cn-outline-link i {
+  position: absolute;
+  inset: 0 100% 0 -32px;
+  display: flex;
+  align-items: center;
+  padding-left: 8px;
+}
+.cn-outline-link span {
+  display: block;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
