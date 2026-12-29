@@ -5,6 +5,7 @@ import { Button } from './ui/button'
 interface ConfirmDialogProps {
   title: string
   message: string
+  subject?: string
   confirmLabel: string
   cancelLabel?: string
   destructive?: boolean
@@ -17,6 +18,7 @@ interface ConfirmDialogProps {
 export function ConfirmDialog({
   title,
   message,
+  subject,
   confirmLabel,
   cancelLabel = '取消',
   destructive = false,
@@ -47,10 +49,15 @@ export function ConfirmDialog({
         </div>
         <div className="cn-confirm-message" id="cn-confirm-message">
           {message}
+          {subject && (
+            <div className="cn-confirm-subject" ref={el => {
+              if (el) el.tabIndex = el.scrollHeight > el.clientHeight ? 0 : -1
+            }}>{subject}</div>
+          )}
           {error && <div role="alert" className="cn-danger-text">{error}</div>}
         </div>
         <div className="cn-confirm-actions">
-          <Button variant="ghost" size="sm" disabled={busy} onClick={onCancel}>
+          <Button variant="ghost" size="sm" disabled={busy} onClick={onCancel} data-initial-focus={destructive || undefined}>
             {cancelLabel}
           </Button>
           <Button

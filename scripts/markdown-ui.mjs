@@ -1604,6 +1604,29 @@ test('标签页归档项交错时只标记对应行，保持原排序', async t 
   assert.equal(await entries.getByLabel('已归档').count(), 1)
 })
 
+test('单篇永久删除先显示不可逆说明，长标题可键盘滚动且默认聚焦取消', async t => {
+  const title = '旅行见闻'.repeat(100)
+  const page = await open(t, { mode: 'grid', trash: true, first: { title } })
+  await page.setViewportSize({ width: 820, height: 560 })
+  const card = page.locator('article[data-note-id="0"]')
+  await card.hover()
+  await card.getByRole('button', { name: '永久删除' }).click()
+  const dialog = page.getByRole('alertdialog')
+  const subject = dialog.locator('.cn-confirm-subject')
+  assert.equal(await dialog.locator('button:focus').innerText(), '取消')
+  assert.equal(await subject.innerText(), title)
+  assert.ok(await dialog.locator('.cn-confirm-message').evaluate(el =>
+    el.firstChild.textContent.includes('无法撤销') && el.scrollHeight <= el.clientHeight + 1))
+  await page.keyboard.press('Shift+Tab')
+  assert.ok(await subject.evaluate(el => document.activeElement === el && el.scrollHeight > el.clientHeight))
+  await page.keyboard.press('End')
+  await page.waitForFunction(() => document.querySelector('.cn-confirm-subject').scrollTop > 0)
+  await page.keyboard.press('Escape')
+  await dialog.waitFor({ state: 'detached' })
+  assert.equal((await storedNote(page)).title, title)
+  assert.equal(await card.locator('button:focus').getAttribute('aria-label'), '永久删除')
+})
+
 test('回收站按关键词筛选后，清空仍明示全部数量和隐藏数量，取消不改变任何笔记', async t => {
   const page = await open(t, { mode: 'grid', trash: true, extra: 1 })
   const search = page.locator('#cn-global-search-input')

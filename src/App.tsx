@@ -800,7 +800,8 @@ export default function App() {
       {pendingDeleteForever ? (
         <ConfirmDialog
           title="要永久删除笔记吗？"
-          message={`将从本地磁盘永久删除“${pendingDeleteForever.title || pendingDeleteForever.fileName}”。${cloud.url ? '同步后也会删除云端原文和历史版本。' : ''}此操作无法撤销。`}
+          subject={pendingDeleteForever.title.trim() || pendingDeleteForever.fileName}
+          message={`将从本地磁盘永久删除这篇笔记。${cloud.url ? '同步后也会删除云端原文和历史版本。' : ''}此操作无法撤销。`}
           confirmLabel="永久删除"
           destructive
           onCancel={() => setPendingDeleteForever(null)}

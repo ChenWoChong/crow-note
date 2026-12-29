@@ -2381,6 +2381,19 @@ body,
   margin-bottom: 18px;
 }
 
+.cn-confirm-subject {
+  margin-top: 12px;
+  max-height: 6lh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  color: var(--cn-text);
+  font-weight: 500;
+}
+.cn-confirm-subject:focus-visible {
+  outline: 1px solid var(--cn-primary);
+  outline-offset: -1px;
+}
+
 .cn-confirm-actions {
   display: flex;
   justify-content: flex-end;
