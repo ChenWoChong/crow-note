@@ -519,10 +519,12 @@ export default function App() {
         return `尚无带有“${route.label}”标签的笔记`
       default:
         if (split || compact) return '还没有笔记'
-        return hasContent ? '' : '在上方写下第一篇笔记'
+        return '在上方写下第一篇笔记'
     }
   }
 
+  const writingFirstNote = showComposer && hasContent && !hasSearchCriteria && !visibleNotes.length &&
+    (route.kind === 'home' || route.kind === 'search')
   const composer = showComposer && (
     <NoteComposer key={capture.id} ref={composerRef} note={capture} vault={vault}
       compact={compact && !hasContent && !busy} onExpand={() => setCompact(false)}
@@ -677,7 +679,7 @@ export default function App() {
                 onOpen={openDocument}
                 onToggle={toggleSelectNote}
               />
-            ) : visibleNotes.length === 0 ? (
+            ) : writingFirstNote ? null : visibleNotes.length === 0 ? (
               <div className="cn-empty-state">
                 <div className="cn-empty-icon" aria-hidden="true">{emptyIcon()}</div>
                 <div className="cn-empty-text" role="status" title={route.kind === 'label' ? route.label : undefined}>

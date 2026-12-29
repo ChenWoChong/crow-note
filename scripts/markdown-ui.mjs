@@ -277,6 +277,30 @@ async function emptyGrid(t) {
   return page
 }
 
+test('写第一篇时空库插图和提示一起消失，清空恢复，保存后搜索空结果仍有引导', async t => {
+  const page = await emptyGrid(t)
+  const body = page.locator('.cn-composer-frame .ProseMirror')
+  const intro = page.getByText('在上方写下第一篇笔记')
+  await body.click()
+  await page.keyboard.insertText('第一句话')
+  await page.locator('.cn-main .cn-empty-state').waitFor({ state: 'detached' })
+  await page.keyboard.press('Meta+a')
+  await page.keyboard.press('Backspace')
+  await intro.waitFor()
+  assert.ok(await page.locator('.cn-empty-crow').isVisible())
+  await page.keyboard.insertText('第一篇随记')
+  await page.keyboard.press('Meta+s')
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('crow-note:browser-workspace-v1')).notes.length === 1)
+  assert.equal(await page.locator('.cn-main .cn-empty-icon, article').count(), 0)
+  await page.keyboard.press('Meta+Enter')
+  await page.locator('article').getByText('第一篇随记').waitFor()
+  await page.keyboard.press('Meta+k')
+  await page.locator('#cn-global-search-input').fill('未命中')
+  await page.getByText('没有匹配的笔记').waitFor()
+  await page.getByRole('button', { name: '清除搜索条件' }).click()
+  await page.locator('article').getByText('第一篇随记').waitFor()
+})
+
 test('空库和短历史下滚保留输入焦点，缩窗后有溢出才收起，回顶可展开', async t => {
   const empty = await emptyGrid(t)
   const compact = await open(t, { mode: 'grid', content: '## Prerequisites', extra: 4 })
