@@ -832,6 +832,27 @@ test('左下角只有一个设置入口，搜索切换分类、修改外观并�
   assert.ok(await footer.evaluate(el => el === document.activeElement))
 })
 
+test('设置更换关键词时回到首组，保留输入焦点，忽略大小写和首尾空格', async t => {
+  const page = await open(t)
+  await page.setViewportSize({ width: 820, height: 560 })
+  await page.keyboard.press('Meta+Comma')
+  const input = page.getByRole('searchbox', { name: '搜索设置' })
+  const pane = page.getByRole('region', { name: '搜索结果' })
+  await input.fill('⌘')
+  assert.ok(await pane.evaluate(el => { el.scrollTop = el.scrollHeight; return el.scrollTop > 0 }))
+  await input.fill('Shift')
+  assert.equal(await pane.evaluate(el => el.scrollTop), 0)
+  assert.ok(await input.evaluate(el => el === document.activeElement))
+  const top = await pane.evaluate(el => { el.scrollTop = el.scrollHeight; return el.scrollTop })
+  assert.ok(top > 0)
+  await input.fill(' shift ')
+  assert.equal(await pane.evaluate(el => el.scrollTop), top)
+  await input.press('Escape')
+  assert.equal(await input.inputValue(), '')
+  await input.press('Escape')
+  await page.getByRole('dialog', { name: '设置' }).waitFor({ state: 'hidden' })
+})
+
 test('设置与快捷键使用同一个窗口，打开时不触发全局操作，关闭恢复编辑点', async t => {
   const page = await open(t)
   await page.getByText('正文段落').click()

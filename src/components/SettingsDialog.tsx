@@ -2,7 +2,7 @@ import { Switch } from '@base-ui/react/switch'
 import {
   Cloud, FolderOpen, Keyboard, RefreshCw, RotateCcw, Search, SlidersHorizontal, X,
 } from 'lucide-react'
-import { useRef, useState, type ReactNode } from 'react'
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import type { CloudSync } from '../hooks/useCloudSync'
 import { useDialogFocus } from '../hooks/useDialogFocus'
 import { providers, type Provider } from '../lib/cloud'
@@ -62,6 +62,7 @@ export function SettingsDialog({
 }: SettingsProps) {
   const dialog = useRef<HTMLDivElement>(null)
   const search = useRef<HTMLInputElement>(null)
+  const resultsPane = useRef<HTMLDivElement>(null)
   const [query, setQuery] = useState('')
   const [cloudSection, setCloudSection] = useState<CloudSection>()
   const [refreshing, setRefreshing] = useState(false)
@@ -74,6 +75,9 @@ export function SettingsDialog({
     search.current?.focus()
   }
   useDialogFocus(dialog, true, query ? clear : onClose)
+  useLayoutEffect(() => {
+    if (needle && resultsPane.current) resultsPane.current.scrollTop = 0
+  }, [needle])
 
   const refresh = async () => {
     setRefreshing(true)
@@ -245,7 +249,7 @@ export function SettingsDialog({
             )}
             <Button variant="ghost" size="icon-sm" title="关闭" aria-label="关闭" onClick={onClose}><X size={16} /></Button>
           </div>
-          <div key={needle ? 'search' : page} className="cn-settings-scroll" tabIndex={0} role="region"
+          <div ref={resultsPane} key={needle ? 'search' : page} className="cn-settings-scroll" tabIndex={0} role="region"
             aria-label={needle ? '搜索结果' : pages[page].name}>
             <div className="cn-settings-content">
               {results.map(group => (
