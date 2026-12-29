@@ -610,10 +610,11 @@ export default function App() {
           onClickCapture={preventDragClick}
           onMouseLeave={event => indexPane.leavePreview(event.relatedTarget)}
           onWheel={event => {
-            if (mainRef.current?.hasAttribute('data-selecting')) return
+            const history = mainRef.current
+            if (!history || history.hasAttribute('data-selecting')) return
             if (split || hasContent || fullscreen || busy || event.ctrlKey || (event.target as Element).closest('.cn-popover')) return
-            if (event.deltaY > 0) setCompact(true)
-            if (event.deltaY < 0 && !mainRef.current?.scrollTop && !hasSearchCriteria) setCompact(false)
+            if (event.deltaY > 0 && visibleNotes.length && history.scrollHeight > history.clientHeight) setCompact(true)
+            if (event.deltaY < 0 && !history.scrollTop && !hasSearchCriteria) setCompact(false)
           }}>
           {!split && composer && (
             <div className="cn-composer-frame">
@@ -625,7 +626,7 @@ export default function App() {
               event.currentTarget.toggleAttribute('data-scrolled', event.currentTarget.scrollTop > 0)
               if (event.currentTarget.hasAttribute('data-selecting')) return
               // Replacing a long article can reset scrollTop without a user gesture.
-              if (split || hasContent || fullscreen || busy) return
+              if (split || hasContent || fullscreen || busy || !visibleNotes.length) return
               const { scrollTop, scrollHeight, clientHeight } = event.currentTarget
               // Shrinking the editor can eliminate overflow and reset scrollTop by itself.
               if (scrollHeight > clientHeight) setCompact(scrollTop > 0 || hasSearchCriteria)

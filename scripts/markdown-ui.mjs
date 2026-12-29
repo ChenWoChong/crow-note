@@ -266,6 +266,41 @@ test('浮层修改代码语言，Esc 自动保存，重开与刷新保持一致'
   assert.equal(await label.textContent(), 'Rust')
 })
 
+async function emptyGrid(t) {
+  const page = await open(t, { mode: 'grid' })
+  await page.evaluate(() => {
+    const key = 'crow-note:browser-workspace-v1'
+    localStorage.setItem(key, JSON.stringify({ ...JSON.parse(localStorage.getItem(key)), notes: [] }))
+  })
+  await page.reload()
+  await page.getByText('在上方写下第一篇笔记').waitFor()
+  return page
+}
+
+test('空库和短历史下滚保留输入焦点，缩窗后有溢出才收起，回顶可展开', async t => {
+  const empty = await emptyGrid(t)
+  const compact = await open(t, { mode: 'grid', content: '## Prerequisites', extra: 4 })
+  for (const page of [empty, compact]) {
+    const writing = page.locator('.cn-composer-frame .ProseMirror')
+    await writing.click()
+    await page.locator('.cn-main').dispatchEvent('wheel', { deltaY: 40 })
+    await page.keyboard.insertText('仍能输入')
+    await writing.getByText('仍能输入').waitFor()
+    await page.keyboard.press('Meta+z')
+    await writing.getByText('仍能输入').waitFor({ state: 'hidden' })
+  }
+  await compact.setViewportSize({ width: 820, height: 560 })
+  const main = compact.locator('.cn-main')
+  await compact.waitForFunction(() => {
+    const el = document.querySelector('.cn-main')
+    return el.scrollHeight > el.clientHeight
+  })
+  await main.dispatchEvent('wheel', { deltaY: 40 })
+  await compact.locator('.cn-composer-collapsed').waitFor()
+  await main.dispatchEvent('wheel', { deltaY: -40 })
+  await compact.locator('.cn-composer-frame .ProseMirror').waitFor()
+})
+
 test('长卡片按需加载，首次按 End 就能看到最后一张，Home 回顶', async t => {
   const content = '## Prerequisites\n\n' + '隔行排版\n\n'.repeat(18)
   const page = await open(t, { mode: 'grid', content, extra: 118 })
