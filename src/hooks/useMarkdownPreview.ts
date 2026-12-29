@@ -30,7 +30,7 @@ export function useMarkdownPreview(note: Note, expanded: boolean, searchQuery: s
 
   // Keep full editors off the scroll path for large vaults. Retain measured
   // heights when releasing a preview so the masonry rows stay in place.
-  const hasBody = Boolean(markdown.content)
+  const hasBody = /\S/.test(markdown.content)
   useLayoutEffect(() => {
     const body = bodyRef.current
     // The keyboard can pan the inert feed behind a document. Resume with

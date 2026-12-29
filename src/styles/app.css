@@ -1917,6 +1917,22 @@ body,
 
 .cn-card-inner:empty { display: none; }
 
+.cn-card-empty {
+  padding-right: 22px;
+  color: var(--cn-text-secondary);
+  font-size: 14px;
+  line-height: 24px;
+}
+
+.cn-card-empty span {
+  display: block;
+  color: var(--cn-text-muted);
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .cn-card-title {
   margin: 0 0 8px;
   padding-right: 22px;

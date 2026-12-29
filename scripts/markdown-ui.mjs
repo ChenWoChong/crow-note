@@ -931,6 +931,32 @@ test('浮层标题与操作同排且与正文对齐，窄窗长标题可滚动�
   assert.equal(await body.innerText(), '首段切换后的另一篇')
 })
 
+test('仅有标签和空白的旧卡显示原文件名，打开不写回提示，续写后恢复真实预览', async t => {
+  const fileName = '旧笔记'.repeat(20) + '.md'
+  const second = { fileName, path: '/local/Crow Note/' + fileName, title: '', content: '  \n ', labels: ['你好'] }
+  const page = await open(t, { mode: 'grid', second })
+  const card = page.locator('article[data-note-id="1"]')
+  const name = card.getByText(fileName, { exact: true })
+  const sheet = page.locator('.cn-card-sheet')
+  const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('crow-note:browser-workspace-v1')).notes.find(n => n.id === '1'))
+  const original = await saved()
+  assert.ok(await name.evaluate(el => el.scrollWidth > el.clientWidth))
+  await name.click()
+  await sheet.locator('.ProseMirror:focus').waitFor()
+  assert.equal(await sheet.locator('textarea').inputValue(), '')
+  await page.keyboard.press('Escape')
+  await sheet.waitFor({ state: 'detached' })
+  assert.deepEqual(await saved(), original)
+  await name.click()
+  await sheet.locator('.ProseMirror:focus').waitFor()
+  await page.keyboard.insertText('接着写')
+  await page.keyboard.press('Escape')
+  await card.getByText('接着写').waitFor()
+  assert.equal(await card.locator('.cn-card-empty').count(), 0)
+  assert.equal((await saved()).fileName, fileName)
+  assert.equal((await saved()).path, original.path)
+})
+
 test('短卡补标题和标签后首行仍完整可见，标题变长也不挤掉正文或移动相邻卡', async t => {
   const labels = ['你好', '排版精选 10']
   const page = await open(t, { mode: 'grid', first: { labels }, second: { title: '', content: '史蒂芬森' } })

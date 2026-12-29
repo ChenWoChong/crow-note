@@ -213,11 +213,16 @@ export const NoteCard = memo(function NoteCard({
       )}
 
       <div className="cn-card-inner">
-        {note.title ? (
+        {note.title.trim() ? (
           <h3 className="cn-card-title" title={note.title}>
             {highlightText(note.title, searchQuery)}
           </h3>
-        ) : null}
+        ) : !hasBody && !markdown.images.length && (
+          <div className="cn-card-empty">
+            空白笔记
+            <span title={note.fileName}>{note.fileName}</span>
+          </div>
+        )}
 
         {hasBody ? (
           <div className="cn-card-body" ref={bodyRef}>
