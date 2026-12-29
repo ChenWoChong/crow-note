@@ -14,6 +14,7 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
     title: '导航',
     items: [
       { keys: '↑ / ↓ / Home / End', desc: '在侧栏、目录、卡片或菜单中定位' },
+      { keys: '↓ / ↑', desc: '从搜索框转到第一条或最后一条结果' },
       { keys: 'j / k', desc: '转到下一条或上一条笔记' },
       { keys: 'Enter', desc: '打开卡片或列表文档' },
       { keys: 'Shift + j / k', desc: '默认排序下调整分区内的笔记顺序' },

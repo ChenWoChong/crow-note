@@ -343,6 +343,34 @@ test('卡片标签排在链接下方，与无文字的收展箭头对齐', async
   assert.match(page.url(), /#label\//)
 })
 
+test('搜索框上下键进入末条或首条，保留组词、组合键与空结果输入', async t => {
+  for (const mode of ['grid', 'split']) {
+    const page = await open(t, { mode, second: { title: '数据手记' } })
+    const search = page.locator('#cn-global-search-input')
+    const focused = id => page.waitForFunction(value => document.activeElement.closest('[data-note-id]')?.dataset.noteId === value, id)
+    await page.keyboard.press('Meta+k')
+    await search.fill('无此结果')
+    await search.press('ArrowDown')
+    assert.ok(await search.evaluate(el => document.activeElement === el))
+    await search.fill('数据')
+    await search.press('Shift+ArrowUp')
+    await search.dispatchEvent('keydown', { key: 'ArrowDown', isComposing: true })
+    assert.ok(await search.evaluate(el => document.activeElement === el))
+    await search.press('ArrowUp')
+    await focused('1')
+    await page.keyboard.press('Meta+k')
+    await page.locator('#cn-global-search-input:focus').waitFor()
+    await search.press('ArrowDown')
+    await focused('0')
+    await page.keyboard.press('ArrowDown')
+    await focused('1')
+    await page.keyboard.press('Enter')
+    const editor = page.locator(mode === 'grid' ? '.cn-card-sheet' : '.cn-reader')
+    await editor.getByText('切换后的另一篇').waitFor()
+    assert.equal(await search.inputValue(), '数据')
+  }
+})
+
 test('卡片与筛选菜单打开时快捷键不切换背景，Esc 后恢复全局命令', async t => {
   const page = await open(t, { mode: 'grid' })
   const card = page.locator('article[data-note-id="0"]')

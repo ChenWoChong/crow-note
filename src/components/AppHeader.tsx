@@ -49,6 +49,7 @@ interface AppHeaderProps {
   onQueryChange: (patch: Partial<NoteQuery>) => void
   onEnterSearch: () => void
   onExitSearch: () => void
+  onFocusResult?: (edge: 'first' | 'last') => void
   viewMode: WorkspaceView
   onViewChange: (view: WorkspaceView) => void
   onLeaveHeader: (target: EventTarget | null) => void
@@ -98,6 +99,7 @@ export function AppHeader({
   onQueryChange,
   onEnterSearch,
   onExitSearch,
+  onFocusResult,
   viewMode,
   onViewChange,
   onLeaveHeader,
@@ -263,10 +265,15 @@ export function AppHeader({
               value={query.text}
               onChange={(event) => onQueryChange({ text: event.target.value })}
               onKeyDown={(event) => {
-                if (event.key === 'Escape' && !isComposing(event.nativeEvent)) {
+                if (isComposing(event.nativeEvent)) return
+                if (event.key === 'Escape') {
                   event.stopPropagation()
                   onExitSearch()
                   searchInputRef.current?.blur()
+                } else if (onFocusResult && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey &&
+                  (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
+                  event.preventDefault()
+                  onFocusResult(event.key === 'ArrowDown' ? 'first' : 'last')
                 }
               }}
             />

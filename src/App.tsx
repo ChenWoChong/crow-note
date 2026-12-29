@@ -569,6 +569,9 @@ export default function App() {
         onQueryChange={updateQuery}
         onEnterSearch={enterSearchMode}
         onExitSearch={exitSearchMode}
+        onFocusResult={hasSearchCriteria && visibleNotes.length && !loading && !busy
+          ? edge => setFocusedNoteId(visibleNotes[edge === 'first' ? 0 : visibleNotes.length - 1].id)
+          : undefined}
         viewMode={viewMode}
         onViewChange={changeView}
         sort={sort}
