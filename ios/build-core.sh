@@ -4,10 +4,11 @@ set -euo pipefail
 # Xcode launched from Finder does not inherit the shell's Node and Rust paths.
 export PATH="$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
 cd "$SRCROOT/.."
-case "$PLATFORM_NAME" in
-  iphonesimulator) target=aarch64-apple-ios-sim ;;
-  iphoneos) target=aarch64-apple-ios ;;
-  *) echo "error: Unsupported platform $PLATFORM_NAME"; exit 1 ;;
+case "$PLATFORM_NAME-$ARCHS" in
+  iphonesimulator-arm64) target=aarch64-apple-ios-sim ;;
+  iphonesimulator-x86_64) target=x86_64-apple-ios ;;
+  iphoneos-arm64) target=aarch64-apple-ios ;;
+  *) echo "error: Unsupported platform $PLATFORM_NAME ($ARCHS)"; exit 1 ;;
 esac
 
 if ! rustup target list --installed | grep -qx "$target"; then

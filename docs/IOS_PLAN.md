@@ -6,7 +6,7 @@
 
 ## 运行
 
-准备 Apple Silicon Mac、Xcode、iOS 模拟器、Node.js、npm、Rust 和 rustup。从仓库根目录执行 `npm install`。最低系统 iOS 17。首次构建通过 rustup 补齐对应的 arm64 编译目标。
+准备 Mac、Xcode、兼容本机的 iOS 模拟器、Node.js、npm、Rust 和 rustup。从仓库根目录执行 `npm install`。最低系统 iOS 17。模拟器使用本机架构，在 Apple Silicon 上构建 arm64，在 Intel 上构建 x86_64。真机仍使用 arm64。首次构建通过 rustup 补齐对应的编译目标。
 
 | 目的 | 操作 |
 | --- | --- |

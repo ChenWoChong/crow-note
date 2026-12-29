@@ -25,7 +25,9 @@ xcrun simctl bootstatus "$device" -b
 mkdir -p ios/build
 result="$PWD/ios/build/Acceptance-$(date +%Y%m%d-%H%M%S).xcresult"
 echo "测试结果与截图保存在 $result"
+# Keep the signed runner in Xcode's DerivedData. A simulator installing
+# directly from a protected Documents checkout can stall copying the app.
 xcodebuild -project ios/CrowNote.xcodeproj -scheme CrowNote -configuration Debug \
-  -destination "platform=iOS Simulator,id=$device" -derivedDataPath "$PWD/ios/build" \
+  -destination "platform=iOS Simulator,id=$device" COPY_PHASE_STRIP=NO \
   -resultBundlePath "$result" -parallel-testing-enabled NO \
   -test-timeouts-enabled YES -default-test-execution-time-allowance 90 test

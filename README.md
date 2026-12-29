@@ -33,7 +33,7 @@ Crow Note 是一款本地优先的 Markdown 笔记应用。**在 Mac 上，用�
 
 ## 从源码运行
 
-在仓库根目录用 `npm install` 安装依赖。前端使用 Node.js 和 npm，原生应用还需要 Rust 和 macOS 开发工具。iPhone 构建需 Apple Silicon Mac、完整 Xcode 及 iOS 模拟器，支持 iOS 17 及以上版本。
+在仓库根目录用 `npm install` 安装依赖。前端使用 Node.js 和 npm，原生应用还需要 Rust 和 macOS 开发工具。iPhone 构建需完整 Xcode 及兼容本机架构的 iOS 模拟器，支持 iOS 17 及以上版本。
 
 | 目的 | 命令 |
 | --- | --- |
