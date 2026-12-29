@@ -1,5 +1,15 @@
 import type { NoteFields, SaveNotePayload } from '../types/note'
 
+export function sameItems(a: string[], b: string[]) {
+  return a === b || (a.length === b.length && a.every((item, i) => item === b[i]))
+}
+
+export function sameMetadata(a: NoteFields, b: NoteFields) {
+  return a.color === b.color && a.pinned === b.pinned && a.archived === b.archived &&
+    a.trashed === b.trashed && a.reminder === b.reminder && a.isChecklist === b.isChecklist &&
+    sameItems(a.labels, b.labels) && sameItems(a.images, b.images)
+}
+
 // Project explicitly: a full note or a persisted draft carries extra runtime fields.
 export function noteFields(note: NoteFields, patch: Partial<NoteFields> = {}): NoteFields {
   return {

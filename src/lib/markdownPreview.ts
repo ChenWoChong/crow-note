@@ -1,0 +1,183 @@
+import { markdownParser, pairUnderlineHtmlNodes, taskOffset, type Block, type MdAstNode } from './markdownIndex.ts'
+
+export const previewCharacters = 2048
+
+interface LinkPreview {
+  url: string
+  host: string
+  display: string
+}
+
+type Definitions = Map<string, Extract<Block, { type: 'definition' }>>
+
+function definitionsOf(blocks: readonly Block[]) {
+  const definitions: Definitions = new Map()
+  function visit(node: Block) {
+    if (node.type === 'definition' && !definitions.has(node.identifier)) definitions.set(node.identifier, node)
+    else if ('children' in node) node.children.forEach(visit)
+  }
+  blocks.forEach(visit)
+  return definitions
+}
+
+// Count unique navigable URLs in the entire note but keep only the three
+// visible rows. Image targets, unused definitions and code are not links.
+function summarizeLinks(title: string, content: string, blocks: Block[], definitions: Definitions) {
+  const seen = new Set<string>()
+  const links: LinkPreview[] = []
+  function add(raw: string | undefined) {
+    if (!raw || !/^https?:\/\//i.test(raw)) return
+    const url = raw.replace(/[.,;!?]+$/, '')
+    if (seen.has(url)) return
+    try {
+      const { hostname, pathname } = new URL(url)
+      seen.add(url)
+      if (links.length < 3) links.push({ url, host: hostname, display: (hostname + (pathname === '/' ? '' : pathname)).slice(0, 48) })
+    } catch {
+      // Ignore malformed URLs.
+    }
+  }
+  function visit(node: Block) {
+    if (node.type === 'text') node.value.match(/https?:\/\/[^\s)>"'\]\x60]+/gi)?.forEach(add)
+    else if (node.type === 'link') add(node.url)
+    else if (node.type === 'linkReference') add(definitions.get(node.identifier)?.url)
+    else if ('children' in node) node.children.forEach(visit)
+  }
+  if (/https?:\/\//i.test(title)) markdownParser.parse(title).children.forEach(visit)
+  if (/https?:\/\//i.test(content)) blocks.forEach(visit)
+  return { linkCount: seen.size, links }
+}
+
+export interface PreviewNode extends MdAstNode {
+  children?: PreviewNode[]
+  title?: string | null
+  depth?: number
+  lang?: string | null
+  start?: number
+  spread?: boolean
+  checked?: boolean
+  offset?: number
+  end?: number
+}
+
+export interface MarkdownPreview {
+  blocks: PreviewNode[]
+  clipped: boolean
+  links: LinkPreview[]
+  linkCount: number
+}
+
+export function toggleMarker(content: string, offset: number) {
+  if (!/^\[[ xX]\]$/.test(content.slice(offset - 1, offset + 2))) return content
+  return content.slice(0, offset) + (content[offset] === ' ' ? 'x' : ' ') + content.slice(offset + 1)
+}
+
+// A checkbox edit changes one ASCII character. Verify the entire input
+// before keeping its other nodes (and the focused control) mounted.
+export function updatedPreview(preview: MarkdownPreview, before: string, after: string) {
+  if (before === after) return preview
+  if (before.length !== after.length) return
+  let changed = false
+  function update(node: PreviewNode): PreviewNode {
+    if (changed) return node
+    if (node.type === 'listItem' && node.offset != null && before[node.offset] !== after[node.offset] &&
+      toggleMarker(before, node.offset) === after) {
+      changed = true
+      return { ...node, checked: after[node.offset] !== ' ' }
+    }
+    if (!node.children) return node
+    const children = node.children.map(update)
+    return changed ? { ...node, children } : node
+  }
+  const blocks = preview.blocks.map(update)
+  if (changed) return { ...preview, blocks }
+}
+
+// Parse first. A definition after the cutoff can resolve an image or link on
+// the first line. Only a bounded projection crosses the worker boundary.
+export function markdownPreview({ title, content }: { title: string, content: string }, fullBlock?: number,
+  tree = markdownParser.parse(content)): MarkdownPreview {
+  const definitions = content.includes(']:') ? definitionsOf(tree.children) : new Map()
+  const summary = fullBlock == null
+    ? summarizeLinks(title, content, tree.children, definitions) : { links: [], linkCount: 0 }
+  let remaining = fullBlock == null ? previewCharacters : Infinity
+  let nodes = fullBlock == null ? 180 : Infinity
+  let lines = fullBlock == null ? 20 : Infinity
+  let clipped = false
+
+  function project(node: Block): PreviewNode {
+    const offset = node.position?.start.offset
+    let result: PreviewNode = { type: node.type }
+    if ('value' in node) {
+      let value = node.value
+      if (value.length > remaining) {
+        value = value.slice(0, remaining).replace(/[\uD800-\uDBFF]$/, '')
+        clipped = true
+      }
+      if (node.type === 'code') {
+        const parts = value.split('\n')
+        if (parts.length > lines) {
+          value = parts.slice(0, lines).join('\n')
+          clipped = true
+        }
+        lines -= parts.length
+        result.lang = node.lang
+        result.offset = offset
+      }
+      result.value = value
+      remaining -= value.length
+    }
+    if (node.type === 'table') {
+      result.offset = offset
+      result.end = node.position?.end.offset
+    }
+    if (node.type === 'paragraph' || node.type === 'heading' || node.type === 'tableRow') lines--
+    if (node.type === 'heading') result.depth = node.depth
+    if (node.type === 'list') {
+      result.spread = !!node.spread
+      if (node.ordered) result.start = node.start ?? 1
+    }
+    if (node.type === 'listItem') {
+      const index = taskOffset(content, node)
+      if (index != null) {
+        result.checked = content[index] !== ' '
+        result.offset = index
+      }
+    }
+    if (node.type === 'image' || node.type === 'imageReference' || node.type === 'link' || node.type === 'linkReference') {
+      const target = 'url' in node ? node : definitions.get(node.identifier)
+      result = { type: 'alt' in node ? 'image' : 'link', url: target?.url, title: target?.title }
+      if ('alt' in node) result.alt = node.alt ?? ''
+    }
+    if ('children' in node) result.children = children(node.children)
+    return result
+  }
+
+  function children(input: readonly Block[]) {
+    const output: PreviewNode[] = []
+    for (const node of input) {
+      if (node.type === 'definition') continue
+      if (nodes-- <= 0 || remaining <= 0 || (lines <= 0 && /^(paragraph|heading|code|tableRow)$/.test(node.type))) {
+        clipped = true
+        break
+      }
+      output.push(project(node))
+    }
+    return output
+  }
+
+  // Copying a clipped table or fence only materializes that block in full.
+  function find(input: readonly Block[]): PreviewNode[] {
+    for (const node of input) {
+      if (node.position?.start.offset === fullBlock && (node.type === 'code' || node.type === 'table')) return [project(node)]
+      if ('children' in node) {
+        const nested = find(node.children)
+        if (nested.length) return nested
+      }
+    }
+    return []
+  }
+  const blocks = fullBlock == null ? children(tree.children) : find(tree.children)
+  pairUnderlineHtmlNodes({ type: 'root', children: blocks })
+  return { blocks, clipped, ...summary }
+}

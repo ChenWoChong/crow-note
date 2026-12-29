@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { createNoteReader } from '../lib/noteReader'
+import { useDirectory } from './useDirectory'
+import { useCatalogSearch } from './useCatalogSearch'
 import { useCloudSync } from './useCloudSync'
 import { useRecovery } from './useRecovery'
 import { APP_SLUG } from '../lib/brand'
-import { includeLabels, replaceNote, undoChange, type NoteChange } from '../lib/workspace'
-import { savePayload } from '../lib/notePayload'
-import { EMPTY_QUERY, queryNotes, sortNotes, type CardSlot, type NoteQuery, type NoteSort } from '../lib/noteQuery'
+import { includeLabels, replaceNotes, undoChange, type NoteChange, type UndoReceipt } from '../lib/workspace'
+import { sameItems, savePayload } from '../lib/notePayload'
+import { EMPTY_QUERY, moveOrders, queryNotes, sortNotes, type CardSlot, type NoteQuery, type NoteSort } from '../lib/noteQuery'
 import { parseHashRoute, toHashRoute } from '../lib/notes'
 import { managedLink } from '../lib/markdownIndex'
 import {
@@ -17,6 +20,10 @@ import {
   getDefaultVaultPath,
   getPhoneVault,
   loadWorkspace as loadWorkspaceApi,
+  loadCatalog,
+  refreshCatalog,
+  readNotes,
+  searchCatalog,
   pickVaultFolder,
   renameLabel as renameLabelApi,
   saveNote,
@@ -26,7 +33,9 @@ import {
 } from '../lib/tauri'
 import type {
   Note,
-  NoteWorkspace,
+  NoteCatalog,
+  NoteEntry,
+  CatalogNote,
   AppRoute,
   AppToast,
   SaveNotePayload,
@@ -34,16 +43,16 @@ import type {
 } from '../types/note'
 
 export interface NoteSelection {
-  notes: Note[]
+  notes: NoteEntry[]
   pinned: boolean
   archived: boolean
   color: string | null
   labelCounts: ReadonlyMap<string, number>
 }
 
-type Target = Note | NoteSelection
+type Target = NoteEntry | NoteSelection
 const EMPTY_SELECTION: ReadonlySet<string> = new Set()
-const EMPTY = { notes: [] as Note[], labels: [] as string[] }
+const EMPTY = { notes: [] as NoteEntry[], labels: [] as string[] }
 const LAST_VAULT_KEY = `${APP_SLUG}:last-vault`
 const THEME_KEY = `${APP_SLUG}:theme`
 const VIEW_KEY = `${APP_SLUG}:view`
@@ -60,26 +69,27 @@ function loadInitialView(): WorkspaceView {
   return stored === 'split' ? 'split' : 'grid'
 }
 
-async function readWorkspace(target?: string, phoneLibrary?: 'demo' | 'device'): Promise<NoteWorkspace> {
-  if (target) return loadWorkspaceApi(target)
-  if (phoneLibrary) return loadWorkspaceApi(await getPhoneVault(phoneLibrary))
+async function readWorkspace(target?: string, phoneLibrary?: 'demo' | 'device', check = false): Promise<NoteCatalog> {
+  if (phoneLibrary) return loadWorkspaceApi(target ?? await getPhoneVault(phoneLibrary))
+  if (target) return loadCatalog(target, check)
   const remembered = localStorage.getItem(LAST_VAULT_KEY)
   if (remembered) {
     try {
-      return await loadWorkspaceApi(remembered)
+      return await loadCatalog(remembered, check)
     } catch {
       if (localStorage.getItem(LAST_VAULT_KEY) === remembered) localStorage.removeItem(LAST_VAULT_KEY)
     }
   }
-  return loadWorkspaceApi(await getDefaultVault())
+  return loadCatalog(await getDefaultVault(), check)
 }
 
 export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
-  const [snapshot, setSnapshot] = useState({ data: null as NoteWorkspace | null, session: 0 })
+  const [snapshot, setSnapshot] = useState({ data: null as NoteCatalog | null, catalog: null as NoteCatalog | null, session: 0 })
   const latest = useRef(snapshot)
   const { data, session } = snapshot
   const vaultPath = data?.vaultPath ?? null
   const { notes, labels } = data ?? EMPTY
+  const reader = useMemo(() => createNoteReader(entries => readNotes(vaultPath!, entries)), [vaultPath])
   const [defaultVaultPath, setDefaultVaultPath] = useState<string | null>(null)
   const [route, setRouteState] = useState<AppRoute>(() => parseHashRoute(window.location.hash))
   const lastNonSearchRouteRef = useRef<AppRoute>(
@@ -97,11 +107,13 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
     setLayoutScope({ session, viewMode, route, query, sort })
     setLayout(new Map())
   }
+  const search = useCatalogSearch(snapshot.catalog, reader, query, searchCatalog)
+  const { details: titleOrder } = useDirectory(sort === 'title' ? notes : null, reader, false)
   const results = useMemo(() => {
     const grid = !phoneLibrary && viewMode === 'grid'
     const listed = grid && captureId ? notes.filter(note => note.id !== captureId) : notes
-    return queryNotes(listed, route, query, sort, grid ? layout : undefined)
-  }, [notes, route, query, sort, phoneLibrary, viewMode, captureId, layout])
+    return queryNotes(listed, route, query, sort, grid ? layout : undefined, search.matches, titleOrder)
+  }, [notes, route, query, sort, phoneLibrary, viewMode, captureId, layout, search.matches, titleOrder])
   const { visibleNotes } = results
   const [theme, setTheme] = useState<ThemeMode>(loadInitialTheme)
   const [selectedIds, setSelectedIds] = useState(EMPTY_SELECTION)
@@ -114,7 +126,7 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
 
   // Merge concurrent completions against the last published snapshot, even before React renders it.
   const currentWorkspace = useCallback(() => latest.current.session === session ? latest.current.data : null, [session])
-  const publish = useCallback((next: NoteWorkspace) => {
+  const publish = useCallback((next: NoteCatalog, reloaded = false) => {
     const previous = latest.current
     const switched = next.vaultPath !== previous.data?.vaultPath
     if (switched) {
@@ -124,6 +136,7 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
     }
     latest.current = {
       data: previous.data?.notes === next.notes ? next : { ...next, notes: sortNotes(next.notes) },
+      catalog: next.indexed ? (reloaded ? next : previous.catalog) : null,
       session: switched ? previous.session + 1 : previous.session,
     }
     setSnapshot(latest.current)
@@ -140,30 +153,50 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
     }, 5500)
   }, [session])
 
-  const reloadNotes = useCallback(async (path: string, canPublish: () => boolean = () => true) => {
+  const reloadNotes = useCallback(async (path: string, canPublish: () => boolean = () => true, paths?: string[]) => {
     let current = currentWorkspace()
-    let workspace: NoteWorkspace
+    let workspace: NoteCatalog
     // A save can finish between requesting the snapshot and receiving it.
     // Never publish the older copy over its receipt or over a new input.
     for (;;) {
       if (path !== current?.vaultPath) return
-      workspace = await loadWorkspaceApi(path)
+      const entries = current.indexed && paths && await refreshCatalog(path, paths)
+      workspace = entries ? {
+        ...current,
+        notes: replaceNotes(current.notes, entries),
+        labels: includeLabels(current.labels, entries.flatMap(note => note.labels)),
+      } : await readWorkspace(path, phoneLibrary, true)
       if (!canPublish()) return
       if (current === currentWorkspace()) break
       current = currentWorkspace()
     }
     // Only editors whose source changed outside this window need new content.
-    const known = new Map(current.notes.map(n => [n.id, n.revision]))
-    const changed = workspace.notes.filter(n => known.has(n.id) && n.revision !== known.get(n.id))
+    const known = new Map(current.notes.map(n => [n.path, n]))
+    const changed: string[] = []
+    for (const [i, note] of workspace.notes.entries()) {
+      const previous = known.get(note.path)
+      if (note === previous || !previous) continue
+      if (previous.id !== note.id || previous.revision !== note.revision) changed.push(note.id)
+      else if (!('content' in note)) {
+        if ('content' in previous) reader.remember(note, previous)
+        else workspace.notes[i] = previous
+      }
+    }
     if (changed.length) setExternalEdits(previous => {
       const next = new Map(previous)
-      for (const note of changed) next.set(note.id, (next.get(note.id) ?? 0) + 1)
+      for (const id of changed) next.set(id, (next.get(id) ?? 0) + 1)
       return next
     })
-    publish(workspace)
-  }, [currentWorkspace, publish])
+    if (workspace.indexed && !current.cached && current.indexed &&
+      sameItems(workspace.labels, current.labels) &&
+      workspace.notes.length === current.notes.length && workspace.notes.every((note, i) => note === current.notes[i])) return
+    publish(workspace, true)
+  }, [currentWorkspace, publish, reader, phoneLibrary])
   const cloud = useCloudSync(phoneLibrary === 'demo' ? null : cloudApi, vaultPath, reloadNotes, showToast, !!phoneLibrary)
-  const { localChange } = cloud
+  const { localChange, checkFiles } = cloud
+  useEffect(() => {
+    if (snapshot.catalog?.cached) checkFiles()
+  }, [snapshot.catalog, checkFiles])
 
   const dismissToast = useCallback(() => {
     if (latest.current.session !== session) return
@@ -227,14 +260,14 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
     localStorage.setItem(VIEW_KEY, viewMode)
   }, [viewMode])
 
-  const loadRequest = useRef<Promise<NoteWorkspace> | null>(null)
+  const loadRequest = useRef<Promise<NoteCatalog> | null>(null)
   const loadWorkspace = useCallback(async (target?: string, refresh = false) => {
-    const request = readWorkspace(target, phoneLibrary)
+    const request = readWorkspace(target, phoneLibrary, refresh)
     loadRequest.current = request
     try {
       const workspace = await request
       if (request !== loadRequest.current) return false
-      publish(workspace)
+      publish(workspace, true)
       localStorage.setItem(LAST_VAULT_KEY, workspace.vaultPath)
       return true
     } catch (err) {
@@ -285,20 +318,14 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
     }
   }, [loadWorkspace, showToast])
 
-  const upsertNote = useCallback(
-    async (note: SaveNotePayload, patch?: Partial<SaveNotePayload>,
+  const writeNote = useCallback(
+    async (note: SaveNotePayload | CatalogNote, patch?: Partial<SaveNotePayload>,
       onFailure?: (message: string) => void): Promise<Note | null> => {
       if (!vaultPath) return null
       try {
-        const saved = await saveNote(vaultPath, savePayload(note, patch))
-        localChange()
-        const current = currentWorkspace()
-        if (current) publish({
-          ...current,
-          notes: replaceNote(current.notes, saved),
-          labels: includeLabels(current.labels, saved.labels),
-        })
-        return saved
+        const original = 'content' in note ? note : await reader.read(note)
+        if (!currentWorkspace()) return null
+        return await saveNote(vaultPath, savePayload(original, patch))
       } catch (err) {
         if (!currentWorkspace()) return null
         console.error(err)
@@ -309,32 +336,62 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
         return null
       }
     },
-    [currentWorkspace, localChange, publish, vaultPath],
+    [currentWorkspace, vaultPath, reader],
   )
 
+  const applyWrites = useCallback((saved: Note[]) => {
+    const current = currentWorkspace()
+    if (!current || !saved.length) return
+    localChange(...(current.indexed ? saved.map(note => note.path) : []))
+    publish({
+      ...current,
+      notes: replaceNotes(current.notes, saved),
+      labels: includeLabels(current.labels, saved.flatMap(note => note.labels)),
+    })
+  }, [currentWorkspace, localChange, publish])
+
+  const upsertNote = useCallback(async (...args: Parameters<typeof writeNote>) => {
+    const saved = await writeNote(...args)
+    if (saved) applyWrites([saved])
+    return saved
+  }, [writeNote, applyWrites])
+
+  // Keep multi-select, ordering and undo on the same bounded write path.
+  // Only metadata is needed to compare and undo a successful batch.
+  const writeChanges = useCallback(async (changes: Map<NoteEntry, Partial<SaveNotePayload>>) => {
+    const tasks = [...changes]
+    const applied: { before: NoteEntry, saved: UndoReceipt }[] = []
+    const failed = new Set<string>()
+    for (let i = 0; i < tasks.length && currentWorkspace(); i += 16) {
+      const group = tasks.slice(i, i + 16)
+      const receipts = await Promise.all(group.map(([before, patch]) => writeNote(before, patch)))
+      receipts.forEach((receipt, j) => {
+        const [before] = group[j]
+        if (!receipt) return failed.add(before.id)
+        const { id, path, createdAt, pinned, archived, trashed, labels, color } = receipt
+        applied.push({ before, saved: { id, path, createdAt, pinned, archived, trashed, labels, color } })
+      })
+      applyWrites(receipts.filter(note => note != null))
+    }
+    return { applied, failed }
+  }, [writeNote, currentWorkspace, applyWrites])
+
   const recovery = useRecovery(phoneLibrary && vaultPath ? `ios-${phoneLibrary}` : vaultPath,
-    currentWorkspace, upsertNote, showToast)
+    currentWorkspace, upsertNote, showToast, reader)
 
   async function moveNoteOrder(id: string, direction: -1 | 1) {
     if (route.kind === 'trash' || sort !== 'default') return
     const section = [results.pinnedNotes, results.otherNotes, results.archivedSearchNotes]
       .find(group => group.some(note => note.id === id))
     if (!section) return
-    const from = section.findIndex(note => note.id === id)
-    const to = from + direction
-    if (!section[to]) return
+    const orders = moveOrders(section, section.findIndex(note => note.id === id), direction)
+    if (!orders.size) return
     setLayout(new Map())
-    const ordered = [...section]
-    ordered[from] = section[to]
-    ordered[to] = section[from]
-    await Promise.all(ordered.map((note, index) => {
-      const order = (index + 1) * 100
-      return note.order === order ? null : upsertNote(note, { order })
-    }))
+    await writeChanges(new Map([...orders].map(([note, order]) => [note, { order }])))
   }
 
   const restoreFromTrash = useCallback(
-    async (note: Note) => {
+    async (note: NoteEntry) => {
       const saved = await upsertNote(note, { trashed: false })
       if (saved) showToast('已还原')
     },
@@ -342,7 +399,7 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
   )
 
   const deleteForever = useCallback(
-    async (note: Note) => {
+    async (note: NoteEntry) => {
       if (!vaultPath) return
       try {
         await deleteNoteForever(vaultPath, note)
@@ -360,7 +417,7 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
     [currentWorkspace, localChange, publish, showToast, vaultPath],
   )
 
-  const emptyTrash = useCallback(async (targets: Note[]) => {
+  const emptyTrash = useCallback(async (targets: NoteEntry[]) => {
     if (!vaultPath) return
     try {
       await emptyTrashApi(vaultPath, targets)
@@ -397,7 +454,8 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
       : await deleteLabelApi(before.vaultPath, name)
     localChange()
     if (!currentWorkspace()) return
-    publish(workspace)
+    if (before.indexed) await reloadNotes(before.vaultPath)
+    else publish(workspace)
     if (route.kind === 'label' && route.label === name) {
       setRoute(clean ? { kind: 'label', label: clean } : { kind: 'home' })
     }
@@ -419,7 +477,7 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
     }
   }
 
-  const selectable = useCallback((note: Note) => !note.trashed, [])
+  const selectable = useCallback((note: NoteEntry) => !note.trashed, [])
   const selected = selectedIds.size ? visibleNotes.filter(note => selectedIds.has(note.id) && selectable(note)) : []
   if (selected.length < selectedIds.size) setSelectedIds(new Set(selected.map(note => note.id)))
   const labelCounts = new Map<string, number>()
@@ -435,10 +493,10 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
   }
 
   const clearSelection = useCallback(() => setSelectedIds(EMPTY_SELECTION), [])
-  const selectOnly = useCallback((note: Note) => {
+  const selectOnly = useCallback((note: NoteEntry) => {
     if (selectable(note)) setSelectedIds(new Set([note.id]))
   }, [selectable])
-  const toggleSelectNote = useCallback((note: Note) => {
+  const toggleSelectNote = useCallback((note: NoteEntry) => {
     if (!selectable(note)) return
     setSelectedIds(previous => {
       const next = new Set(previous)
@@ -458,43 +516,41 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
   }
 
   const changeNotes = useCallback(async (
-    target: Target, patch: NoteChange | ((note: Note) => NoteChange | null), message?: string,
+    target: Target, patch: NoteChange | ((note: NoteEntry) => NoteChange | null), message?: string,
     keepSelection = false,
   ) => {
     const batch = 'notes' in target
     const targets = batch ? target.notes : [target]
     if (!targets.length || targets.some(note => note.trashed)) return
-    const results = await Promise.all(targets.map(async before => {
-      const change = typeof patch === 'function' ? patch(before) : patch
-      if (!change) return undefined // Already labeled. Skip both writing and undo.
-      const saved = await upsertNote(before, change)
-      return saved && { before, saved }
-    }))
+    const changes = new Map<NoteEntry, NoteChange>()
+    for (const note of targets) {
+      const change = typeof patch === 'function' ? patch(note) : patch
+      if (change) changes.set(note, change)
+    }
+    const { applied, failed } = await writeChanges(changes)
     if (!currentWorkspace()) return
-    const applied = results.filter(result => result != null)
-    const failed = results.filter(result => result === null).length
-    if (batch && (!keepSelection || failed)) {
+    if (batch && (!keepSelection || failed.size)) {
       setSelectedIds(previous => {
         const remaining = new Set(previous)
-        targets.forEach((note, index) => {
-          if (results[index] !== null) remaining.delete(note.id)
-        })
+        for (const note of targets) if (!failed.has(note.id)) remaining.delete(note.id)
         return remaining
       })
     }
     if (!message || (!batch && !applied.length)) return
     const undo = () => {
       const byPath = new Map(currentWorkspace()?.notes.map(note => [note.path, note]))
+      const revert = new Map<NoteEntry, NoteChange>()
       for (const { before, saved } of applied) {
         const current = byPath.get(saved.path)
         if (!current) continue
         const patch = undoChange(before, saved, current)
-        if (patch) void upsertNote(current, patch)
+        if (patch) revert.set(current, patch)
       }
+      void writeChanges(revert)
     }
-    showToast(failed ? `已更新 ${applied.length} 条，${failed} 条失败并保留选中` : message,
+    showToast(failed.size ? `已更新 ${applied.length} 条，${failed.size} 条失败并保留选中` : message,
       applied.length ? undo : undefined)
-  }, [currentWorkspace, showToast, upsertNote])
+  }, [currentWorkspace, showToast, writeChanges])
 
   const togglePin = useCallback((target: Target) => {
     const message = target.pinned ? '已取消置顶' : '已置顶'
@@ -527,6 +583,7 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
   return {
     toggleWindowFullscreen,
     cloud, externalEdits, recovery, sort, setSort, attachFile,
+    reader, searching: search.pending, searchError: search.error,
     query, updateQuery, ...results, layout, setLayout, setCaptureId,
     vaultPath,
     canPickVaultFolder,

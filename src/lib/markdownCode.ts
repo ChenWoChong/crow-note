@@ -2,7 +2,7 @@ import { HighlightStyle, LanguageDescription, LanguageSupport, LRLanguage, synta
 import { languages } from '@codemirror/language-data'
 import { Compartment, EditorState } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'
-import { styleTags, Tag, tags } from '@lezer/highlight'
+import { highlightTree, styleTags, Tag, tags } from '@lezer/highlight'
 
 // Use the active Crepe language parser so highlighting follows edits immediately.
 const parameter = Tag.define()
@@ -48,6 +48,12 @@ export const markdownCodeConfig = {
   extensions: [
     wrapping.of(EditorView.lineWrapping),
     EditorView.editable.compute([EditorState.readOnly], state => !state.readOnly),
+    // WebKit can clamp the outer document's scroll offset in the instant
+    // between removing old lines and inserting their virtual spacers.
+    EditorView.editorAttributes.of(view =>
+      view.viewport.from || view.viewport.to < view.state.doc.length
+        ? { style: 'min-height: ' + view.contentHeight + 'px' }
+        : null),
     // Clicking read-only code must not hand Backspace to the underlying card.
     EditorView.contentAttributes.of(view => view.state.readOnly ? { tabindex: '-1' } : null),
   ],
@@ -61,4 +67,27 @@ export function codeView(block: HTMLElement) {
 export function setCodeWrapping(view: EditorView, wrap: boolean) {
   if (view.lineWrapping === wrap) return
   view.dispatch({ effects: wrapping.reconfigure(wrap ? EditorView.lineWrapping : []) })
+}
+
+// A clipped preview needs only the grammar and the shared theme. It owns
+// neither an EditorView nor the language picker/selection plugins.
+export async function codeTokens(language: string, source: string) {
+  const description = LanguageDescription.matchLanguageName(markdownCodeConfig.languages, language)
+  if (!description) return
+  const { language: grammar } = await description.load()
+  const lines: { text: string, style?: string }[][] = [[]]
+  let offset = 0
+  function append(end: number, style?: string) {
+    for (const [i, text] of source.slice(offset, end).split('\n').entries()) {
+      if (i) lines.push([])
+      if (text) lines.at(-1)!.push({ text, style })
+    }
+    offset = end
+  }
+  highlightTree(grammar.parser.parse(source), colors, (from, to, style) => {
+    append(from)
+    append(to, style)
+  })
+  append(source.length)
+  return lines
 }

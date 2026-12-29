@@ -21,7 +21,8 @@ export function useDialogFocus(ref: RefObject<HTMLElement | null>, enabled = tru
     const backwards = range && selection?.focusNode === range.startContainer && selection.focusOffset === range.startOffset
     const targets = () => Array.from(dialog.querySelectorAll<HTMLElement>(focusable))
       .filter(el => el.tabIndex >= 0 && !el.matches(':disabled') && !el.closest('[inert]') && el.getClientRects().length)
-    const initial = dialog.querySelector<HTMLElement>('[data-initial-focus]') ?? targets()[0]
+    const initial = dialog.querySelector<HTMLElement>('[data-initial-focus="editor"]') ??
+      dialog.querySelector<HTMLElement>('[data-initial-focus]') ?? targets()[0]
     initial?.focus({ preventScroll: true })
 
     const onKeyDown = (event: KeyboardEvent) => {
@@ -43,7 +44,7 @@ export function useDialogFocus(ref: RefObject<HTMLElement | null>, enabled = tru
     document.addEventListener('keydown', onKeyDown)
     return () => {
       document.removeEventListener('keydown', onKeyDown)
-      if (!(previous instanceof HTMLElement) || !previous.isConnected) return
+      if (!(previous instanceof HTMLElement) || previous === document.body || !previous.isConnected) return
       previous.focus({ preventScroll: true })
       if (selection && range && previous.contains(range.commonAncestorContainer)) {
         const { startContainer, startOffset, endContainer, endOffset } = range

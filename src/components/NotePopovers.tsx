@@ -4,7 +4,7 @@ import {
   Archive, ArchiveRestore, ArrowLeft, Check, ChevronRight, Copy,
   Baseline, DropletOff, Palette, Pin, Plus, Search, Tag, Trash2,
 } from 'lucide-react'
-import type { Note, SaveNotePayload } from '../types/note'
+import type { NoteEntry, SaveNotePayload } from '../types/note'
 import { useState } from 'react'
 import { getNoteSurface, NOTE_COLORS } from '../lib/notes'
 import { Button } from './ui/button'
@@ -196,10 +196,10 @@ export type NotePanel = 'more' | 'color' | 'labels'
 interface NoteMoreMenuProps {
   panel: NotePanel
   onPanel: (panel: NotePanel | null) => void
-  note: Note
+  note: NoteEntry
   allLabels: string[]
   onCreateLabel: (label: string) => Promise<void>
-  onPatch: (note: Note, patch: Partial<SaveNotePayload>) => Promise<unknown>
+  onPatch: (note: NoteEntry, patch: Partial<SaveNotePayload>) => Promise<unknown>
   onDelete: () => void
   onCopyText: () => void
   onToggleArchive: () => void

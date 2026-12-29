@@ -1,11 +1,13 @@
+import { pairUnderlineHtmlNodes, isLocalImage, type MdAstNode } from '../lib/markdownIndex'
 import { MarkdownVault, PreviewImage } from './previewImageContext'
 import { MarkdownTools } from './MarkdownTools'
 import { slashQuery } from './formatTools'
 import { CaretPopover, type CaretMenu } from './InsertMenu'
 import { orderedListAttrs } from '../lib/markdown'
+import { enterCodeBlock, lazyCodeBlock } from '../lib/lazyCodeBlock'
 import { markdownCodeConfig } from '../lib/markdownCode'
 
-import { adjacentTask, pasteTasks, stepTask, taskInput, taskKey, taskListPlugins, toggleTasks, type ChangeTask } from '../lib/markdownTasks'
+import { adjacentTask, pasteTasks, stepTask, taskInput, taskKey, taskListPlugins, toggleTasks } from '../lib/markdownTasks'
 import { attachmentAnchor, prepareAttachment, type DropPoint } from '../lib/markdownAttachments'
 import { Crepe } from '@milkdown/crepe'
 import '@milkdown/crepe/theme/common/style.css'
@@ -41,9 +43,13 @@ import { insertTableCommand, toggleStrikethroughCommand } from '@milkdown/kit/pr
 import { toggleMark } from '@milkdown/kit/prose/commands'
 import { closeHistory, redoDepth, undoDepth } from '@milkdown/kit/prose/history'
 import { nativeCaret, noteDocument } from '../lib/nativeCaret'
+import { documentMarkdown } from '../lib/documentMarkdown'
 import { Plugin, Selection, TextSelection, type EditorState } from '@milkdown/kit/prose/state'
 import type { EditorView } from '@milkdown/kit/prose/view'
+import { takeDocument } from '../lib/previewQueue'
+import { previewCharacters } from '../lib/markdownPreview'
 import { resolveMarkdownImage } from '../lib/notes'
+import { OpeningText, type OpeningInput } from './OpeningText'
 import { $view, $prose, $command, $markSchema, $remark, callCommand } from '@milkdown/kit/utils'
 import {
   forwardRef,
@@ -117,19 +123,20 @@ export interface NoteEditorHandle {
   undo: () => void
   redo: () => void
   focus: (edge?: 'start' | 'end') => void
+  pendingInput: () => Promise<void> | undefined
 }
 
 interface NoteMilkdownProps {
   mobile?: boolean
-  onToggleTask?: ChangeTask
   notePath?: string
   previousContent?: string
   initialValue: string
   externalVersion?: number
   placeholder?: string
   autoFocus?: boolean
+  openingInput?: OpeningInput
   readOnly?: boolean
-  imageClick?: 'card' | 'preview' | 'select'
+  imageClick?: 'preview' | 'select'
   onChange: (markdown: string) => void
   onFormatChange?: (format: EditorFormat) => void
   insert?: { onImage: () => void, onFile: () => void }
@@ -164,43 +171,6 @@ const toggleUnderlineCommand = $command('ToggleUnderline', (ctx) => () => {
   return toggleMark(underlineSchema.type(ctx))
 })
 
-interface MdAstNode {
-  type: string
-  value?: string
-  children?: MdAstNode[]
-  url?: string
-  alt?: string
-}
-
-function pairUnderlineHtmlNodes(tree: MdAstNode) {
-  if (!Array.isArray(tree.children)) return
-  const nextChildren: MdAstNode[] = []
-  let i = 0
-  while (i < tree.children.length) {
-    const node = tree.children[i]
-    if (node.type === 'html' && node.value?.trim().toLowerCase() === '<u>') {
-      let closeIdx = -1
-      for (let j = i + 1; j < tree.children.length; j += 1) {
-        if (tree.children[j].type === 'html' && tree.children[j].value?.trim().toLowerCase() === '</u>') {
-          closeIdx = j
-          break
-        }
-      }
-      if (closeIdx !== -1) {
-        const inner = tree.children.slice(i + 1, closeIdx)
-        inner.forEach(pairUnderlineHtmlNodes)
-        nextChildren.push({ type: 'underline', children: inner })
-        i = closeIdx + 1
-        continue
-      }
-    }
-    pairUnderlineHtmlNodes(node)
-    nextChildren.push(node)
-    i += 1
-  }
-  tree.children = nextChildren
-}
-
 const remarkUnderline = $remark('underline', () => () => (tree) => {
   pairUnderlineHtmlNodes(tree as unknown as MdAstNode)
 })
@@ -214,11 +184,6 @@ function previewMedia(node: MdAstNode) {
     return
   }
   node.children?.forEach(previewMedia)
-}
-
-function isLocalImage(url: string) {
-  const path = url.trim().replace(/[\r\n\t]/g, '')
-  return /^data:image\//i.test(path) || !/^(?:[a-z][a-z0-9+.-]*:|[/\\])/i.test(path)
 }
 
 const offlineImages = $remark('offlineImages', () => () => tree => previewMedia(tree as MdAstNode))
@@ -253,10 +218,10 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
       previousContent,
       placeholder = '写点什么…',
       autoFocus = false,
+      openingInput,
       readOnly = false,
       imageClick = readOnly ? 'preview' : 'select',
       mobile = false,
-      onToggleTask,
       onChange,
       onFormatChange,
       insert,
@@ -265,8 +230,6 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
   ) {
     const preview = useContext(PreviewImage)
     const vaultPath = useContext(MarkdownVault)
-    const toggleRef = useRef(onToggleTask)
-    const canToggle = Boolean(onToggleTask)
     const containerRef = useRef<HTMLDivElement>(null)
     const crepeRef = useRef<Crepe | null>(null)
     const onChangeRef = useRef(onChange)
@@ -277,6 +240,12 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
     const applying = useRef(false)
     const notePathRef = useRef(notePath)
     const [menu, setMenu] = useState<CaretMenu | null>(null)
+    const [opening, setOpening] = useState(!!openingInput && !readOnly &&
+      (!!openingInput.text || initialValue.length >= previewCharacters))
+    const firstInput = useRef<HTMLTextAreaElement>(null)
+    const ready = useRef<Promise<void> | undefined>(undefined)
+    const composing = useRef(false)
+    const committed = useRef<(() => void) | undefined>(undefined)
     const closeMenu = useCallback(() => setMenu(null), [])
 
     // A new document acquires its path on first save. Keep its cursor and undo history.
@@ -287,8 +256,7 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
     useEffect(() => {
       onChangeRef.current = onChange
       formatRef.current = onFormatChange
-      toggleRef.current = onToggleTask
-    }, [onChange, onFormatChange, onToggleTask])
+    }, [onChange, onFormatChange])
 
     useLayoutEffect(() => {
       if (readOnly ? initialValue === initialValueRef.current : versionRef.current === externalVersion) return
@@ -399,6 +367,8 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
 
       let disposed = false
       const defaultValue = initialValueRef.current
+      const first = firstInput.current
+      const markdown = documentMarkdown()
       const crepe = new Crepe({
         root,
         defaultValue,
@@ -475,6 +445,7 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
             ...prev,
             handlers: {
               ...(prev.handlers ?? {}),
+              root: markdown.root,
               underline: (
                 node: MdAstNode,
                 _parent: unknown,
@@ -492,7 +463,37 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
         .use(underlineSchema)
         .use(toggleUnderlineCommand)
 
-      crepe.editor.use(taskListPlugins(mobile, canToggle ? toggle => toggleRef.current?.(toggle) : undefined))
+      const prepared = takeDocument(defaultValue)
+      if (openingInput && defaultValue.length >= previewCharacters) {
+        // A cached parse can resolve before the next paint. Give the real
+        // excerpt and input a frame before creating the full document view.
+        // Background windows can suspend animation frames while saving.
+        crepe.editor.config(() => new Promise<void>(resolve => {
+          const fallback = window.setTimeout(resolve, 80)
+          requestAnimationFrame(() => {
+            window.clearTimeout(fallback)
+            window.setTimeout(resolve)
+          })
+        }))
+      }
+      if (prepared) {
+        // Reuse the exact remark-parse + GFM tree, once. All editor-specific
+        // transforms still run, including links, task rows and underline.
+        let tree: Awaited<typeof prepared>
+        crepe.editor.config(async () => { tree = await prepared })
+          .use($remark('preparedDocument', () => function () {
+            const parse = this.parser!
+            this.parser = (text, file) => {
+              if (!tree || text !== defaultValue) return parse(text, file)
+              const initial = tree
+              tree = undefined
+              return initial
+            }
+          }))
+      }
+      const deferCode = !mobile && defaultValue.length >= 4096
+      if (deferCode) crepe.editor.use(lazyCodeBlock)
+      crepe.editor.use(taskListPlugins(mobile))
       if (mobile && readOnly) crepe.editor.use(offlineImages)
       // Keep the CommonMark image node, including its alt text, in every surface.
       // Only its DOM view gets a WebView URL. Clipboard and Markdown keep the source.
@@ -508,6 +509,8 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
         }) : null
         size?.observe(img)
         if (node.attrs.title) img.title = node.attrs.title
+        img.decoding = 'async'
+        img.loading = 'lazy'
         if (node.attrs.src && !(mobile && readOnly && !isLocalImage(node.attrs.src))) {
           img.src = resolveMarkdownImage(node.attrs.src, notePathRef.current, vaultPath)
         }
@@ -538,6 +541,7 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
       const syncFormat = (state: EditorState) => formatRef.current?.(readFormat(state))
       crepe.editor.use($prose((ctx) => new Plugin({
         props: {
+          handleKeyDown: deferCode && !readOnly ? enterCodeBlock : undefined,
           // A selected inline image cannot form a document by itself. Wrap
           // it for the plain-text clipboard only, leaving HTML copy intact.
           clipboardTextSerializer({ content }, { state: { schema } }) {
@@ -562,7 +566,7 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
               }
               if (!initialized || applying.current || view.state.doc === previous.doc) return
               const doc = noteDocument(view.state)
-              if (!doc.eq(noteDocument(previous))) onChangeRef.current(ctx.get(serializerCtx)(doc))
+              if (!doc.eq(noteDocument(previous))) onChangeRef.current(markdown.write(doc, ctx.get(serializerCtx)))
             },
           }
         },
@@ -570,7 +574,10 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
 
       crepeRef.current = crepe
 
-      void crepe.create().then(() => {
+      ready.current = crepe.create().then(async () => {
+        // Keep the native input alive until the IME commits or cancels.
+        // Do not send provisional characters into the editor or its history.
+        if (!disposed && composing.current) await new Promise<void>(resolve => { committed.current = resolve })
         if (disposed) {
           void crepe.destroy()
           return
@@ -597,27 +604,47 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
         if (defaultValue !== initialValueRef.current) updateDocument(crepe, initialValueRef.current, !readOnly)
         initialized = true
         if (readOnly) return
-        const focus = autoFocus && !document.activeElement?.matches('input, textarea')
-        if (!focus) return
+        const focus = autoFocus && (first === document.activeElement || !document.activeElement?.matches('input, textarea'))
+        const typed = first?.value
+        if (first) {
+          first.hidden = true
+          setOpening(false)
+        }
+        if (!focus && !typed) return
         crepe.editor.action(ctx => {
           const view = ctx.get(editorViewCtx)
           const doc = view.state.doc
           const emptyTask = /^[-*+] \[ \]\s*(?:<br \/>)?\s*$/.test(initialValueRef.current)
-          const selection = emptyTask || root.closest('.cn-card-sheet') ? Selection.atStart(doc) : Selection.atEnd(doc)
-          view.focus()
-          view.dispatch(view.state.tr.setSelection(selection).scrollIntoView())
+          const atStart = emptyTask || !!root.closest('.cn-card-sheet')
+          const selection = atStart ? Selection.atStart(doc) : Selection.atEnd(doc)
+          // A new sheet starts at the top. Measuring the caret and scrolling
+          // through all its ancestors would force a second full layout.
+          if (!view.state.selection.eq(selection)) {
+            const tr = view.state.tr.setSelection(selection)
+            view.dispatch(atStart ? tr : tr.scrollIntoView())
+          }
+          if (typed) {
+            if (!typed.includes('\n') || !view.pasteText(typed)) view.dispatch(view.state.tr.insertText(typed))
+            openingInput?.record('')
+          }
+          if (focus) view.focus()
         })
       })
 
       return () => {
         disposed = true
+        committed.current?.()
+        committed.current = undefined
         crepeRef.current = null
         void crepe.destroy()
       }
-    }, [autoFocus, mobile, canToggle, placeholder, readOnly, imageClick, runAction, vaultPath])
+    }, [autoFocus, mobile, openingInput, placeholder, readOnly, imageClick, runAction, vaultPath])
 
     useImperativeHandle(ref, () => ({
       exec: runAction,
+      pendingInput() {
+        return firstInput.current?.value || composing.current ? ready.current : undefined
+      },
       prepareAttachment(point) {
         const editor = crepeRef.current?.editor
         if (readOnly || editor?.status !== EditorStatus.Created) return
@@ -745,6 +772,15 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
             }
           }}
         />
+        <OpeningText field={firstInput} input={opening ? openingInput : undefined}
+          content={initialValueRef.current.length >= previewCharacters ? initialValueRef.current : undefined}
+          onCompose={active => {
+            composing.current = active
+            if (!active) {
+              committed.current?.()
+              committed.current = undefined
+            }
+          }} />
         {!mobile && <MarkdownTools host={containerRef} editor={crepeRef} readOnly={readOnly} />}
         {menu && insert && <CaretPopover menu={menu} close={closeMenu} run={action => {
           const { view, query } = menu

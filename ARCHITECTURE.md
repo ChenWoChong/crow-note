@@ -110,12 +110,16 @@
 
 ### 2.3 Tauri IPC 命令
 
-[注册入口](src-tauri/src/lib.rs) 共 19 个命令。前 9 个处理本地库，后 10 个供 Mac 与 iPhone 同步使用。浏览器和手机演示库不提供同步。
+[注册入口](src-tauri/src/lib.rs) 共 22 个命令。前 12 个处理本地库，后 10 个供 Mac 与 iPhone 同步使用。浏览器和手机演示库不提供同步。
 
 | Command (`src-tauri/src/lib.rs`) | 参数 | 返回值 |
 | :--- | :--- | :--- |
 | `get_default_vault` | 无 | `Result<String, String>` |
 | `load_workspace` | `{ vaultPath }` | `Result<NoteWorkspace, String>` |
+| `load_catalog` | `{ vaultPath, check }` | 桌面目录，返回带 `indexed` 与 `cached` 标记的 `NoteCatalog`。索引不可用时回退到完整工作区 |
+| `read_notes` | `{ vaultPath, targets: {path, revision}[] }` | 按请求顺序逐篇返回 `{ note: Note }` 或 `{ error: string }` |
+| `search_catalog` | `{ vaultPath, keyword }` | 匹配标题、原始 Markdown 和标签的笔记版本 |
+| `refresh_catalog` | `{ vaultPath, paths }` | 桌面批量校准指定原件并返回新目录行。遇到删除、移动、不可读或索引不可用时返回空值，由工作区校准全库 |
 | `save_note` | `{ vaultPath, payload }` | `Result<Note, String>` |
 | `delete_note_forever` | `{ vaultPath, path, revision }` | `Result<(), String>` |
 | `empty_trash` | `{ vaultPath, targets: {path, revision}[] }` | `Result<(), String>` |
@@ -125,10 +129,10 @@
 | `save_note_image` | `{ vaultPath, fileName, bytes }` | `Result<String, String>` |
 | `cloud_status` | `{ vaultPath }` | `Result<Option<String>, String>`，兼容旧版的当前地址查询 |
 | `cloud_connect` | `{ vaultPath, url, token }` | `Result<(), String>`，兼容旧版 Worker 连接 |
-| `cloud_profiles` | `{ vaultPath }` | `Result<Vec<Profile>, String>`，仅返回 `target, active, manual`。Mac 仅监听当前自动同步库 |
+| `cloud_profiles` | `{ vaultPath }` | `Result<Vec<Profile>, String>`，仅返回 `target, active, manual`。Mac 监听当前库的本地文件变化，自动传输另由连接模式决定 |
 | `cloud_configure` | `{ vaultPath, action }` | `Result<(), String>`，`connect` 验证后切换或更新凭据，`mode` 设置同步方式，`forget` 移除未激活的连接 |
 | `cloud_disconnect` | `{ vaultPath }` | `Result<(), String>` |
-| `cloud_sync` | `{ vaultPath, poll }` | `Result<Report, String>`，上传、下载和冲突副本数 |
+| `cloud_sync` | `{ vaultPath, poll, paths? }` | `Result<Report, String>`，上传、下载和冲突副本数。可选的本机变更路径只用于缩小上传前的扫描范围 |
 | `cloud_wait` | `{ vaultPath, target }` | `Result<Signal, String>`，只检查当前自动连接。`changed` 触发增量检查，`timeout` 续订，`idle` 定时再探测，`fallback` 通知不可用时继续探测，`unsupported` 回退到定时增量检查 |
 | `cloud_relay` | `{ vaultPath, target, action }` | `Result<Option<String>, String>`，按当前直连目标读取、验证启用或停用通知，最多返回通知服务地址 |
 | `cloud_history` | `{ vaultPath, before? }` | `Result<Vec<Version>, String>`，每页最多 30 条 |
@@ -136,7 +140,11 @@
 
 [连接表单](src/lib/cloud.ts) 生成 `target = {provider, url, region, bucket}`。地址已包含桶和库目录，OSS 另需桶名参与签名。新增时单独传入 `credentials`，切换已保存的目标时省略。凭据只在本机钥匙串和请求过程中使用。连接验证失败时不更改当前选择。切换只影响当前设备和本地库。
 
-[调度](src/hooks/useCloudSync.ts) 每库一个会话。自动模式在打开库、恢复联网、回到前台时检查。两端写入成功后通知调度器，Mac 另监听 `crow-vault-changed` 以发现外部修改。200 毫秒内的写入合并，连续变动最多等待 1.5 秒再排队。忙碌时合并请求，本机检查优先于只读探测。离线、手机后台和文档输入尚未落盘时暂缓自动传输，输入期间到达的刷新等保存或备份输入后再发布。仅手动模式关闭这些触发，仍可立即同步、读取历史或恢复副本。
+[调度](src/hooks/useCloudSync.ts) 每库一个会话。自动模式在打开库、恢复联网、回到前台时检查。两端写入成功后通知调度器，Mac 另监听 `crow-vault-changed` 以发现外部修改。200 毫秒内的写入合并，连续变动最多等待 1.5 秒再排队。忙碌时合并请求，本机检查优先于只读探测。离线、手机后台和文档输入尚未落盘时暂缓自动传输。仅手动模式关闭自动传输，仍可立即同步、读取历史或恢复副本。
+
+编辑中暂缓发布刷新结果。若已开始的下载先写入原件，旧版本保存失败且当前输入已成功写入恢复记录时，允许显示这次下载的版本，旧稿仍可独立恢复。恢复记录写入失败、重新输入或组词时继续保护当前正文。普通文件事件不能替换待重试的输入。
+
+桌面文件事件携带库路径和可定位的变更文件，未启用自动同步时也会校准本机目录。保存完成即返回磁盘回执，随后批量更新索引。只有已知路径的普通笔记修改才可缩小同步扫描范围，仍核对原件、相关附件和云端进度。首次、手动、定时、失败重试、路径不确定、待处理的永久删除或远端写入本机时均保留全库核对。文件事件和目录缓存都不能确认云端写入或触发永久删除。
 
 前台每个会话最多挂起一次通知请求。Worker 在提交时唤醒，直连空闲时每 2 秒探测一次，连续无变化后延长到 5 秒，旧服务回退到每 30 秒检查。所有自动连接每 5 分钟重新核对本机。失败后从 1 秒起退避重试，最长间隔 30 秒。切换目标或退出库时使原监听结果失效。
 
@@ -196,10 +204,22 @@ Mac 窗口加载时只读系统的滚动条偏好。用户明确选择始终显�
 
 桌面 URL 与路由双向同步。旧地址只在解析时兼容，工作区只保留有效路由。`#home` 是首页，`#label/<encoded>` 是标签，`#archive` 和 `#trash` 分别为归档与回收站。`#search` 兼容旧搜索地址，`#notes`、`#reminders`、空地址和无法解码的标签回首页。切换路由清理筛选与选择，标签页将标题设为 `<标签> · Crow Note`，其他页为 `Crow Note`。[可见范围](FEATURES.md#13-在-mac-找回笔记)由 [noteQuery.ts](src/lib/noteQuery.ts) 计算。文本、类型、标签和颜色是同一份查询条件，显示排序独立保留。工作区发布时按默认顺序排列，查询时从同一遍筛选得到置顶、普通与搜索归档分区。卡片、目录、键盘导航和手机共用分区顺序拼成的 `visibleNotes`。
 
+### 大库浏览
+
+桌面网格和目录保留完整的分区顺序，只有视口与缓冲区内的卡片、目录行及当前交互项创建界面元素。卡片位置由列宽、列间距、预估高度与已测高度计算。快速跳转按位置查找，框选复用相同坐标，选中集合独立于卡片挂载。视口上方的测量变化用可见卡片校正滚动位置，普通编辑仍保留原卡槽。
+
+[useScrollWindow](src/hooks/useScrollWindow.ts) 按位移判断是否越过缓冲区。跨屏跳转赶在绘制前提交目标处的标题和原文摘录，沿用原高度，停下后再读正文并测量。焦点、选区与已开菜单所在卡片保留。点击打开的读取优先于批量预取。正文、结构化预览与后台解析树各自按估算字节数限制缓存，预算分别为 24、12 和 24 MiB。
+
+卡片与编辑器使用相同的 Markdown 解释规则。收起的卡片只渲染用于预览的内容和阅读操作。打开时取得当前笔记的完整版本，编辑、复制全文和任务修改均以完整原文为准。派生数据按库、路径和版本隔离，不能用预览替代正文。目录和预览缓存可丢弃重建，不能代替恢复记录或同步进度。
+
+桌面端的 SQLite 索引位于应用缓存目录，以实际目录和用户选择的路径共同区分。目录行保存的是用户所选路径下的绝对文件名，同一库通过不同入口打开时各自建索引，避免把旧入口交给正文读取。目录行沿用原有元数据，省去 `content`，另含原文开头 `excerpt`、长度 `contentLength`、类型候选 `candidates`。目录行不能传入保存接口。文件大小、修改时间和文件标识用于跳过未变化的文件，版本核对仍使用原件摘要。缓存命中后先展示目录，后台校验。读取某一篇失败不影响其他笔记。库变更、手动刷新、同步下载及缓存失效均按原件校准，缺失文件不会据此生成云端删除记录。浏览器预览和手机沿用完整工作区。
+
 ### 自动保存与恢复
 
+- **长文输入**　编辑器仍保留一个完整文档和一条撤销历史。首次转换时记录 Milkdown 实际输出的顶层块。只有能逐字还原整篇 Markdown 且本次只修改一个独立文本块时，才用同一个转换器重新生成该块。跨块修改、结构变化和不确定的分隔符使用整篇转换。预览、正文保存和旧版 Markdown 的解释规则不变。
 - **写入**　卡片、列表和手机共用 [useDocumentSave](src/hooks/useDocumentSave.ts)。停笔 450 ms、页面隐藏或离开时提交。每篇同时只允许一次写入，重复提交同一输入复用结果。创建后沿用返回的路径和版本。只阅读或输入空白新卡不写入。新建期间清空已落盘的内容，结束时通过原有软删除和撤销流程处理。
 - **恢复**　[useRecovery](src/hooks/useRecovery.ts) 按库备份已确认输入，只有最新输入成功写入才清理对应记录。进入库时只处理启动时已存在的旧稿和恢复记录。将受管链接换算到库根，使用独立 ID 创建副本，原件不变。`recoveryId` 用于中断后去重，不新增实体或文件头字段。旧位置与源文件路径不随副本写入。
+- **增量记录**　短稿沿用完整恢复记录。长稿先在原恢复记录中落下可独立恢复的完整正文和本次基准标识，后续按笔记写入绑定该标识的有界文本替换序列。重放不读取原件。整合时先提交新基准再移除旧增量。输入法候选不进入恢复记录。无法可靠记录增量时改写完整快照，遇到损坏记录保留原始数据并告警。
 - **网格**　编辑时顶部新笔记的 ID 暂时不参加网格查询。卡片浮层打开时保留背景快照，原卡隐去并保留占位。正文编辑后沿用本轮浏览的排序键和高度。排序键相同时沿用打开前的显示顺序，只在内存中记录位置。筛选与写入使用最新记录。导航、刷新或显式排序后恢复常规布局。
 - **外部更新**　普通文档在输入法组词、等待保存和写盘期间持有同步暂停标记。已在途的下载仍须核对磁盘版本。发布工作区前再次检查暂停状态和读取期间的本机写入。仅外部修订更新编辑器内容，尽量保留焦点与选区，避免把刷新当成用户输入。手机按 ID 读取当前笔记，归档、移入回收站或删除后退出全文。
 
@@ -207,9 +227,10 @@ Mac 窗口加载时只读系统的滚动条偏好。用户明确选择始终显�
 
 [NoteMilkdown](src/components/NoteMilkdown.tsx) 统一 ProseMirror 文档、列表、图片与 CodeMirror 配置。外层负责宽度、预览截断、工具与保存时机。关闭 Crepe 的 `BlockEdit`、`ImageBlock`、`ListItem`、`Cursor`、`TopBar`、`Latex` 和临时文件上传。所有视图使用 CommonMark 的 `image` 节点，缩放、按钮和预览只在 DOM 中存在。下划线通过 `<u>…</u>` 往返。相邻内容块间的临时输入段落排除在变更检测和序列化之外，选区映射回原文，已有空段落保留。
 
-- **预览**　[useMarkdownPreview](src/hooks/useMarkdownPreview.ts) 按视口挂载只读文档，释放前保留实测高度，浮层读写全文。只读拦截编辑事务，允许选择与复制。桌面搜索用 CSS 高亮范围，不改原文和选区。
+- **预览**　[useMarkdownPreview](src/hooks/useMarkdownPreview.ts) 调度 [MarkdownPreview](src/components/MarkdownPreview.tsx)，折叠卡片不创建编辑器。短文可直接解析，长文在 [Worker](src/lib/preview.worker.ts) 中先解析全文，解析引用定义和链接后再截取最多 2048 个字符、180 个节点与 20 行内容。超长代码和表格按原文位置复制全块。桌面搜索用 CSS 高亮范围，不改原文和选区。
+- **打开**　[OpeningText](src/components/OpeningText.tsx) 在读盘或解析期间接收首批输入，只备份已确认的文字。读取按路径与版本校验。输入法提交后交给唯一的正文编辑器，保存与关闭命令等待交接。读取失败时保留输入，允许重试或另存。摘要不能充当可写正文。
 - **任务**　[markdownTasks](src/lib/markdownTasks.ts) 处理列表项的 `checked` 属性，普通段落、任务和代码维持原序。[markdownIndex](src/lib/markdownIndex.ts) 负责筛选，两者共用原文标记识别。Mac 卡片直接勾选时只替换正文中目标标记的一个字符，保留旧清单标志和提醒值，由 [useCardTasks](src/hooks/useMarkdownPreview.ts) 按上次返回的版本串行写入。复用预览节点维持焦点。回收站和手机卡片禁用此入口。旧 `isChecklist` 仍用于清单筛选，进入编辑器修改正文时转为普通 Markdown。
-- **代码和表格**　[MarkdownTools](src/components/MarkdownTools.tsx) 在正文外挂载控件，Base UI 将菜单定位在滚动区外。语言仅改目标块属性，参与撤销和保存。复制直接读取 CodeMirror 文本或表格节点。复制与换行不写入。[markdownCode](src/lib/markdownCode.ts) 按需加载解析器，主题只换色值。
+- **代码和表格**　[MarkdownTools](src/components/MarkdownTools.tsx) 在正文外挂载控件，Base UI 将菜单定位在滚动区外。桌面长文中的短代码先显示原文，停下后给附近的块着色。鼠标或键盘进入时 [lazyCodeBlock](src/lib/lazyCodeBlock.ts) 启用原有 CodeMirror 视图。单块达到预览字符预算时，直接使用 CodeMirror 在可见范围内按行排版。替换行的过程中保留文档高度，避免 WebKit 把滚动位置推回上方。语言仅改目标块属性，参与撤销和保存。复制与换行不写入。[markdownCode](src/lib/markdownCode.ts) 共用语言解析器与主题。
 - **工具**　[DocumentToolbar](src/components/DocumentToolbar.tsx) 共用段落、历史、文字和块命令。绿色加号和空段落的斜杠共用 [InsertMenu](src/components/InsertMenu.tsx)。只有确认命令才替换输入，业务内容仍由编辑事务序列化，按键与菜单状态不进文件。图片筛选与网址摘要按 Markdown 语法树识别，原文检索不变。
 - **长文**　[useDocumentOutline](src/hooks/useDocumentOutline.ts) 从当前渲染的非空标题建树，文档名可回到开头。折叠关系使用真实标题级别，[DocumentRail](src/components/DocumentRail.tsx) 只显示两档缩进。当前章节随滚动、图片加载和标题编辑更新，章节位置不进文件。
 

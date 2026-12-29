@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { readFileSync } from 'node:fs'
-import { highlightingFor, syntaxTree } from '@codemirror/language'
+import { ensureSyntaxTree, highlightingFor } from '@codemirror/language'
 import { EditorState } from '@codemirror/state'
 import { getStyleTags } from '@lezer/highlight'
 import { Schema } from '@milkdown/kit/prose/model'
@@ -49,7 +49,10 @@ test('editable code uses the language grammar to distinguish calls, parameters a
     const description = markdownCodeConfig.languages.find(language => language.alias.includes(alias))
     const state = EditorState.create({ doc, extensions: [await description.load(), markdownCodeConfig.theme] })
     const result = new Map()
-    syntaxTree(state).iterate({
+    // CodeMirror can yield during its initial time slice under build load.
+    const tree = ensureSyntaxTree(state, state.doc.length, 1000)
+    assert.equal(tree?.length, state.doc.length, alias + ' grammar must cover the complete example')
+    tree.iterate({
       enter(node) {
         const style = getStyleTags(node)
         if (style) result.set(doc.slice(node.from, node.to), highlightingFor(state, style.tags))

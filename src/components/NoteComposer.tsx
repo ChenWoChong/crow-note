@@ -39,9 +39,11 @@ import {
   hasCardContent,
 } from '../lib/notes'
 import { useCardPopover } from '../hooks/usePopover'
-import { focusToolbarFirstButton, hasPrimaryModifier, isComposing, isEditorMenuTarget, isTaskShortcut } from '../lib/shortcuts'
+import { composerShortcut, focusToolbarFirstButton, hasPrimaryModifier, isComposing, isEditorMenuTarget, isTaskShortcut,
+  type ComposerCommand } from '../lib/shortcuts'
 import type { Note } from '../types/note'
 import { NoteMilkdown, type EditorFormat, type NoteEditorHandle } from './NoteMilkdown'
+import type { OpeningInput } from './OpeningText'
 import { ColorPalettePopover, LabelPickerPopover, NoteMoreMenu } from './NotePopovers'
 import { LabelStrip } from './LabelStrip'
 import { Button } from './ui/button'
@@ -49,12 +51,13 @@ import { Button } from './ui/button'
 export interface NoteComposerHandle {
   id: string
   focus: () => void
-  finish: (next?: boolean) => Promise<boolean>
+  submit: (command: ComposerCommand) => Promise<boolean>
 }
 
 interface NoteComposerProps extends AttachmentProps {
   note: Note
   previousContent?: string
+  openingInput?: OpeningInput
   vault: ReturnType<typeof useNoteVault>
   compact?: boolean
   onExpand?: () => void
@@ -72,7 +75,7 @@ type Popover = 'color' | 'more' | 'labels'
 export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
   function NoteComposer(
     {
-      note, previousContent, vault, compact, onExpand, fullscreen, onFullscreen, autoFocus, onAttachFile,
+      note, previousContent, openingInput, vault, compact, onExpand, fullscreen, onFullscreen, autoFocus, onAttachFile,
       onUploadChange, onFinish, onContent, onCopy,
     },
     ref,
@@ -82,7 +85,7 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
     const page = fullscreen || overlay
     const [busy, setBusy] = useState(false)
     const [error, setError] = useState('')
-    const source = overlay ? note : vault.notes.find(item => item.id === note.id) ?? note
+    const source = overlay ? note : vault.reader.peek(vault.notes.find(item => item.id === note.id)) ?? note
     const externalVersion = vault.externalEdits.get(note.id)
     const { draft: input, change: onChange, savedNote, flush, finish, saveCopy, composition, status } = useDocumentSave({
       initial: source, note: source, externalVersion, holdSync: cloud.hold,
@@ -122,34 +125,38 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
       onFinish()
     }
 
-    async function complete(next = false, action?: (current: Note) => Promise<void>) {
+    async function submit(command: ComposerCommand = 'close', action?: (current: Note) => Promise<void>) {
+      if (command === 'save') {
+        await editorRef.current?.pendingInput()
+        return flush()
+      }
       if (busy || copying || closing.current) return false
       closing.current = true
-      await Promise.resolve()
+      await editorRef.current?.pendingInput()
       if (!await finish()) {
         closing.current = false
         return false
       }
       const current = savedNote()
       if (action && current) await action(current)
-      onFinish(hasContent && !action ? current : undefined, next)
+      onFinish(hasContent && !action ? current : undefined, command === 'new')
       return true
     }
 
     useDialogFocus(containerRef, overlay, () => {
-      if (!document.querySelector('dialog[open], .cn-popover, .cn-markdown-positioner')) void complete()
+      if (!document.querySelector('dialog[open], .cn-popover, .cn-markdown-positioner')) void submit()
     })
     const finishOutside = useEffectEvent((event: MouseEvent) => {
       const target = event.target
       if (!(target instanceof Element) || (!hasContent && !savedNote())) return
       if (overlay) {
-        if (target === containerRef.current?.parentElement) void complete()
+        if (target === containerRef.current?.parentElement) void submit()
         return
       }
       if (containerRef.current?.contains(target) || target.closest(
         '.cn-popover, .cn-markdown-positioner, .milkdown-toolbar, dialog, [aria-modal="true"], .cn-create'
       )) return
-      void complete()
+      void submit()
     })
     useEffect(() => {
       // macOS can consume the press to commit marked text. WKWebView then
@@ -185,7 +192,7 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
       }
     }
 
-    useImperativeHandle(ref, () => ({ id: note.id, focus, finish: complete }))
+    useImperativeHandle(ref, () => ({ id: note.id, focus, submit }))
 
     useEffect(() => {
       if (compact && !page) {
@@ -210,17 +217,14 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
         event.stopPropagation()
         if (!hasContent && !savedNote() && !page && !content && !title) {
           if (event.target instanceof HTMLElement) event.target.blur()
-        } else void complete()
+        } else void submit()
         return
       }
-      const primary = hasPrimaryModifier(event.nativeEvent)
-      if (primary && !event.altKey && !event.shiftKey &&
-        (event.code === 'KeyS' || event.key === 'Enter' || event.code === 'KeyN')) {
+      const command = composerShortcut(event.nativeEvent)
+      if (command) {
         event.preventDefault()
         event.stopPropagation()
-        if (event.repeat) return
-        if (event.code === 'KeyS') void flush()
-        else void complete(!overlay || event.code === 'KeyN')
+        if (!event.repeat) void submit(!overlay && command === 'close' ? 'new' : command)
         return
       }
       if (!note.trashed && isTaskShortcut(event.nativeEvent)) {
@@ -228,7 +232,7 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
         event.stopPropagation()
         toggleTasks()
       }
-      if ((event.altKey && event.code === 'F10') || (primary && event.altKey && event.code === 'KeyT')) {
+      if (event.altKey && (event.code === 'F10' || (hasPrimaryModifier(event.nativeEvent) && event.code === 'KeyT'))) {
         event.preventDefault()
         event.stopPropagation()
         focusToolbarFirstButton(containerRef.current)
@@ -371,10 +375,10 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
                     allLabels={allLabels} onCreateLabel={onCreateLabel}
                     onPatch={async (_, patch) => onChange(patch)}
                     onTogglePin={() => onChange({ pinned: !pinned, archived: false })}
-                    onToggleArchive={() => void complete(false, vault.toggleArchive)}
+                    onToggleArchive={() => void submit('close', vault.toggleArchive)}
                     onCopyText={() => onCopy?.(draft)}
                     formatOpen={formatBarOpen} onFormat={toggleFormat}
-                    onDelete={() => void complete(false, vault.moveToTrash)} />}
+                    onDelete={() => void submit('close', vault.moveToTrash)} />}
                 </div>
               ) : (
                 <div className="cn-popover-anchor cn-composer-more">
@@ -414,7 +418,7 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
                       {hasContent && (
                         <button className="cn-menu-item" type="button" onClick={() => {
                           setPopover(null)
-                          void complete(false, vault.toggleArchive)
+                          void submit('close', vault.toggleArchive)
                         }}>
                           <Archive size={16} />归档
                         </button>
@@ -431,7 +435,7 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
               )}
               {overlay ? (
                 <Button ref={finishButton} data-initial-focus variant="ghost" size="icon" title="关闭" aria-label="关闭"
-                  onClick={() => void complete()}><X /></Button>
+                  onClick={() => void submit()}><X /></Button>
               ) : (
                 <Button variant="ghost" size="icon" title={fullscreen ? '缩小' : '放大'}
                   aria-label={fullscreen ? '缩小' : '放大'}
@@ -464,6 +468,7 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
                 initialValue={draft.images.length ? markdown.content : content}
                 placeholder="记录此刻的想法…"
                 autoFocus={focusOnMount}
+                openingInput={openingInput}
                 previousContent={previousContent}
                 externalVersion={externalVersion}
                 onChange={(value) => onChange({ content: value, images: markdown.images })}
@@ -477,7 +482,7 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
               {labelPicker}{chips}
               {hasContent && (
                 <Button ref={finishButton} type="button" size="sm" className="cn-capture-save" disabled={busy}
-                  onClick={() => void complete(true)}>保存</Button>
+                  onClick={() => void submit('new')}>保存</Button>
               )}
             </div>
           )}

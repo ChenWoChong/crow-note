@@ -30,7 +30,7 @@ async function open(t, mobile, theme, live = false) {
     }
     return route.fulfill({ path: fileURLToPath(path) })
   })
-  await page.addInitScript(({ theme, live }) => {
+  await page.addInitScript(({ theme, live, mobile }) => {
     localStorage.setItem('crow-note:ios-library', 'device')
     for (const key of ['theme', 'ios-appearance']) localStorage.setItem('crow-note:' + key, theme)
     window.isTauri = true
@@ -47,6 +47,7 @@ async function open(t, mobile, theme, live = false) {
         revision: 'v1', color: 'default', labels: [], images: [], pinned: false, archived: false, trashed: false,
         createdAt: 1, updatedAt: 1, isChecklist: false, reminder: null }]
       window.writes = []
+      window.rejections = 0
       window.transfers = []
       window.change = patch => { window.incoming = patch; window.wake('changed'); window.wake = null }
     }
@@ -57,12 +58,15 @@ async function open(t, mobile, theme, live = false) {
         switch (command) {
           case 'plugin:path|resolve_directory': return '/local'
           case 'get_default_vault': return vaultPath
-          case 'load_workspace':
+          case mobile ? 'load_workspace' : 'load_catalog':
             // Tauri rejects a Result::Err(String) with the string itself.
             if (sessionStorage.vaultError) return Promise.reject(sessionStorage.vaultError)
             return { notes: structuredClone(notes), labels: [], vaultPath }
           case 'save_note':
-            if (payload.revision !== notes[0]?.revision) throw new Error('原件已变化')
+            if (payload.revision !== notes[0]?.revision) {
+              window.rejections++
+              throw new Error('原件已变化')
+            }
             window.writes.push(payload.content)
             notes[0] = { ...notes[0], ...payload, revision: 'local-' + window.writes.length }
             return structuredClone(notes[0])
@@ -115,7 +119,7 @@ async function open(t, mobile, theme, live = false) {
         }
       },
     }
-  }, { theme, live })
+  }, { theme, live, mobile })
   await page.goto(origin)
   if (live) {
     await page.waitForFunction(() => !!window.wake)
@@ -318,6 +322,23 @@ test('Mac · 无权读取时保留上次刷新结果，重新打开后可重试�
   assert.equal(await page.getByText(error).count(), 0)
 })
 
+// End can scroll the page without moving a mobile contenteditable caret.
+async function focusAtEnd(body, expected) {
+  await body.focus()
+  const position = await body.evaluate(el => {
+    const text = el.querySelector('p').firstChild
+    const selection = getSelection()
+    selection.collapse(text, text.length)
+    return [selection.anchorNode.textContent, selection.anchorOffset]
+  })
+  assert.deepEqual(position, [expected, expected.length])
+}
+
+function savedDrafts(page) {
+  return page.evaluate(() => Object.keys(localStorage).filter(key => key.startsWith('crow-note:drafts-v1:'))
+    .flatMap(key => JSON.parse(localStorage.getItem(key)).map(draft => draft.content.trim())))
+}
+
 for (const mobile of [false, true]) {
   const label = mobile ? 'iPhone' : 'Mac'
   const editor = mobile ? '.cn-ios-editor .ProseMirror' : '.cn-modal-body .ProseMirror'
@@ -331,11 +352,7 @@ for (const mobile of [false, true]) {
     await body.getByText('对端修改').waitFor()
     assert.equal(await body.evaluate(el => document.activeElement === el), true)
     await page.waitForFunction(() => !!window.wake)
-    await body.evaluate(el => {
-      const text = el.querySelector('p').firstChild
-      getSelection().collapse(text, text.length)
-    })
-    await page.waitForFunction(() => getSelection().anchorOffset === '对端修改'.length)
+    await focusAtEnd(body, '对端修改')
     await body.dispatchEvent('compositionstart', { data: '' })
     await page.keyboard.insertText('本机输入')
     await page.evaluate(() => window.change({ pinned: true }))
@@ -365,12 +382,7 @@ for (const mobile of [false, true]) {
   test(label + ' · 组词中切到后台，只保存已确认文字，回前台选词后再上传', async t => {
     const page = await open(t, mobile, 'light', true)
     const body = page.locator(editor)
-    await body.focus()
-    await body.evaluate(el => {
-      const text = el.querySelector('p').firstChild
-      getSelection().collapse(text, text.length)
-    })
-    await page.waitForFunction(() => getSelection().anchorOffset === '起点'.length)
+    await focusAtEnd(body, '起点')
     await page.keyboard.insertText('已确认')
     await body.dispatchEvent('compositionstart', { data: '' })
     await page.keyboard.insertText('组词')
@@ -389,22 +401,51 @@ for (const mobile of [false, true]) {
     assert.deepEqual(await page.evaluate(() => window.writes.map(s => s.trim())), ['起点已确认', '起点已确认组词'])
   })
 
-  test(label + ' · 云端已在写入时开始输入，旧版本被拒绝后可从本机草稿找回', async t => {
+  async function editDuringDownload(t, quotaFull = false) {
     const page = await open(t, mobile, 'dark', true)
     const body = page.locator(editor)
     await body.waitFor()
-    await page.evaluate(() => {
+    await page.evaluate(full => {
+      if (full) {
+        const set = Storage.prototype.setItem
+        Storage.prototype.setItem = function (key, value) {
+          if (key.startsWith('crow-note:drafts-v1:')) throw new DOMException('已满', 'QuotaExceededError')
+          set.call(this, key, value)
+        }
+        window.freeSpace = () => { Storage.prototype.setItem = set }
+      }
       window.slow = true
       window.change({ content: '远端已经保存' })
-    })
+    }, quotaFull)
     await page.waitForFunction(() => !!window.finish)
-    await body.focus()
-    await page.keyboard.press('End')
+    await focusAtEnd(body, '起点')
     await page.keyboard.insertText('本地新内容')
     await page.evaluate(() => window.finish())
-    await page.waitForFunction(() => Object.keys(localStorage).some(key =>
-      key.startsWith('crow-note:drafts-v1:') && localStorage.getItem(key).includes('本地新内容')))
+    await page.waitForFunction(() => window.rejections === 1)
+    return { page, body }
+  }
+
+  test(label + ' · 云端已在写入时开始输入，旧版本被拒绝后可从本机草稿找回', async t => {
+    const { page, body } = await editDuringDownload(t)
+    assert.deepEqual(await savedDrafts(page), ['起点本地新内容'])
     await body.getByText('远端已经保存').waitFor()
     assert.deepEqual(await page.evaluate(() => window.writes), [])
+    await focusAtEnd(body, '远端已经保存')
+    await page.keyboard.insertText('再次编辑')
+    await page.waitForFunction(() => window.transfers.some(text => text.includes('再次编辑')))
+    assert.deepEqual(await page.evaluate(() => window.writes.map(s => s.trim())), ['远端已经保存再次编辑'])
+    assert.deepEqual(await savedDrafts(page), ['起点本地新内容'])
+  })
+
+  test(label + ' · 冲突时恢复空间已满，继续保留输入，备份成功后才显示已下载版本', async t => {
+    const { page, body } = await editDuringDownload(t, true)
+    await page.getByText(/本机恢复记录未写入/).first().waitFor()
+    assert.deepEqual(await savedDrafts(page), [])
+    await page.evaluate(() => window.freeSpace())
+    await focusAtEnd(body, '起点本地新内容')
+    await page.keyboard.insertText('补充')
+    await body.getByText('远端已经保存').waitFor()
+    assert.deepEqual(await page.evaluate(() => window.writes), [])
+    assert.deepEqual(await savedDrafts(page), ['起点本地新内容补充'])
   })
 }

@@ -42,7 +42,7 @@ export function MobileApp() {
   const [syncing, setSyncing] = useState(false)
   const covered = !!writing || syncing
   usePhoneAppearance(appearance, vault.setTheme)
-  const opened = writing && 'id' in writing ? vault.visibleNotes.find(n => n.id === writing.id) : undefined
+  const opened = writing && 'id' in writing ? vault.reader.peek(vault.visibleNotes.find(n => n.id === writing.id)) : undefined
   const initial = writing && ('initial' in writing ? writing.initial : opened)
   if (writing && !initial) setWriting(null)
 

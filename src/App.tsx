@@ -3,7 +3,7 @@ import { useInteractionFeedback } from './hooks/useInteractionFeedback'
 import { Button } from './components/ui/button'
 import { PaneEdge } from './components/PaneEdge'
 import { Archive, ChevronUp, Search, Tag, Trash2, X } from 'lucide-react'
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import { SettingsDialog, type SettingsPage } from './components/SettingsDialog'
 import { ConfirmDialog } from './components/ConfirmDialog'
 import { EditLabelsModal } from './components/EditLabelsModal'
@@ -21,11 +21,12 @@ import { blankCard } from './hooks/useRecovery'
 import { copyNoteText } from './lib/documentText'
 import { asRootDraft } from './lib/markdownIndex'
 import { rememberCardPosition } from './lib/noteQuery'
-import { indexTitles } from './lib/notes'
+import { useDirectory } from './hooks/useDirectory'
 import { useNoteVault, type WorkspaceView } from './hooks/useNoteVault'
 import { APP_NAME } from './lib/brand'
 import { formatShortcut, hasPrimaryModifier, isComposing, isEditableTarget, settingsShortcut } from './lib/shortcuts'
-import type { Note } from './types/note'
+import { useNoteDocument } from './hooks/useNoteDocument'
+import type { Note, NoteEntry } from './types/note'
 
 export default function App() {
   const feedback = useInteractionFeedback()
@@ -33,8 +34,8 @@ export default function App() {
   const indexPane = useSidebar('index', sidebar.occupied)
   const [editLabelsOpen, setEditLabelsOpen] = useState(false)
   const [settings, setSettings] = useState<SettingsPage | null>(null)
-  const [confirmEmptyTrash, setConfirmEmptyTrash] = useState<{ notes: Note[], hidden: number } | null>(null)
-  const [pendingDeleteForever, setPendingDeleteForever] = useState<Note | null>(null)
+  const [confirmEmptyTrash, setConfirmEmptyTrash] = useState<{ notes: NoteEntry[], hidden: number } | null>(null)
+  const [pendingDeleteForever, setPendingDeleteForever] = useState<NoteEntry | null>(null)
   const [focusedNoteId, setFocusedNoteId] = useState<string | null>(null)
 
   const [readingPath, setReadingPath] = useState<string | null>(null)
@@ -69,7 +70,7 @@ export default function App() {
     toggleSelectNote, selectOnly,
     clearSelection,
     bulkColor, bulkLabel,
-    cloud, externalEdits, recovery, notes, sort, setSort, attachFile,
+    cloud, externalEdits, recovery, notes, reader, searching, searchError, sort, setSort, attachFile,
     loading,
     syncing,
     error, refreshFailed,
@@ -100,11 +101,23 @@ export default function App() {
   const [newDocument, setNewDocument] = useState<Note | null>(null)
   const split = viewMode === 'split'
   const [opened, setOpened] = useState<{
-    note: Note, origin: DOMRect, grid: Pick<typeof vault, 'visibleNotes' | 'pinnedNotes' | 'otherNotes' | 'archivedSearchNotes'>
+    note: NoteEntry, origin: DOMRect, grid: Pick<typeof vault, 'visibleNotes' | 'pinnedNotes' | 'otherNotes' | 'archivedSearchNotes'>
   } | null>(null)
   const { visibleNotes, pinnedNotes, otherNotes, archivedSearchNotes } = opened?.grid ?? vault
-  const overlayNote = opened && notes.find(note => note.id === opened.note.id && note.trashed === opened.note.trashed)
-  if (opened && !overlayNote) setOpened(null)
+  const overlayEntry = opened && notes.find(note => note.id === opened.note.id && note.trashed === opened.note.trashed)
+  // Keep the exact clicked version until the first read is verified. Only
+  // a fully loaded document can switch to later saves and external edits.
+  const original = opened?.note
+  const pendingRead = original && !('content' in original)
+  const current = pendingRead || (overlayEntry?.revision && overlayEntry.revision === original?.revision)
+    ? original : overlayEntry ?? undefined
+  const { note: overlayNote, error: openError, retry: retryRead } = useNoteDocument(reader, current, true, message => {
+    if (pendingRead) return
+    showToast(message)
+    setOpened(null)
+  })
+  if (opened && !overlayEntry) setOpened(null)
+  else if (opened && pendingRead && overlayNote) setOpened({ ...opened, note: overlayNote })
   const canCreate = route.kind !== 'trash' && route.kind !== 'archive'
   const [foldedPin, setFoldedPin] = useState<string | null>(null)
   const singlePin = pinnedNotes.length === 1 ? pinnedNotes[0] : null
@@ -114,15 +127,16 @@ export default function App() {
       setFoldedPin(null)
       return
     }
-    const note = visibleNotes.find(item => item.path === path)
-    const card = note && mainRef.current?.querySelector<HTMLElement>(`[data-note-id="${CSS.escape(note.id)}"]`)
-    if (!note || !card || busy) return
+    const entry = visibleNotes.find(item => item.path === path)
+    const card = entry && mainRef.current?.querySelector<HTMLElement>(`[data-note-id="${CSS.escape(entry.id)}"]`)
+    if (!entry || !card || busy) return
+    const note = reader.peek(entry) ?? entry
     const origin = card.getBoundingClientRect()
     setOpened({ note, origin, grid: { visibleNotes, pinnedNotes, otherNotes, archivedSearchNotes } })
     setReadingPath(path)
     clearSelection()
     setFocusedNoteId(null)
-  }, [foldedPin, visibleNotes, busy, pinnedNotes, otherNotes, archivedSearchNotes, clearSelection])
+  }, [foldedPin, visibleNotes, busy, pinnedNotes, otherNotes, archivedSearchNotes, clearSelection, reader])
 
   const scope = JSON.stringify([vaultPath, route])
   const [lastScope, setLastScope] = useState(scope)
@@ -169,14 +183,14 @@ export default function App() {
     setFullscreen(false)
   }
 
-  const openDocument = (note: Note) => {
+  const openDocument = (note: NoteEntry) => {
     if (busy) return
     setNewDocument(null)
     setReadingPath(note.path)
     setFocusedNoteId(null)
   }
 
-  const { boxRef: marqueeRef, onPointerDown: startMarquee, onClickCapture: preventDragClick } = useCardMarquee(
+  const { boxRef: marqueeRef, register, onPointerDown: startMarquee, onClickCapture: preventDragClick } = useCardMarquee(
     split || fullscreen || opened || busy || loading || route.kind === 'trash' ? null : visibleNotes,
     selectedIds,
     ids => {
@@ -184,9 +198,10 @@ export default function App() {
       selectCards(ids)
     },
   )
-  const titles = useMemo(() => split ? indexTitles(visibleNotes) : [], [split, visibleNotes])
+  const { titles = [] } = useDirectory(split ? visibleNotes : null, reader, true)
   const readingIndex = split && !newDocument ? Math.max(0, visibleNotes.findIndex(note => note.path === readingPath)) : -1
-  const readingNote = split ? newDocument ?? visibleNotes[readingIndex] : undefined
+  const readingEntry = split ? newDocument ?? visibleNotes[readingIndex] : undefined
+  const { note: readingNote, error: readError } = useNoteDocument(reader, readingEntry, true)
   if (readingNote?.path && !readingPath) setReadingPath(readingNote.path)
   const showComposer = Boolean(vaultPath) && !split && canCreate
   const trash = route.kind === 'trash' ? notes.filter(note => note.trashed) : []
@@ -218,7 +233,7 @@ export default function App() {
       if (!canCreate || route.kind === 'search') requestAnimationFrame(() => setNewDocument(doc))
       else setNewDocument(doc)
     } else {
-      if (showComposer && composerRef.current && !await composerRef.current.finish(true)) return
+      if (showComposer && composerRef.current && !await composerRef.current.submit('new')) return
       if (checklist || !showComposer) resetCapture(true, checklist)
     }
   }
@@ -437,11 +452,18 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKeyDown)
   })
 
-  const handleCopyNoteText = useCallback((note: Note) => copyNoteText(note, showToast), [showToast])
+  const handleCopyNoteText = useCallback(async (entry: NoteEntry) => {
+    try {
+      const note = reader.peek(entry) ?? await reader.read(entry, { urgent: true })
+      await copyNoteText(note, showToast)
+    } catch (error) {
+      showToast(String(error))
+    }
+  }, [reader, showToast])
 
   const showSectionHeaders = pinnedNotes.length > 0 && otherNotes.length > 0
 
-  const renderSection = (sectionNotes: Note[], heading?: string) => {
+  const renderSection = (sectionNotes: NoteEntry[], heading?: string) => {
     if (sectionNotes.length === 0) return null
     const pin = sectionNotes === pinnedNotes ? singlePin : null
     if (pin && foldedPin === pin.path) {
@@ -463,8 +485,11 @@ export default function App() {
             已固定 <ChevronUp size={14} />
           </button>
         ) : heading ? <div className="cn-section-heading">{heading}</div> : null}
-        <CardGrid notes={sectionNotes} renderCard={(note) => (
+        <CardGrid notes={sectionNotes} focusedId={focusedNoteId} register={register} renderCard={(note, reservedHeight, jumping) => (
           <NoteCard
+            reader={reader}
+            reservedHeight={reservedHeight}
+            jumping={jumping}
             key={note.id}
             note={note}
             lifted={opened?.note.id === note.id}
@@ -667,12 +692,14 @@ export default function App() {
                   </Button>}
                 </div>
               </div>
-            ) : readingNote ? (
+            ) : searching || searchError ? (
+              <div className="cn-empty-state" role="status">{searchError || '正在搜索…'}</div>
+            ) : readingEntry ? (
               <NoteIndex
                 pane={indexPane}
                 notes={visibleNotes}
                 titles={titles}
-                currentPath={readingNote.path}
+                currentPath={readingEntry.path}
                 focusedId={focusedNoteId}
                 onFocusNote={setFocusedNoteId}
                 selectedIds={selectedIds}
@@ -705,9 +732,12 @@ export default function App() {
             )}
             {!split && <div className="cn-card-marquee" ref={marqueeRef} aria-hidden="true" />}
           </main>
-          {readingNote && !loading && <PaneEdge pane={indexPane} />}
+          {readingEntry && !loading && <PaneEdge pane={indexPane} />}
         </div>
 
+        {readError && <div className="cn-empty-state" role="alert">{readError}
+          <Button size="sm" onClick={() => void refreshWorkspace()}>刷新</Button>
+        </div>}
         {readingNote ? (
           <NoteModal
             key={[vaultPath, readingNote.id, readerVersion].join(':')}
@@ -738,15 +768,15 @@ export default function App() {
       </div>
 
       </div>
-      {opened && overlayNote && <CardOverlay note={overlayNote} origin={opened.origin}
+      {opened && <CardOverlay note={overlayNote ?? opened.note} error={openError} onRetry={retryRead} origin={opened.origin}
         vault={vault} onCopy={handleCopyNoteText} onUploadChange={setBusy}
         previousContent={recentEdit?.saved === opened.note ? recentEdit.before : undefined}
         onClose={(next, saved) => {
           if (saved && saved !== opened.note) {
             const { note, origin } = opened
-            setLayout(current => rememberCardPosition(current, opened.grid.visibleNotes, note, origin.height))
+            setLayout(current => rememberCardPosition(current, opened.grid.visibleNotes, note.id, origin.height))
           }
-          if (saved && saved.content !== opened.note.content && !opened.note.images.length &&
+          if (saved && 'content' in opened.note && saved.content !== opened.note.content && !opened.note.images.length &&
               !saved.images.length && !externalEdits.has(saved.id)) {
             setRecentEdit({ saved, before: opened.note.content })
           }

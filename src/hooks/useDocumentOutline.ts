@@ -13,9 +13,9 @@ interface Section {
 // A document title is a return-to-top anchor, never a synthetic parent heading.
 function outline(body: HTMLElement) {
   const sections: Section[] = []
-  if (body.scrollHeight <= body.clientHeight + 4) return sections
-  const origin = body.getBoundingClientRect().top - body.scrollTop + 16
   const headings = body.querySelectorAll<HTMLElement>('.ProseMirror :is(h1,h2,h3,h4,h5,h6)')
+  if (!headings.length || body.scrollHeight <= body.clientHeight + 4) return sections
+  const origin = body.getBoundingClientRect().top - body.scrollTop + 16
   const title = body.querySelector<HTMLElement>('.cn-document-title, [data-document-title]')
   const name = title?.dataset.title?.trim()
   if (title && name && name !== headings[0]?.textContent?.trim()) {
@@ -94,7 +94,22 @@ export function useDocumentOutline(scroll: RefObject<HTMLDivElement | null>) {
     }
     const resize = new ResizeObserver(schedule)
     resize.observe(body)
-    const mutations = new MutationObserver(schedule)
+    const host = body.querySelector('.cn-milkdown-host')
+    if (host) resize.observe(host)
+    const mutations = new MutationObserver(changes => {
+      for (const change of changes) {
+        // Syntax spans and editor tools cannot change headings. The host
+        // resize observer still tracks actual changes in code block height.
+        if (change.target instanceof Element && change.target.closest('.milkdown-code-block')) continue
+        // Ordinary text edits only matter if the content resizes. A heading
+        // rename or structural edit may keep the same height.
+        if (change.type !== 'characterData' ||
+          change.target.parentElement?.closest('h1,h2,h3,h4,h5,h6')) {
+          schedule()
+          break
+        }
+      }
+    })
     mutations.observe(body, { subtree: true, childList: true, characterData: true, attributeFilter: ['data-title'] })
     body.addEventListener('load', schedule, true)
     body.addEventListener('scroll', track)

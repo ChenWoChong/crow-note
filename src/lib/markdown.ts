@@ -23,12 +23,17 @@ export function isTextFormat(action: string) {
 }
 
 // ProseMirror's ordered list stores the start value and numbers consecutively.
-export function orderedListAttrs(node: Node) {
-  const digits = String(Number(node.attrs.order) + node.childCount - 1).length
-  return digits > 1 ? { style: `--cn-md-list-gutter: ${digits + 2}ch` } : {}
+export function listGutter(order: number, length: number) {
+  const digits = String(order + length - 1).length
+  return digits > 1 ? (digits + 2) + 'ch' : undefined
 }
 
-function csvCell(value: string) {
+export function orderedListAttrs(node: Node) {
+  const gutter = listGutter(Number(node.attrs.order), node.childCount)
+  return gutter ? { style: '--cn-md-list-gutter: ' + gutter } : {}
+}
+
+export function csvCell(value: string) {
   const normalized = value.replace(/\s+/g, ' ').trim()
   return /[",\n]/.test(normalized) ? `"${normalized.replaceAll('"', '""')}"` : normalized
 }

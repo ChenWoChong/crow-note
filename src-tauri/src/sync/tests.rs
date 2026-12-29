@@ -254,24 +254,24 @@ fn two_devices() -> Result<()> {
     let b_text = |time, s| text(time, s).replace("/one/", "/two/");
     fs::write(&p, text(1, "甲\n\n乙"))?;
     fs::write(a.root.join(LABELS_PATH), "[\"中文标签\"]")?;
-    assert_eq!(a.run(false)?.pushed, 2);
+    assert_eq!(a.run(Scan::Full)?.pushed, 2);
     assert_eq!(remote.wait(db2.cursor()?)?, remote::Signal::Changed);
     assert_eq!(db2.cursor()?, 0);
-    assert_eq!(b.run(false)?.pulled, 2);
+    assert_eq!(b.run(Scan::Full)?.pulled, 2);
     assert_eq!(fs::read_to_string(&q)?, b_text(1, "甲\n\n乙"));
     let ws = load_workspace(b.root.to_string_lossy().into())?;
     assert_eq!(ws.labels, vec!["中文标签"]);
     assert_eq!(fs::read(&ws.notes[0].images[0])?, b"sample");
     assert_eq!(fs::read(picture.replace("/one/", "/two/"))?, b"inline");
     assert_eq!(fs::read(attachment.replace("/one/", "/two/"))?, b"file contents");
-    assert_eq!(b.run(true)?.pushed, 0);
+    assert_eq!(b.run(Scan::Poll)?.pushed, 0);
     eprintln!("PASS initial sync, portable images, labels and idle sync");
 
     fs::write(&p, text(2, "A\n\n乙"))?;
     fs::write(&q, b_text(3, "甲\n\nB").replace("false", "true"))?;
-    a.run(false)?;
-    assert_eq!(b.run(false)?.copies, 0);
-    a.run(false)?;
+    a.run(Scan::Full)?;
+    assert_eq!(b.run(Scan::Full)?.copies, 0);
+    a.run(Scan::Full)?;
     assert_eq!(
         fs::read_to_string(&p)?,
         text(3, "A\n\nB").replace("false", "true")
@@ -290,15 +290,15 @@ fn two_devices() -> Result<()> {
     db1.stage(&key, &digest(&body))?;
     remote.commit(&key, db1.entry(&key)?.seq, Some(&body))?;
     fs::write(&p, text(5, "newer local"))?;
-    assert_eq!(a.run(false)?.copies, 0);
-    b.run(false)?;
+    assert_eq!(a.run(Scan::Full)?.copies, 0);
+    b.run(Scan::Full)?;
     assert!(fs::read_to_string(&q)?.contains("newer local"));
     fs::write(&p, text(6, "first"))?;
     fs::write(&q, b_text(7, "second"))?;
-    a.run(false)?;
-    let result = b.run(false)?;
+    a.run(Scan::Full)?;
+    let result = b.run(Scan::Full)?;
     assert_eq!(result.copies, 1);
-    a.run(false)?;
+    a.run(Scan::Full)?;
     let entries = replica::scan(a.root)?;
     assert_eq!(entries.len(), 3);
     assert!(entries.values().any(|v| v.doc.text.contains("second")));
@@ -307,16 +307,16 @@ fn two_devices() -> Result<()> {
 
     fs::write(&q, b_text(8, "kept offline"))?;
     db1.record_deletion(&key, || fs::remove_file(&p))?;
-    a.run(false)?;
-    assert_eq!(b.run(false)?.copies, 1);
+    a.run(Scan::Full)?;
+    assert_eq!(b.run(Scan::Full)?.copies, 1);
     assert!(!q.exists());
-    a.run(false)?;
+    a.run(Scan::Full)?;
     assert!(!p.exists());
     assert!(replica::scan(a.root)?
         .values()
         .any(|v| v.doc.text.contains("kept offline")));
-    assert_eq!(a.run(false)?.pushed, 0);
-    assert_eq!(b.run(false)?.pushed, 0);
+    assert_eq!(a.run(Scan::Full)?.pushed, 0);
+    assert_eq!(b.run(Scan::Full)?.pushed, 0);
     eprintln!("PASS concurrent permanent deletion, preserved draft and convergence");
     Ok(())
 }

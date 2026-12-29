@@ -1,6 +1,7 @@
-import { useLayoutEffect, useRef, type MouseEvent, type PointerEvent as ReactPointerEvent } from 'react'
-import type { Note } from '../types/note'
+import { useCallback, useLayoutEffect, useRef, type MouseEvent, type PointerEvent as ReactPointerEvent } from 'react'
+import type { NoteEntry } from '../types/note'
 import { edgeScroll, intersects, marqueeBounds } from '../lib/cardMarquee'
+import { cardsInBox, type CardLayout } from '../lib/cardLayout'
 import { isComposing } from '../lib/shortcuts'
 
 const controls = [
@@ -12,13 +13,18 @@ const dragThreshold = 4
 const textHoldMs = 250
 
 export function useCardMarquee(
-  notes: readonly Note[] | null,
+  notes: readonly NoteEntry[] | null,
   selected: ReadonlySet<string>,
   select: (ids: ReadonlySet<string>) => void,
 ) {
   const boxRef = useRef<HTMLDivElement>(null)
   const stop = useRef<() => void>(undefined)
   const suppressClick = useRef(false)
+  const grids = useRef(new Map<HTMLElement, { layout: CardLayout, notes: NoteEntry[] }>())
+  const register = useCallback((grid: HTMLElement, layout: CardLayout, notes: NoteEntry[]) => {
+    grids.current.set(grid, { layout, notes })
+    return () => { grids.current.delete(grid) }
+  }, [])
 
   useLayoutEffect(() => () => stop.current?.(), [notes])
 
@@ -49,13 +55,13 @@ export function useCardMarquee(
     let y = clientY
     let frame = 0
     let lastFrame = 0
-    let cards: HTMLElement[] | undefined
+    let dragging = false
     let previous: ReadonlySet<string> | undefined
 
     const finish = () => {
       controller.abort()
       cancelAnimationFrame(frame)
-      cards = undefined
+      dragging = false
       pane.removeAttribute('data-selecting')
       if (pane.hasPointerCapture(pointerId)) pane.releasePointerCapture(pointerId)
       stop.current = undefined
@@ -63,20 +69,27 @@ export function useCardMarquee(
 
     function cancel(event: Event) {
       if (event instanceof PointerEvent && event.pointerId !== pointerId) return
-      if (cards) select(selected)
+      if (dragging) select(selected)
       finish()
     }
 
     const draw = () => {
-      if (!cards) return
+      if (!dragging) return
       const { left, top, bottom } = pane.getBoundingClientRect()
       const view = { left, top, bottom, right: left + pane.clientWidth }
       const originY = startY + startScroll - pane.scrollTop
       const area = marqueeBounds(view, startX, originY, x, y)
       const next = new Set(additive ? selected : undefined)
-      for (const el of cards) {
-        const id = el.dataset.noteId
-        if (id && intersects(area, el.getBoundingClientRect())) next.add(id)
+      const pin = pane.querySelector<HTMLElement>('.cn-pinned-summary[data-selectable]')
+      if (pin && intersects(area, pin.getBoundingClientRect())) next.add(pin.dataset.noteId!)
+      for (const [grid, { layout, notes }] of grids.current) {
+        const rect = grid.getBoundingClientRect()
+        if (!intersects(area, rect)) continue
+        const hits = cardsInBox(layout, {
+          top: area.top - rect.top, bottom: area.bottom - rect.top,
+          left: area.left - rect.left, right: area.right - rect.left,
+        })
+        for (const index of hits) next.add(notes[index].id)
       }
       box.style.transform = `translate(${area.left}px, ${area.visibleTop}px)`
       box.style.width = `${area.right - area.left}px`
@@ -98,7 +111,7 @@ export function useCardMarquee(
     }
 
     function schedule() {
-      if (cards && !frame) frame = requestAnimationFrame(update)
+      if (dragging && !frame) frame = requestAnimationFrame(update)
     }
 
     const move = (e: PointerEvent) => {
@@ -106,12 +119,12 @@ export function useCardMarquee(
       if (!(e.buttons & 1)) return cancel(e)
       x = e.clientX
       y = e.clientY
-      if (!cards) {
+      if (!dragging) {
         if (clientY < bounds.top && y < bounds.top) return
         if (Math.hypot(x - startX, y - clientY) < dragThreshold) return
         // A quick drag on words still selects native text for copying.
         if (overText && !additive && e.timeStamp - timeStamp < textHoldMs) return finish()
-        cards = Array.from(pane.querySelectorAll<HTMLElement>('.cn-card[data-selectable]'))
+        dragging = true
         lastFrame = e.timeStamp
         suppressClick.current = true
         pane.setPointerCapture(pointerId)
@@ -127,7 +140,7 @@ export function useCardMarquee(
     window.addEventListener('pointermove', move, options)
     window.addEventListener('pointerup', e => {
       if (e.pointerId !== pointerId) return
-      if (cards) {
+      if (dragging) {
         x = e.clientX
         y = e.clientY
         draw()
@@ -136,9 +149,9 @@ export function useCardMarquee(
     }, options)
     window.addEventListener('keydown', e => {
       if (isComposing(e)) return
-      if (cards) e.stopPropagation()
+      if (dragging) e.stopPropagation()
       if (e.key !== 'Escape') return
-      if (cards) {
+      if (dragging) {
         e.preventDefault()
         select(new Set())
       }
@@ -159,5 +172,5 @@ export function useCardMarquee(
     event.stopPropagation()
   }
 
-  return { boxRef, onPointerDown, onClickCapture }
+  return { boxRef, register, onPointerDown, onClickCapture }
 }

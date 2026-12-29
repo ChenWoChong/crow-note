@@ -36,18 +36,19 @@ async function start(t, manual = true, mobile = false, options = {}) {
       waits.push({ ...pending, url: destination.url })
       return pending.promise
     },
-    sync: async (_, poll) => {
+    sync: async (_, poll, paths) => {
+      options.upload?.(paths)
       calls.push([profiles[0].target.url, poll])
       return options.sync?.(calls.length) ?? { pulled: 0, pushed: 0, copies: 0 }
     },
-  }, '/vault', async (path, ready) => {
-    await options.loading?.()
+  }, '/vault', async (path, ready, paths) => {
+    await options.loading?.(paths)
     if (!ready || ready()) refreshed.push(path)
   }, () => {}, mobile)
   const stop = session.subscribe(() => {})
   t.after(() => { stop(); delete globalThis.window; delete globalThis.document })
   await tick()
-  return { session, calls, waits, refreshed, stop, change: () => changed?.('/vault') }
+  return { session, calls, waits, refreshed, stop, change: files => changed?.('/vault', files) }
 }
 
 test('仅手动不受启动、文件变更、重联网、回前台及定时轮询影响', async t => {
@@ -322,6 +323,44 @@ test('读取快照时才开始输入，等待全部编辑结束再刷新界面',
   assert.deepEqual(refreshed, ['/vault'])
 })
 
+test('下载已落盘时只允许已备份的失败稿让出界面，继续输入又会拦住迟到的快照', async t => {
+  const transfer = Promise.withResolvers()
+  const reading = Promise.withResolvers()
+  const checks = []
+  const { session, waits, refreshed, change, calls } = await start(t, false, false, {
+    sync: n => n === 2 ? transfer.promise : undefined,
+    loading: paths => { checks.push(paths); return reading.promise },
+  })
+  waits[0].resolve('changed')
+  await tick()
+  const editing = session.hold()
+  transfer.resolve({ pulled: 1, pushed: 0, copies: 0 })
+  await tick()
+  assert.deepEqual(checks, [])
+  const backedUp = session.hold('backedUp')
+  editing()
+  await tick()
+  assert.deepEqual(checks, [undefined])
+  const resumed = session.hold()
+  backedUp()
+  reading.resolve()
+  await tick()
+  assert.deepEqual(refreshed, [])
+  const nextBackup = session.hold('backedUp')
+  resumed()
+  await tick()
+  assert.deepEqual(refreshed, ['/vault'])
+  change(['/vault/a.md'])
+  t.mock.timers.tick(300)
+  await tick()
+  assert.deepEqual(checks, [undefined, undefined])
+  assert.equal(calls.length, 2)
+  nextBackup()
+  await tick()
+  assert.deepEqual(checks, [undefined, undefined, ['/vault/a.md']])
+  assert.equal(calls.length, 3)
+})
+
 test('启用通知后废弃旧探测，服务不可用时保留直连，恢复后自动续订', async t => {
   const { session, waits, calls } = await start(t, false)
   const url = 'https://signal.example.org'
@@ -343,4 +382,50 @@ test('启用通知后废弃旧探测，服务不可用时保留直连，恢复�
   assert.equal(await session.relay({ kind: 'disable' }, next => assert.equal(next, null)), true)
   await tick()
   assert.equal(calls.length, 3)
+})
+
+test('手动连接也会校准外部文件，编辑期间延后，重复事件合并且不联网', async t => {
+  const checks = []
+  const { change, calls, session } = await start(t, true, false, { loading: paths => checks.push(paths) })
+  const resume = session.hold()
+  change(['/vault/a.md', '/vault/b.md'])
+  session.localChange('/vault/a.md')
+  t.mock.timers.tick(300)
+  await tick()
+  assert.deepEqual(checks, [])
+  resume()
+  await tick()
+  assert.deepEqual(checks, [['/vault/a.md', '/vault/b.md']])
+  t.mock.timers.tick(300_000)
+  t.mock.timers.tick(200) // the audit shares the file event coalescing window
+  await tick()
+  assert.deepEqual(checks, [['/vault/a.md', '/vault/b.md'], undefined])
+  assert.deepEqual(calls, [])
+})
+
+test('普通保存按路径同步，未知变更、断线和失败后的重试恢复全库核对', async t => {
+  const uploads = []
+  const { change, session } = await start(t, false, false, {
+    upload: paths => uploads.push(paths),
+    sync: i => i === 2 ? Promise.reject(new Error('网络失败')) : undefined,
+  })
+  session.localChange('/vault/a.md')
+  change(['/vault/a.md', '/vault/b.md'])
+  t.mock.timers.tick(200)
+  await tick()
+  assert.deepEqual(uploads, [undefined, ['/vault/a.md', '/vault/b.md']])
+  t.mock.timers.tick(1000)
+  await tick()
+  session.localChange('/vault/a.md')
+  change()
+  t.mock.timers.tick(200)
+  await tick()
+  window.dispatchEvent(new Event('offline'))
+  session.localChange('/vault/a.md')
+  t.mock.timers.tick(2500)
+  await tick()
+  assert.deepEqual(uploads.slice(2), [undefined, undefined])
+  window.dispatchEvent(new Event('online'))
+  await tick()
+  assert.deepEqual(uploads.slice(2), [undefined, undefined, undefined])
 })

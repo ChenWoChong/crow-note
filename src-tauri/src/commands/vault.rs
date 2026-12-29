@@ -13,12 +13,15 @@ use uuid::Uuid;
 use crate::models::{Note, NoteWorkspace, SaveNotePayload};
 use sync_store::Store;
 
+pub(crate) mod catalog;
 mod markdown;
 pub(crate) mod replica;
 pub(crate) mod sync_store;
 
 pub(crate) use markdown::{parse_note_markdown, split_frontmatter};
 use markdown::serialize_note_markdown;
+
+pub(crate) type VaultResult<T> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
 // Network requests never hold this lock. Recheck the original file under it.
 static WRITES: Mutex<()> = Mutex::new(());
@@ -153,8 +156,22 @@ fn write_labels_file(vault_dir: &Path, labels: &[String]) -> Result<(), String> 
     atomic_write(&path, json.as_bytes()).map_err(|e| format!("保存标签配置失败: {e}"))
 }
 
+const MAX_NOTE_DEPTH: usize = 6;
+
+fn listed_name(name: &str) -> bool {
+    !name.starts_with('.') && !matches!(name, "node_modules" | "target")
+}
+
+// Direct reads, incremental indexing and sync must agree with directory scans.
+fn listed_markdown(relative: &Path) -> bool {
+    relative.is_relative()
+        && is_markdown_file(relative)
+        && relative.components().count() <= MAX_NOTE_DEPTH + 1
+        && relative.iter().all(|part| part.to_str().is_some_and(listed_name))
+}
+
 fn collect_markdown_files(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) -> io::Result<()> {
-    if depth > 6 {
+    if depth > MAX_NOTE_DEPTH {
         return Ok(());
     }
     // Keep loading readable siblings for the editor. Sync and cleanup require
@@ -171,7 +188,7 @@ fn collect_markdown_files(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) -> i
         let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
             continue;
         };
-        if name.starts_with('.') || name == "node_modules" || name == "target" {
+        if !listed_name(name) {
             continue;
         }
         if file_type.is_dir() {
@@ -194,34 +211,45 @@ fn read_workspace(vault_path: String) -> Result<NoteWorkspace, String> {
             Err(error) => failure = Some(error),
         }
     }
-    // A failed directory listing must not replace a loaded workspace with an empty one.
-    if notes.is_empty() {
-        if let Some(error) = failure {
-            return Err(match error.kind() {
-                io::ErrorKind::PermissionDenied => "无法读取笔记库，请检查文件夹访问权限或重新选择笔记库。".into(),
-                io::ErrorKind::NotFound | io::ErrorKind::NotADirectory => format!("笔记库目录不存在: {vault_path}"),
-                _ => format!("读取笔记库失败: {error}"),
-            });
-        }
-    }
+    check_read(&vault_path, notes.len(), failure)?;
     Ok(NoteWorkspace { notes, labels: read_labels_file(vault), vault_path })
 }
 
+// A failed directory listing must never publish a spurious empty workspace.
+fn check_read(path: &str, count: usize, failure: Option<io::Error>) -> Result<(), String> {
+    if let (0, Some(error)) = (count, failure) {
+        return Err(match error.kind() {
+            io::ErrorKind::PermissionDenied => "无法读取笔记库，请检查文件夹访问权限或重新选择笔记库。".into(),
+            io::ErrorKind::NotFound | io::ErrorKind::NotADirectory => format!("笔记库目录不存在: {path}"),
+            _ => format!("读取笔记库失败: {error}"),
+        });
+    }
+    Ok(())
+}
+
+fn rank(pinned: bool, order: Option<i64>, updated_at: u64) -> (bool, i128, Reverse<u64>) {
+    let order = order.map(i128::from).unwrap_or(-i128::from(updated_at));
+    (!pinned, order, Reverse(updated_at))
+}
+
 fn note_order(note: &Note) -> (bool, i128, Reverse<u64>) {
-    let order = note.order.map(i128::from).unwrap_or(-i128::from(note.updated_at));
-    (!note.pinned, order, Reverse(note.updated_at))
+    rank(note.pinned, note.order, note.updated_at)
 }
 
 // Merge inferred labels only after writing the explicit labels.json order.
-fn ordered_workspace(mut workspace: NoteWorkspace) -> NoteWorkspace {
-    workspace.notes.sort_by_key(note_order);
-    let mut seen: BTreeSet<_> = workspace.labels.iter().cloned().collect();
-    for label in workspace.notes.iter().flat_map(|note| &note.labels) {
+fn include_labels<'a>(labels: &mut Vec<String>, inferred: impl Iterator<Item = &'a String>) {
+    let mut seen: BTreeSet<_> = labels.iter().cloned().collect();
+    for label in inferred {
         let label = label.trim();
         if !label.is_empty() && seen.insert(label.to_owned()) {
-            workspace.labels.push(label.to_owned());
+            labels.push(label.to_owned());
         }
     }
+}
+
+fn ordered_workspace(mut workspace: NoteWorkspace) -> NoteWorkspace {
+    workspace.notes.sort_by_key(note_order);
+    include_labels(&mut workspace.labels, workspace.notes.iter().flat_map(|note| &note.labels));
     workspace
 }
 
@@ -299,6 +327,19 @@ fn is_vault_note(vault: &Path, path: &Path) -> io::Result<bool> {
         && path.canonicalize()?.starts_with(vault) && path.is_file())
 }
 
+fn read_original(vault: &Path, path: &Path, revision: Option<&str>) -> Result<Note, String> {
+    let missing = "原笔记已移走或无法读取，请刷新";
+    if !is_vault_note(vault, path).map_err(|_| missing)? {
+        return Err("目标不在当前笔记库中".into());
+    }
+    let raw = fs::read_to_string(path).map_err(|_| missing)?;
+    let note = parse_note_markdown(path, &raw);
+    if revision.is_some() && revision != note.revision.as_deref() {
+        return Err("笔记已在其他位置修改，请刷新后核对原文".into());
+    }
+    Ok(note)
+}
+
 fn available_path(dir: &Path, stem: &str, ext: &str) -> PathBuf {
     let mut candidate = dir.join(format!("{stem}.{ext}"));
     let mut index = 2;
@@ -316,8 +357,7 @@ fn write_note(note: &mut Note) -> io::Result<()> {
     Ok(())
 }
 
-#[tauri::command]
-pub fn save_note(vault_path: String, payload: SaveNotePayload) -> Result<Note, String> {
+pub(crate) fn save_note(vault_path: String, payload: SaveNotePayload) -> Result<Note, String> {
     let _guard = WRITES.lock().map_err(|e| e.to_string())?;
     let vault_dir = PathBuf::from(&vault_path);
     if !vault_dir.is_dir() {
@@ -328,15 +368,7 @@ pub fn save_note(vault_path: String, payload: SaveNotePayload) -> Result<Note, S
         Some(existing) => {
             let path = PathBuf::from(existing);
             let root = vault_dir.canonicalize().map_err(|e| e.to_string())?;
-            let missing = "原笔记已移走或无法读取，请刷新";
-            if !is_vault_note(&root, &path).map_err(|_| missing)? {
-                return Err("更新目标不在当前笔记库中".into());
-            }
-            let raw = fs::read_to_string(&path).map_err(|_| missing)?;
-            let previous = parse_note_markdown(&path, &raw);
-            if payload.revision.is_some() && payload.revision != previous.revision {
-                return Err("笔记已在其他位置修改，请刷新后核对原文".into());
-            }
+            let previous = read_original(&root, &path, payload.revision.as_deref())?;
             (path, previous.images)
         }
         None => {
@@ -397,23 +429,20 @@ pub fn save_note(vault_path: String, payload: SaveNotePayload) -> Result<Note, S
 }
 
 #[derive(serde::Deserialize)]
-pub struct DeleteTarget {
+pub struct VersionedPath {
     path: PathBuf,
     revision: String,
 }
 
-fn delete_confirmed(root: &Path, targets: Vec<DeleteTarget>, store: Option<&Store>) -> Result<(), String> {
+fn delete_confirmed(root: &Path, targets: Vec<VersionedPath>, store: Option<&Store>) -> Result<(), String> {
     let _guard = WRITES.lock().map_err(|e| e.to_string())?;
     let vault = root.canonicalize().map_err(|e| e.to_string())?;
     let mut images = Vec::new();
     for target in targets {
         let path = target.path;
-        if !is_vault_note(&vault, &path).map_err(|e| e.to_string())? {
-            return Err("删除目标不在当前笔记库中".into());
-        }
-        let raw = fs::read_to_string(&path).map_err(|e| e.to_string())?;
-        let note = parse_note_markdown(&path, &raw);
-        if !note.trashed || note.revision.as_deref() != Some(&target.revision) {
+        let note = read_original(&vault, &path, Some(&target.revision))
+            .map_err(|_| "回收站内容已变化，请刷新后再确认")?;
+        if !note.trashed {
             return Err("回收站内容已变化，请刷新后再确认".into());
         }
         let remove = || fs::remove_file(&path);
@@ -431,11 +460,11 @@ fn delete_confirmed(root: &Path, targets: Vec<DeleteTarget>, store: Option<&Stor
 
 #[tauri::command]
 pub fn delete_note_forever(app: AppHandle, vault_path: String, path: PathBuf, revision: String) -> Result<(), String> {
-    empty_trash(app, vault_path, vec![DeleteTarget { path, revision }])
+    empty_trash(app, vault_path, vec![VersionedPath { path, revision }])
 }
 
 #[tauri::command]
-pub fn empty_trash(app: AppHandle, vault_path: String, targets: Vec<DeleteTarget>) -> Result<(), String> {
+pub fn empty_trash(app: AppHandle, vault_path: String, targets: Vec<VersionedPath>) -> Result<(), String> {
     let root = Path::new(&vault_path);
     let data = app.path().app_data_dir().map_err(|e| e.to_string())?;
     let store = Store::existing(&data, root).map_err(|e| e.to_string())?;
@@ -652,7 +681,7 @@ mod tests {
         let other = root.join("other.md");
         let raw = format!("---\ntrashed: true\nimages: [\"{}\"]\n---\nold", image.display());
         let delete = |text: &str| {
-            let target = DeleteTarget { path: path.clone(), revision: digest(text) };
+            let target = VersionedPath { path: path.clone(), revision: digest(text) };
             delete_confirmed(&root, vec![target], None)
         };
         fs::write(&path, "not trashed").unwrap();
@@ -688,7 +717,7 @@ mod tests {
             "~~~md\n![示例](../.crow-note/assets/sample.png)\n~~~\n",
         );
         fs::write(&path, raw).unwrap();
-        let target = DeleteTarget { path, revision: digest(raw) };
+        let target = VersionedPath { path, revision: digest(raw) };
         delete_confirmed(&root, vec![target], None).unwrap();
         assert!(!assets.join("湖 (2).png").exists());
         for name in ["shared.png", "ref.png", "link.png", "sample.png", "file.pdf"] {
@@ -719,7 +748,7 @@ mod tests {
         let mut store = Store::open(&db).unwrap();
         store.connect("https://test", "vault", true).unwrap();
         store.acknowledge(id, 1, Some(&body), false).unwrap();
-        let target = |text: &str| DeleteTarget { path: path.clone(), revision: digest(text) };
+        let target = |text: &str| VersionedPath { path: path.clone(), revision: digest(text) };
         assert!(delete_confirmed(&root, vec![target("stale")], Some(&store)).is_err());
         assert!(store.deletions().unwrap().is_empty() && path.exists());
         store.disconnect().unwrap();
@@ -984,7 +1013,7 @@ mod tests {
             note.trashed = true;
             let text = serialize_note_markdown(&note);
             fs::write(&path, &text).unwrap();
-            delete_confirmed(&vault_dir, vec![DeleteTarget { path, revision: digest(text) }], None).unwrap();
+            delete_confirmed(&vault_dir, vec![VersionedPath { path, revision: digest(text) }], None).unwrap();
         };
         // Deleting note1 forever keeps asset_shared because note2 still references it
         remove(&note1.path);

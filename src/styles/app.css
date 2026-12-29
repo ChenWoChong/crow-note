@@ -48,7 +48,7 @@
   /* Shared Markdown text, independent of the editor's tool density. */
   --cn-md-size: 15px;
   --cn-md-leading: 1.74;
-  --cn-md-font: -apple-system, BlinkMacSystemFont, 'Inter Variable', 'Segoe UI', system-ui, sans-serif;
+  --cn-md-font: -apple-system, BlinkMacSystemFont, 'Inter Variable', 'Segoe UI', 'PingFang SC', system-ui, sans-serif;
   --cn-md-mono: ui-monospace, 'SF Mono', 'SFMono-Regular', Menlo, Consolas, 'Liberation Mono', monospace;
   --cn-md-ink: oklch(21% .006 285.885);
   --cn-md-diagram-paper: var(--cn-bg);
@@ -875,7 +875,9 @@ body,
 .cn-workspace {
   position: relative;
   display: flex;
-  flex: 1;
+  /* Grow into unused space until the reader mounts. Keep the same basis
+     so opening a document never animates the index from zero width. */
+  flex: 1 1 var(--cn-index-slot);
   flex-direction: column;
   min-width: 0;
   min-height: 0;
@@ -1039,7 +1041,8 @@ body,
 }
 
 .cn-app[data-split='true'] .cn-workspace:has(.cn-index) {
-  flex: 0 0 var(--cn-index-slot);
+  flex-grow: 0;
+  flex-shrink: 0;
   transition: flex-basis var(--cn-sidebar-motion);
   z-index: 18;
 }
@@ -1742,12 +1745,15 @@ body,
 
 .cn-masonry {
   container-type: inline-size;
-  grid-auto-rows: 4px;
+  position: relative;
+  overflow-anchor: none;
 }
 
 .cn-masonry-cell {
   min-width: 0;
-  grid-row-end: span 28;
+  position: absolute;
+  inset-inline: 0;
+  contain: layout style;
 }
 
 /* Note Card */
@@ -1795,7 +1801,8 @@ body,
   box-shadow: var(--cn-shadow-card-hover);
 }
 
-.cn-card.has-popover {
+.cn-card.has-popover,
+.cn-masonry-cell:has(.cn-card.has-popover) {
   z-index: 35;
 }
 
@@ -1946,9 +1953,33 @@ body,
 .cn-card[data-expanded='false'] .cn-card-body {
   max-height: 360px;
   overflow: clip;
-  /* Keep the measured height through the frame between mounting a host
-     and Crepe filling it. Otherwise the scroll pane briefly collapses. */
-  &:not(:has(.ProseMirror > *)) { height: var(--cn-preview-height, 1.625rem); }
+  contain: content;
+}
+
+.cn-milkdown-host:has(.ProseMirror) + .cn-opening-excerpt { display: none; }
+.cn-opening-input:not([hidden]) {
+  display: block;
+  width: 100%;
+  padding: 0;
+  resize: none;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+.cn-opening-input:placeholder-shown {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+}
+.cn-milkdown-host:has(+ .cn-opening-input:not([hidden])) { max-height: 0; overflow: clip; }
+.cn-opening-excerpt, .cn-card-excerpt {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 15px;
+  line-height: 1.74;
 }
 
 .cn-card-body .cn-markdown .milkdown .ProseMirror { min-height: 0; }
@@ -2786,15 +2817,19 @@ body,
 }
 
 .cn-index-section {
+  position: absolute;
+  inset-inline: 0;
   padding: 12px 14px 6px;
   color: var(--cn-text-secondary);
   font-size: 12px;
   font-weight: 600;
 }
 
+.cn-index-rows { position: relative; }
+
 .cn-entry {
-  position: relative;
-  margin-bottom: 4px;
+  position: absolute;
+  inset-inline: 0;
   border-radius: var(--cn-radius-pill);
 }
 
@@ -3518,6 +3553,32 @@ body:has(.cn-caret-menu) .milkdown-toolbar { visibility: hidden; }
   .cm-content { padding-block: 6px 10px; }
   &:has(.cn-code-language[title='Text']) .cm-content { padding-block: 9px; }
   .cm-line { padding-inline: 10px 14px; }
+  &.cn-static-code {
+    &:has(> .tools) > .milkdown-code-block-placeholder { display: none; }
+    &.cn-code-dormant { cursor: text; }
+    &.cn-code-dormant:not([data-language="Text"]) > .milkdown-code-block-placeholder { padding-block: 32px 10px; }
+    &.cn-code-dormant[data-language="Text"] > .milkdown-code-block-placeholder { padding-block: 9px; }
+    .cm-scroller { overflow-x: auto; color: var(--cn-md-code-ink); }
+    .cm-content {
+      counter-reset: line;
+      padding-inline-start: 2.4em;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      tab-size: 4;
+    }
+    &[data-nowrap] .cm-content { white-space: pre; }
+    .cm-line { position: relative; min-height: 1lh; }
+    .cm-line::before {
+      position: absolute;
+      right: 100%;
+      counter-increment: line;
+      content: counter(line);
+      padding-inline: 8px;
+      color: var(--cn-md-muted);
+      font-variant-numeric: tabular-nums;
+      user-select: none;
+    }
+  }
   .milkdown-code-block-placeholder {
     padding: 32px 14px 10px 44px;
     background: none;

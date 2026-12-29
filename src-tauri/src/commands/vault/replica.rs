@@ -1,9 +1,9 @@
 //! The sync engine deals only in portable documents. All paths crossing
 //! the network are relative, and only managed attachments can leave the vault.
 use super::{
-    atomic_write, collect_markdown_files, digest, is_markdown_file,
+    atomic_write, collect_markdown_files, digest, listed_markdown,
     markdown::{inline_destination, yaml_list},
-    parse_note_markdown, split_frontmatter, ASSETS_DIR, LABELS_PATH, WRITES,
+    parse_note_markdown, split_frontmatter, VaultResult as Result, ASSETS_DIR, LABELS_PATH, WRITES,
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -11,8 +11,6 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use uuid::Uuid;
-
-pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Document {
@@ -59,11 +57,7 @@ fn checked_path(root: &Path, relative: &str) -> Result<PathBuf> {
 
 fn note_path(root: &Path, relative: &str) -> Result<PathBuf> {
     if relative != LABELS_PATH
-        && (!is_markdown_file(Path::new(relative))
-            || relative.split('/').count() > 7
-            || relative
-                .split('/')
-                .any(|s| !safe_name(s) || matches!(s, "node_modules" | "target")))
+        && (!listed_markdown(Path::new(relative)) || !relative.split('/').all(safe_name))
     {
         return Err(format!("无效的同步路径：{relative}").into());
     }
@@ -216,11 +210,15 @@ fn references(content: &str, images: &[String]) -> Result<BTreeSet<String>> {
 pub fn scan(root: &Path) -> Result<BTreeMap<String, Local>> {
     let mut paths = Vec::new();
     collect_markdown_files(root, 0, &mut paths)?;
-    let mut entries = BTreeMap::new();
     let labels = note_path(root, LABELS_PATH)?;
     if labels.try_exists()? {
         paths.push(labels)
     }
+    scan_paths(root, paths)
+}
+
+pub fn scan_paths(root: &Path, paths: Vec<PathBuf>) -> Result<BTreeMap<String, Local>> {
+    let mut entries = BTreeMap::new();
     for file in paths {
         let path = file
             .strip_prefix(root)?

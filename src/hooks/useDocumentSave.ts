@@ -2,6 +2,8 @@ import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 're
 import { noteFields } from '../lib/notePayload'
 import { hasCardContent } from '../lib/notes'
 import type { Note, NoteFields, SaveNotePayload } from '../types/note'
+import type { CloudSync, EditPhase } from './useCloudSync'
+import type { RecoveryReceipt } from './useRecovery'
 
 type Input = Pick<NoteFields, 'title' | 'content' | 'images'> &
   Partial<Pick<NoteFields, 'labels' | 'pinned' | 'archived' | 'color'>>
@@ -11,9 +13,9 @@ interface DocumentSave {
   initial: NoteFields
   note?: Note
   externalVersion?: number
-  holdSync: () => () => void
+  holdSync: CloudSync['hold']
   onSave: (note: SaveNotePayload, fields?: NoteFields) => Promise<Note | null>
-  onRecover: (input: NoteFields | null, previous: SaveNotePayload | null) => SaveNotePayload | null
+  onRecover: (input: NoteFields | null, previous: SaveNotePayload | null) => RecoveryReceipt | null
   onCreated?: (saved: Note) => void
   onEmpty?: (saved: Note) => Promise<boolean>
 }
@@ -28,17 +30,24 @@ export function useDocumentSave({ initial, note, externalVersion, holdSync, onSa
   const latest = useRef(draft)
   const persisted = useRef(draft)
   const source = useRef<Note | undefined>(note?.path ? note : undefined)
-  const backup = useRef<SaveNotePayload | null>(null)
+  const backup = useRef<RecoveryReceipt | null>(null)
   const timer = useRef<number | undefined>(undefined)
   const pending = useRef<{ input: Input, task: Promise<boolean> } | null>(null)
   const version = useRef(externalVersion)
-  const resume = useRef<(() => void) | null>(null)
+  const pause = useRef<{ phase: EditPhase, done: () => void } | null>(null)
   // Keep the last committed input. A page can lose focus or hide before
   // compositionend, while the DOM still contains a provisional candidate.
   const composing = useRef<Input | null>(null)
   const auto = !note?.trashed
   const creating = useRef(!note?.path)
   const finished = useRef(false)
+  const attached = useRef(true)
+
+  function release() {
+    const old = pause.current
+    pause.current = null
+    old?.done()
+  }
 
   // A pin or label edit can advance the revision without replacing the open editor.
   useLayoutEffect(() => {
@@ -51,12 +60,15 @@ export function useDocumentSave({ initial, note, externalVersion, holdSync, onSa
     latest.current = persisted.current = inputOf(initial)
     setDraft(latest.current)
     setStatus('clean')
+    release()
   }, [note, initial, externalVersion])
 
-  function release() {
-    const done = resume.current
-    resume.current = null
-    done?.()
+  function hold(phase: EditPhase = 'editing') {
+    const old = pause.current
+    if (old?.phase === phase) return
+    // Acquire first so a pending notification cannot run between phases.
+    pause.current = { phase, done: holdSync(phase) }
+    old?.done()
   }
 
   function fields(input: Input) {
@@ -65,7 +77,7 @@ export function useDocumentSave({ initial, note, externalVersion, holdSync, onSa
   }
 
   function recover(input: NoteFields | null) {
-    if (input || backup.current) backup.current = onRecover(input, backup.current)
+    if (input || backup.current) backup.current = onRecover(input, backup.current?.entry ?? null)
   }
 
   function checkpoint() {
@@ -104,17 +116,25 @@ export function useDocumentSave({ initial, note, externalVersion, holdSync, onSa
     return true
   }
 
+  function settle(input: Input, saved: boolean) {
+    if (!attached.current) return release()
+    if (latest.current !== input || composing.current) return
+    if (saved) release()
+    else if (backup.current?.persisted) hold('backedUp')
+  }
+
   function enqueue(input: Input) {
     window.clearTimeout(timer.current)
     const queued = pending.current
     if (queued?.input === input) return queued.task
+    if (pause.current) hold()
     // Resolve source inside write, after the previous path and revision are known.
     const task = queued ? queued.task.then(() => write(input)) : write(input)
     pending.current = { input, task }
-    void task.finally(() => {
+    void task.then(saved => {
       if (pending.current?.task !== task) return
       pending.current = null
-      if (latest.current === input && !composing.current) release()
+      settle(input, saved)
     })
     return task
   }
@@ -128,15 +148,18 @@ export function useDocumentSave({ initial, note, externalVersion, holdSync, onSa
   async function saveCopy(create: (input: NoteFields) => Promise<Note | null>) {
     if (pending.current || composing.current || !auto || status !== 'failed') return false
     const input = latest.current
+    hold()
     setStatus('saving')
     const copy = await create(fields(input))
     if (!copy) {
       setStatus('failed')
+      settle(input, false)
       return false
     }
     if (input !== latest.current) return false
     finished.current = true
     recover(null)
+    release()
     setStatus('clean')
     return true
   }
@@ -162,7 +185,7 @@ export function useDocumentSave({ initial, note, externalVersion, holdSync, onSa
     latest.current = { ...current, ...(typeof patch === 'function' ? patch(current) : patch) }
     setDraft(latest.current)
     if (!composing.current) checkpoint()
-    resume.current ??= holdSync()
+    hold()
     setStatus('pending')
     window.clearTimeout(timer.current)
     if (!composing.current) timer.current = window.setTimeout(() => void flush(), 450)
@@ -172,7 +195,7 @@ export function useDocumentSave({ initial, note, externalVersion, holdSync, onSa
     onCompositionStartCapture() {
       if (!auto) return
       composing.current ??= latest.current
-      resume.current ??= holdSync()
+      hold()
       window.clearTimeout(timer.current)
     },
     onCompositionEndCapture() {
@@ -195,11 +218,13 @@ export function useDocumentSave({ initial, note, externalVersion, holdSync, onSa
   })
   useEffect(() => {
     if (!auto) return
+    attached.current = true
     const hide = () => { if (document.hidden) saveOnLeave() }
     document.addEventListener('visibilitychange', hide)
     const pagehide = () => saveOnLeave()
     window.addEventListener('pagehide', pagehide)
     return () => {
+      attached.current = false
       document.removeEventListener('visibilitychange', hide)
       window.removeEventListener('pagehide', pagehide)
       if (composing.current) {

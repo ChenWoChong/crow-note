@@ -6,13 +6,13 @@ export function useLabelLimit(labels: string[], rows: number, maxWidth = Infinit
   const ref = useRef<HTMLDivElement>(null)
   const [limit, setLimit] = useState(labels.length)
   const digits = String(Math.max(0, labels.length - limit)).length
+  const overflow = limit < labels.length
 
   useLayoutEffect(() => {
     const list = ref.current
     if (!list || !rows || !labels.length) return
     let lastWidth = -1
-    const measure = () => {
-      const width = list.getBoundingClientRect().width
+    const measure = (width: number) => {
       if (!width || width === lastWidth) return
       lastWidth = width
       if (width > maxWidth) {
@@ -21,7 +21,7 @@ export function useLabelLimit(labels: string[], rows: number, maxWidth = Infinit
       }
 
       list.setAttribute('data-measuring', '')
-      const widths = Array.from(list.children, item => item.getBoundingClientRect().width)
+      const widths = Array.from(list.children, item => (item as HTMLElement).offsetWidth)
       const more = widths.pop()!
       const gap = parseFloat(getComputedStyle(list).columnGap) || 0
       list.removeAttribute('data-measuring')
@@ -40,11 +40,14 @@ export function useLabelLimit(labels: string[], rows: number, maxWidth = Infinit
       }
       setLimit(fitting)
     }
-    measure()
-    const observer = new ResizeObserver(measure)
+    // Two-row phone footers gain a separate expand button when tags spill.
+    // Resolve both widths before paint. Desktop sheets can be transformed
+    // during opening, so use unscaled observer sizes there.
+    if (rows > 1) measure(list.clientWidth)
+    const observer = new ResizeObserver(([entry]) => measure(entry.contentRect.width))
     observer.observe(list)
     return () => observer.disconnect()
-  }, [labels, rows, maxWidth, digits])
+  }, [labels, rows, maxWidth, digits, overflow])
   const visible = rows ? Math.min(limit, labels.length) : labels.length
   return { ref, visible, hidden: labels.length - visible }
 }

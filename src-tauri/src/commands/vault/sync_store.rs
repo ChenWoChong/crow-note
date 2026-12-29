@@ -1,7 +1,4 @@
-use super::{
-    digest,
-    replica::{Document, Result},
-};
+use super::{digest, replica::Document, VaultResult as Result};
 use rusqlite::{params, Connection, OptionalExtension};
 use std::path::{Path, PathBuf};
 

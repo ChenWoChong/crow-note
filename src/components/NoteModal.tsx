@@ -7,8 +7,10 @@ import { Copy, RotateCcw, Trash2 } from 'lucide-react'
 import { useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { usePopover } from '../hooks/usePopover'
 import { useDocumentSave } from '../hooks/useDocumentSave'
-import { focusToolbarFirstButton, hasPrimaryModifier, isComposing, isEditorMenuTarget, isTaskShortcut } from '../lib/shortcuts'
+import { composerShortcut, focusToolbarFirstButton, hasPrimaryModifier, isComposing, isEditorMenuTarget, isTaskShortcut } from '../lib/shortcuts'
 import type { Note, SaveNotePayload } from '../types/note'
+import type { RecoveryReceipt } from '../hooks/useRecovery'
+import type { CloudSync } from '../hooks/useCloudSync'
 import { DocumentInfo, DocumentStatus, DocumentTitle, DocumentToolbar } from './DocumentToolbar'
 import { NoteMilkdown, type NoteEditorHandle, type EditorFormat } from './NoteMilkdown'
 import { LabelStrip } from './LabelStrip'
@@ -19,14 +21,14 @@ interface NoteModalProps extends AttachmentProps {
   indexExpanded: boolean
   indexCaption?: string
   externalVersion?: number
-  holdSync: () => () => void
+  holdSync: CloudSync['hold']
   onClose: () => void
   recoveryWarning: string
   onSave: (note: SaveNotePayload, patch?: Partial<SaveNotePayload>,
     onFailure?: (message: string) => void) => Promise<Note | null>
   onEmpty: (saved: Note) => Promise<boolean>
   onCreated?: (saved: Note) => void
-  onRecover: (input: SaveNotePayload | null, previous: SaveNotePayload | null, lateFailure?: string) => SaveNotePayload | null
+  onRecover: (input: SaveNotePayload | null, previous: SaveNotePayload | null, lateFailure?: string) => RecoveryReceipt | null
   onRestore: (note: Note) => Promise<void>
   onRequestDeleteForever: (note: Note) => void
   onCopyText: (note: Note) => void
@@ -87,7 +89,7 @@ export function NoteModal({
     onRecover: (value, previous) => {
       const message = writeError.current
       const backup = onRecover(value, previous, modalRef.current ? undefined : message)
-      if (value && message && modalRef.current) setFailure({ message, recovered: Boolean(backup) })
+      if (value && message && modalRef.current) setFailure({ message, recovered: !!backup?.persisted })
       return backup
     },
     onCreated: saved => { if (modalRef.current) onCreated?.(saved) },
@@ -112,16 +114,12 @@ export function NoteModal({
       void handleClose()
       return
     }
-    if (hasPrimaryModifier(event.nativeEvent) && !event.altKey && !event.shiftKey && event.code === 'KeyS') {
+    const command = composerShortcut(event.nativeEvent)
+    if (command === 'save' || command === 'close') {
       event.preventDefault()
       event.stopPropagation()
-      void flush()
-      return
-    }
-    if (hasPrimaryModifier(event.nativeEvent) && !event.altKey && !event.shiftKey && event.key === 'Enter') {
-      event.preventDefault()
-      event.stopPropagation()
-      void handleClose()
+      if (command === 'save') void flush()
+      else void handleClose()
       return
     }
 

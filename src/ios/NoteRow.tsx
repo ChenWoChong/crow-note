@@ -1,5 +1,6 @@
 import { ChevronDown, ChevronUp, Pin } from 'lucide-react'
 import { memo, useLayoutEffect, useRef, useState } from 'react'
+import { MarkdownPreview } from '../components/MarkdownPreview'
 import { NoteMilkdown } from '../components/NoteMilkdown'
 import { useLabelLimit } from '../hooks/useLabelLimit'
 import { clipPreviewControls, useMarkdownPreview } from '../hooks/useMarkdownPreview'
@@ -8,8 +9,6 @@ import { noteContainsImages } from '../lib/markdownIndex'
 import { getNoteSurface, stripMarkdownSyntax } from '../lib/notes'
 import type { Note } from '../types/note'
 import { Photos } from './Photos'
-
-const maxPreview = 4096
 
 function noteTime(timestamp: number) {
   const date = new Date(timestamp)
@@ -26,17 +25,16 @@ export const NoteRow = memo(function NoteRow({ note, covered, open }: {
   const [expanded, setExpanded] = useState(false)
   const [clipped, setClipped] = useState<'body' | 'other' | null>(null)
   const card = useRef<HTMLElement>(null)
-  const { bodyRef, renderBody, hasBody, markdown: body } = useMarkdownPreview(note, expanded, '', covered)
-  const markdown = expanded || body.content.includes('![') ? body.content : body.content.slice(0, maxPreview)
+  const { bodyRef, preview, hasBody, markdown: body } = useMarkdownPreview(note, expanded, '', covered)
   const plain = stripMarkdownSyntax(note.content).slice(0, 240)
   const { ref: tags, visible, hidden } = useLabelLimit(note.labels, expanded ? 0 : 2)
-  const canExpand = expanded || clipped || hidden > 0 || body.content.length > markdown.length
+  const canExpand = expanded || clipped || hidden > 0 || preview?.clipped
   useLayoutEffect(() => {
     if (expanded || !card.current) return
     const title = card.current.querySelector<HTMLElement>('.cn-ios-card-title')
     const body = bodyRef.current
     const measure = () => {
-      if (body && !renderBody) return
+      if (body && !preview) return
       if (body) clipPreviewControls(body, true)
       setClipped(body && body.scrollHeight > body.clientHeight + 1 ? 'body'
         : title && title.scrollHeight > title.clientHeight + 1 ? 'other' : null)
@@ -52,7 +50,7 @@ export const NoteRow = memo(function NoteRow({ note, covered, open }: {
       observer.disconnect()
       if (body) clipPreviewControls(body, false)
     }
-  }, [expanded, note.title, markdown, renderBody, bodyRef])
+  }, [expanded, note.title, preview, bodyRef])
   const toggleExpanded = () => {
     setExpanded(!expanded)
     if (!expanded) return
@@ -80,9 +78,10 @@ export const NoteRow = memo(function NoteRow({ note, covered, open }: {
       {note.title && <h2 className="cn-ios-card-title">{note.title}</h2>}
       {hasBody && (
         <div className="cn-ios-brief" ref={bodyRef}>
-          {renderBody
-            ? <NoteMilkdown key={note.path} mobile readOnly initialValue={markdown}
+          {expanded
+            ? <NoteMilkdown key={note.path} mobile readOnly initialValue={body.content}
                 notePath={note.path} onChange={() => {}} />
+            : preview ? <MarkdownPreview path={note.path} content={body.content} preview={preview} mobile />
             : <p className="cn-ios-excerpt" aria-hidden>{plain}</p>}
         </div>
       )}

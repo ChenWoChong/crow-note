@@ -29,7 +29,7 @@ export function Feed({ vault, covered, open }: {
           <span className="cn-ios-crow" aria-hidden /><strong>写下第一条笔记</strong>
         </div>
         : <div className="cn-ios-feed">
-          {notes.map(note => <NoteRow key={note.id} note={note} covered={covered} open={open} />)}
+          {notes.map(note => 'content' in note && <NoteRow key={note.id} note={note} covered={covered} open={open} />)}
         </div>}
     </main>
   )

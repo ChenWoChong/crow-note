@@ -4,10 +4,11 @@ import { appDataDir, documentDir } from '@tauri-apps/api/path'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { open } from '@tauri-apps/plugin-dialog'
 import { APP_NAME, APP_SLUG } from './brand.ts'
-import { includeLabels, replaceLabel, replaceNote, sameNoteData } from './workspace.ts'
+import { includeLabels, replaceLabel, replaceNotes, sameNoteData } from './workspace.ts'
 import { noteFields } from './notePayload.ts'
 import type { CloudAction, CloudProfile, CloudTarget, RelayAction } from './cloud.ts'
-import type { Note, NoteWorkspace, SaveNotePayload } from '../types/note'
+import type { NoteResult } from './noteReader.ts'
+import type { CatalogNote, Note, NoteCatalog, NoteEntry, NoteWorkspace, SaveNotePayload } from '../types/note'
 
 const BROWSER_STORAGE_KEY = `${APP_SLUG}:browser-workspace-v1`
 const BROWSER_BASE = '/local'
@@ -90,6 +91,24 @@ export async function loadWorkspace(vaultPath: string): Promise<NoteWorkspace> {
   return invoke<NoteWorkspace>('load_workspace', { vaultPath })
 }
 
+export async function loadCatalog(vaultPath: string, check: boolean): Promise<NoteCatalog> {
+  if (!isTauri()) return readBrowserWorkspace()
+  return invoke<NoteCatalog>('load_catalog', { vaultPath, check })
+}
+
+export function readNotes(vaultPath: string, entries: CatalogNote[]) {
+  const targets = entries.map(({ path, revision }) => ({ path, revision }))
+  return invoke<NoteResult[]>('read_notes', { vaultPath, targets })
+}
+
+export async function searchCatalog(vaultPath: string, keyword: string) {
+  return new Set(await invoke<string[]>('search_catalog', { vaultPath, keyword }))
+}
+
+export function refreshCatalog(vaultPath: string, paths: string[]) {
+  return invoke<CatalogNote[] | null>('refresh_catalog', { vaultPath, paths })
+}
+
 export async function saveNote(vaultPath: string, payload: SaveNotePayload): Promise<Note> {
   if (isTauri()) return invoke<Note>('save_note', { vaultPath, payload })
   return editBrowserWorkspace(ws => {
@@ -108,20 +127,20 @@ export async function saveNote(vaultPath: string, payload: SaveNotePayload): Pro
       createdAt: payload.createdAt ?? now,
       updatedAt: now,
     }
-    ws.notes = replaceNote(ws.notes, saved)
+    ws.notes = replaceNotes(ws.notes, [saved])
     ws.labels = includeLabels(ws.labels, saved.labels)
     return saved
   })
 }
 
-function deleteBrowserNotes(notes: Note[]) {
+function deleteBrowserNotes(notes: NoteEntry[]) {
   editBrowserWorkspace(ws => {
     const confirmed = new Map(notes.map(note => [note.path, note]))
     ws.notes = ws.notes.filter(note => {
       const target = confirmed.get(note.path)
       if (!target) return true
       // A browser timestamp alone cannot distinguish two saves in one millisecond.
-      if (!note.trashed || note.revision !== target.revision ||
+      if (!('content' in target) || !note.trashed || note.revision !== target.revision ||
         note.updatedAt !== target.updatedAt || !sameNoteData(note, target)) {
         throw new Error('回收站内容已变化，请刷新后再确认')
       }
@@ -130,13 +149,13 @@ function deleteBrowserNotes(notes: Note[]) {
   })
 }
 
-export async function deleteNoteForever(vaultPath: string, note: Note): Promise<void> {
+export async function deleteNoteForever(vaultPath: string, note: NoteEntry): Promise<void> {
   if (!isTauri()) return deleteBrowserNotes([note])
   const { path, revision } = note
   await invoke<void>('delete_note_forever', { vaultPath, path, revision })
 }
 
-export async function emptyTrash(vaultPath: string, notes: Note[]): Promise<void> {
+export async function emptyTrash(vaultPath: string, notes: NoteEntry[]): Promise<void> {
   if (!isTauri()) return deleteBrowserNotes(notes)
   const targets = notes.map(({ path, revision }) => ({ path, revision }))
   await invoke<void>('empty_trash', { vaultPath, targets })
@@ -202,7 +221,8 @@ export const cloudApi = isTauri() ? {
   configure: (vaultPath: string, action: CloudAction) =>
     invoke<void>('cloud_configure', { vaultPath, action }),
   disconnect: (vaultPath: string) => invoke<void>('cloud_disconnect', { vaultPath }),
-  sync: (vaultPath: string, poll: boolean) => invoke<SyncReport>('cloud_sync', { vaultPath, poll }),
+  sync: (vaultPath: string, poll: boolean, paths?: string[]) =>
+    invoke<SyncReport>('cloud_sync', { vaultPath, poll, paths }),
   wait: (vaultPath: string, target: CloudTarget) =>
     invoke<'changed' | 'timeout' | 'idle' | 'fallback' | 'unsupported'>('cloud_wait', { vaultPath, target }),
   relay: (vaultPath: string, target: CloudTarget, action: RelayAction) =>
@@ -211,6 +231,7 @@ export const cloudApi = isTauri() ? {
     invoke<CloudVersion[]>('cloud_history', { vaultPath, before }),
   restore: (vaultPath: string, { seq, hash }: CloudVersion) =>
     invoke<string>('cloud_restore', { vaultPath, seq, hash }),
-  watch: (notify: (path: string) => void) =>
-    listen<string>('crow-vault-changed', event => notify(event.payload)),
+  watch: (notify: (path: string, paths?: string[]) => void) =>
+    listen<{ vaultPath: string, paths: string[] | null }>('crow-vault-changed',
+      ({ payload }) => notify(payload.vaultPath, payload.paths ?? undefined)),
 } : null

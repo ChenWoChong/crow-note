@@ -9,8 +9,9 @@ mod storage;
 
 use crate::commands::vault::{
     digest,
-    replica::{self, is_hash, Document, Local, Result},
+    replica::{self, is_hash, Document, Local},
     sync_store::Store,
+    VaultResult as Result,
 };
 pub use commands::*;
 use remote::{Backend, Change, Remote};
@@ -25,6 +26,12 @@ pub struct Report {
     copies: usize,
 }
 
+enum Scan {
+    Poll,
+    Full,
+    Changed(Vec<std::path::PathBuf>),
+}
+
 struct Engine<'a> {
     root: &'a Path,
     store: &'a Store,
@@ -32,7 +39,7 @@ struct Engine<'a> {
 }
 
 impl Engine<'_> {
-    fn run(&mut self, poll: bool) -> Result<Report> {
+    fn run(&mut self, scan: Scan) -> Result<Report> {
         let mut report = Report::default();
         let mut cursor = self.store.cursor()?;
         // Include the last cursor in the first page. If there is no head
@@ -59,13 +66,19 @@ impl Engine<'_> {
             }
             after = cursor;
         }
-        let files = match files {
-            None if poll => return Ok(report),
-            Some(files) if report.pulled == 0 => files,
+        if files.is_none() && matches!(scan, Scan::Poll) {
+            return Ok(report);
+        }
+        let deletions = self.store.deletions()?;
+        let files = match (files, scan) {
+            (Some(files), _) if report.pulled == 0 => files,
+            (None, Scan::Changed(paths)) if cursor > 0 && deletions.is_empty() => {
+                self.changed_files(paths)?
+            }
             _ => replica::scan(self.root)?,
         };
         let mut writes = Vec::new();
-        for id in self.store.deletions()? {
+        for id in deletions {
             if files.contains_key(&id) {
                 continue;
             }
@@ -112,6 +125,23 @@ impl Engine<'_> {
             report.pushed = writes.len();
         }
         Ok(report)
+    }
+
+    // A change hint may race a rename, deletion or a new document with a
+    // duplicate ID. Only narrow the scan for known, unchanged identities.
+    fn changed_files(&self, paths: Vec<std::path::PathBuf>) -> Result<BTreeMap<String, Local>> {
+        if !paths.is_empty() {
+            if let Ok(files) = replica::scan_paths(self.root, paths) {
+                for (id, local) in &files {
+                    let known = self.store.entry(id)?;
+                    if !known.base.is_some_and(|base| base.path == local.doc.path) {
+                        return replica::scan(self.root);
+                    }
+                }
+                return Ok(files);
+            }
+        }
+        replica::scan(self.root)
     }
 
     fn pull(

@@ -9,14 +9,14 @@ import { DOMSerializer } from '@milkdown/kit/prose/model'
 import { closeHistory } from '@milkdown/kit/prose/history'
 import { Check, ChevronDown, Copy, Maximize, TextCursorInput, Trash2, WrapText, X } from 'lucide-react'
 import { languageIcon, tableCsv } from '../lib/markdown'
-import { codeView, markdownCodeConfig, setCodeWrapping } from '../lib/markdownCode'
+import { codeTokens, codeView, markdownCodeConfig, setCodeWrapping } from '../lib/markdownCode'
 import { isComposing } from '../lib/shortcuts'
 import { Button } from './ui/button'
 import { Input } from './ui/input'
 import { PreviewImage } from './previewImageContext'
 
 type Editor = RefObject<Crepe | null>
-type Format = 'Markdown' | 'CSV' | 'HTML'
+export type Format = 'Markdown' | 'CSV' | 'HTML'
 
 const plainText = { name: '纯文本', alias: ['纯文本', 'text', 'plain', 'plaintext', 'txt'] }
 const languages: { name: string, alias: readonly string[] }[] = [plainText, ...markdownCodeConfig.languages]
@@ -57,20 +57,9 @@ function useBlockMenu() {
   return { open, onOpenChange, trigger, closeReason }
 }
 
-function CodeLanguage({ button, editor, readOnly }: {
-  button: HTMLElement, editor: Editor, readOnly: boolean
-}) {
-  const [language, setLanguage] = useState(button.textContent.trim())
-  const [query, setQuery] = useState('')
-  const results = useMemo(() => matchingLanguages(query), [query])
-  const { open, onOpenChange, trigger, closeReason } = useBlockMenu()
-  useEffect(() => {
-    const observer = new MutationObserver(() => setLanguage(button.textContent.trim()))
-    observer.observe(button, { characterData: true, childList: true, subtree: true })
-    return () => observer.disconnect()
-  }, [button])
+function LanguageLabel({ language }: { language: string }) {
   const icon = languageIcon(language)
-  const label = (
+  return (
     <>
       {icon && (
         <svg aria-hidden="true" className="cn-language-icon" data-language={icon} width="14" height="14">
@@ -80,11 +69,27 @@ function CodeLanguage({ button, editor, readOnly }: {
       <span>{language}</span>
     </>
   )
+}
+
+function CodeLanguage({ block, editor, readOnly }: {
+  block: HTMLElement, editor: Editor, readOnly: boolean
+}) {
+  const button = block.querySelector<HTMLElement>('.tools > .language-button')
+  const [language, setLanguage] = useState(block.dataset.language ?? button?.textContent.trim() ?? 'Text')
+  const [query, setQuery] = useState('')
+  const results = useMemo(() => matchingLanguages(query), [query])
+  const { open, onOpenChange, trigger, closeReason } = useBlockMenu()
+  useEffect(() => {
+    if (!button) return
+    const observer = new MutationObserver(() => setLanguage(button.textContent.trim()))
+    observer.observe(button, { characterData: true, childList: true, subtree: true })
+    return () => observer.disconnect()
+  }, [button])
+  const label = <LanguageLabel language={language} />
   if (readOnly) return <span className="cn-code-language" title={language}>{label}</span>
 
   function changeLanguage(name: string) {
-    const block = button.closest('.milkdown-code-block')
-    if (!block?.isConnected) return
+    if (!block.isConnected) return
     editor.current?.editor.action(ctx => {
       const view = ctx.get(editorViewCtx)
       const pos = view.state.doc.resolve(view.posAtDOM(block, 0))
@@ -103,14 +108,13 @@ function CodeLanguage({ button, editor, readOnly }: {
       <Combobox.Trigger ref={trigger} className="cn-code-language" aria-label={`代码语言，${language}`} title={language}>
         {label}<ChevronDown size={14} />
       </Combobox.Trigger>
-      <Combobox.Portal container={button.closest<HTMLElement>('.cn-ios-editor, .cn-ios') ?? undefined}>
+      <Combobox.Portal container={block.closest<HTMLElement>('.cn-ios-editor, .cn-ios') ?? undefined}>
         <Combobox.Positioner className="cn-markdown-positioner" align="start" sideOffset={4}>
           <Combobox.Popup className="cn-popover cn-language-picker" aria-label="代码语言"
             finalFocus={() => {
               if (closeReason.current === 'escape-key') return trigger.current
               if (closeReason.current === 'item-press') {
-                const block = button.closest<HTMLElement>('.milkdown-code-block')
-                return block && codeView(block)?.contentDOM
+                return codeView(block)?.contentDOM ?? trigger.current
               }
               // An outside click owns its new focus, even on a toolbar that
               // deliberately prevents default mousedown to keep the selection.
@@ -140,6 +144,41 @@ function CodeLanguage({ button, editor, readOnly }: {
   )
 }
 
+function CodeLines({ language, text }: { language: string, text: string }) {
+  const [tokens, setTokens] = useState<Awaited<ReturnType<typeof codeTokens>>>()
+  useEffect(() => {
+    let current = true
+    void codeTokens(language, text).then(lines => {
+      if (current) setTokens(lines)
+    }, () => {}) // The original text is readable even if an optional grammar fails to load.
+    return () => { current = false }
+  }, [language, text])
+  return (
+    <div className="cm-scroller">
+      <div className="cm-content">
+        {text.split('\n').map((line, i) => (
+          <div className="cm-line" key={i}>{tokens?.[i]?.map(({ text, style }, j) =>
+            style ? <span className={style} key={j}>{text}</span> : text) ?? line}</div>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+export function StaticCode({ language, text, block, editor, readOnly, mobile, read }: {
+  language: string, text: string, block?: HTMLElement, editor?: Editor, readOnly?: boolean, mobile?: boolean
+  read: () => string | undefined | Promise<string | undefined>
+}) {
+  return <>
+    <div className="tools">
+      {editor && block ? <CodeLanguage block={block} editor={editor} readOnly={!!readOnly} /> :
+        <span className="cn-code-language" title={language}><LanguageLabel language={language} /></span>}
+      {!mobile && <BlockActions block={block} code read={read} />}
+    </div>
+    <CodeLines key={language + text} language={language} text={text} />
+  </>
+}
+
 function tableText(editor: Editor, block: HTMLElement, format: Format) {
   const body = block.querySelector('tbody[data-content-dom]')
   if (!body || !editor.current) return
@@ -156,10 +195,14 @@ function tableText(editor: Editor, block: HTMLElement, format: Format) {
   })
 }
 
-function BlockActions({ block, editor }: { block: HTMLElement, editor: Editor }) {
-  const code = block.classList.contains('milkdown-code-block')
+export function BlockActions({ block, code, read }: {
+  block?: HTMLElement
+  code: boolean
+  read: (format?: Format) => string | undefined | Promise<string | undefined>
+}) {
+  const actions = useRef<HTMLDivElement>(null)
   const { open, onOpenChange, trigger, closeReason } = useBlockMenu()
-  const [wrap, setWrap] = useState(!block.hasAttribute('data-nowrap'))
+  const [wrap, setWrap] = useState(!block?.hasAttribute('data-nowrap'))
   const [status, setStatus] = useState('')
   const reset = useRef<number>(undefined)
   useEffect(() => () => window.clearTimeout(reset.current), [])
@@ -167,14 +210,15 @@ function BlockActions({ block, editor }: { block: HTMLElement, editor: Editor })
   // The outer node view survives when Crepe releases an off-screen CodeMirror.
   useLayoutEffect(() => {
     if (!code) return
-    const view = codeView(block)
-    block.toggleAttribute('data-nowrap', !wrap)
+    const target = block ?? actions.current?.closest<HTMLElement>('.milkdown-code-block')
+    const view = block && codeView(block)
+    target?.toggleAttribute('data-nowrap', !wrap)
     if (view) setCodeWrapping(view, wrap)
   }, [code, block, wrap])
 
   async function copy(format?: Format) {
     try {
-      const text = format ? tableText(editor, block, format) : codeView(block)?.state.doc.toString()
+      const text = await read(format)
       if (text == null) throw new Error('Missing Markdown block')
       if (format === 'HTML' && window.ClipboardItem && navigator.clipboard.write) {
         await navigator.clipboard.write([new ClipboardItem({
@@ -194,7 +238,7 @@ function BlockActions({ block, editor }: { block: HTMLElement, editor: Editor })
   const wrapLabel = wrap ? '关闭自动换行' : '自动换行'
   const Icon = !status ? Copy : status === '已复制' ? Check : X
   return (
-    <div className="cn-markdown-actions" contentEditable={false}
+    <div className="cn-markdown-actions" ref={actions} contentEditable={false}
       onMouseDown={event => { if (code) event.preventDefault() }} onClick={event => event.stopPropagation()}>
       {code ? (
         <>
@@ -212,7 +256,7 @@ function BlockActions({ block, editor }: { block: HTMLElement, editor: Editor })
             title={label} aria-label={label}>
             <Icon />
           </Menu.Trigger>
-          <Menu.Portal container={block.closest<HTMLElement>('.cn-ios-editor, .cn-ios') ?? undefined}>
+          <Menu.Portal container={block?.closest<HTMLElement>('.cn-ios-editor, .cn-ios') ?? undefined}>
             <Menu.Positioner className="cn-markdown-positioner" align="end" sideOffset={4}>
               <Menu.Popup className="cn-popover cn-table-menu" aria-label="复制表格"
                 onFocus={event => {
@@ -294,41 +338,81 @@ function ImageActions({ block, editor }: { block: HTMLElement, editor: Editor })
   )
 }
 
-const hosts = '.milkdown-table-block, .tools-button-group, .cn-md-image'
+const hosts = '.milkdown-table-block, .tools-button-group, .cn-md-image, .cn-code-dormant'
 
 // Crepe mounts and discards CodeMirror as blocks enter and leave the viewport.
 // Portal only into non-editable parts of its node views, outside the Markdown.
 export function MarkdownTools({ host, editor, readOnly }: {
   host: RefObject<HTMLElement | null>, editor: Editor, readOnly: boolean
 }) {
-  const [actions, setActions] = useState<ReactPortal[]>([])
+  const [actions, setActions] = useState<(ReactPortal | null)[]>([])
   useEffect(() => {
     const root = host.current
     if (!root) return
-    const portals = new Map<Element, ReactPortal>()
+    const portals = new Map<Element, ReactPortal | null>()
     let count = 0
+    // A plain pre has the same line breaks as the enhanced block. Avoid
+    // building hundreds of syntax spans for code that just passes through.
+    const pane = root.closest('[data-scrollbar]')
+    const nearby = new Set<HTMLElement>()
+    let timer: number | undefined
+    const enhance = () => {
+      timer = undefined
+      if (!nearby.size) return
+      for (const target of nearby) {
+        visible.unobserve(target)
+        if (!root.contains(target)) continue
+        const text = target.querySelector('pre')!.textContent
+        portals.set(target, createPortal(
+          <StaticCode block={target} editor={editor} readOnly={readOnly}
+            language={target.dataset.language!} text={text} read={() => text} />, target, ++count))
+      }
+      nearby.clear()
+      setActions([...portals.values()])
+    }
+    const scrolling = () => {
+      window.clearTimeout(timer)
+      timer = window.setTimeout(enhance, 80)
+    }
+    const visible = new IntersectionObserver(entries => {
+      for (const { target, isIntersecting } of entries) {
+        if (!(target instanceof HTMLElement) || portals.get(target) !== null) continue
+        if (isIntersecting) nearby.add(target)
+        else nearby.delete(target)
+      }
+      if (timer === undefined) enhance()
+    }, { root: pane, rootMargin: '360px' })
     const sync = () => {
       for (const target of portals.keys()) {
-        if (!root.contains(target)) portals.delete(target)
+        if (root.contains(target)) continue
+        visible.unobserve(target)
+        portals.delete(target)
       }
       for (const target of root.querySelectorAll<HTMLElement>(hosts)) {
         if (portals.has(target)) continue
+        if (target.classList.contains('cn-code-dormant')) {
+          portals.set(target, null)
+          visible.observe(target)
+          continue
+        }
         if (target.classList.contains('cn-md-image')) {
           if (!readOnly) portals.set(target, createPortal(<ImageActions block={target} editor={editor} />, target, ++count))
           continue
         }
         const block = target.closest<HTMLElement>('.milkdown-code-block') ?? target
         const toolbar = target.closest('.tools') ?? target
-        const language = toolbar.querySelector<HTMLElement>(':scope > .language-button')
+        const code = block.classList.contains('milkdown-code-block')
         portals.set(target, createPortal(<>
-          {language && <CodeLanguage button={language} editor={editor} readOnly={readOnly} />}
-          <BlockActions block={block} editor={editor} />
+          {code && <CodeLanguage block={block} editor={editor} readOnly={readOnly} />}
+          <BlockActions block={block} code={code}
+            read={format => format ? tableText(editor, block, format) : codeView(block)?.state.doc.toString()} />
         </>, toolbar, ++count))
       }
       setActions([...portals.values()])
     }
     const observer = new MutationObserver(records => {
-      for (const { addedNodes, removedNodes } of records) {
+      for (const { target, addedNodes, removedNodes } of records) {
+        if (target instanceof Element && target.closest('.cn-code-dormant')) continue
         for (const node of [...addedNodes, ...removedNodes]) {
           if (node instanceof Element && (node.matches(hosts) || node.querySelector(hosts))) {
             sync()
@@ -338,8 +422,14 @@ export function MarkdownTools({ host, editor, readOnly }: {
       }
     })
     observer.observe(root, { childList: true, subtree: true })
+    pane?.addEventListener('scroll', scrolling, { passive: true })
     sync()
-    return () => observer.disconnect()
+    return () => {
+      pane?.removeEventListener('scroll', scrolling)
+      window.clearTimeout(timer)
+      observer.disconnect()
+      visible.disconnect()
+    }
   }, [host, editor, readOnly])
   return actions
 }

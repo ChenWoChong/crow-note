@@ -162,7 +162,7 @@ fn own_notifications_advance_in_order_without_reading_the_vault() -> Result<()> 
             store: &store,
             remote,
         }
-        .run(true)
+        .run(Scan::Poll)
     };
     assert_eq!(check(&mut service)?.pulled, 0);
     assert_eq!(store.cursor()?, first.seq);
@@ -300,13 +300,13 @@ fn version_service_short_pages_are_drained_and_invalid_pages_do_not_advance() ->
         };
         if matches!(name, "short" | "full") {
             let expected = if name == "short" { 3 } else { 101 };
-            engine.run(true)?;
+            engine.run(Scan::Poll)?;
             assert_eq!(store.cursor()?, expected);
             // The next round includes the cursor again to detect regressions.
-            engine.run(true)?;
+            engine.run(Scan::Poll)?;
             assert_eq!(store.cursor()?, expected);
         } else {
-            assert!(engine.run(true).is_err(), "{name}");
+            assert!(engine.run(Scan::Poll).is_err(), "{name}");
             assert_eq!(store.cursor()?, 0, "{name}");
             assert_eq!(store.entry(&digest("1"))?.seq, 0, "{name}");
         }
@@ -494,7 +494,7 @@ fn mac_and_iphone_share_conditional_storage_without_a_live_cloud() -> Result<()>
                 store,
                 remote: &mut open(Some(&space), store.cursor()?)?,
             }
-            .run(false)
+            .run(Scan::Full)
         };
         let image = save_note_image(
             mac.to_string_lossy().into(),
@@ -534,7 +534,7 @@ fn mac_and_iphone_share_conditional_storage_without_a_live_cloud() -> Result<()>
             store: &independent,
             remote: &mut stale
         }
-        .run(false)
+        .run(Scan::Full)
         .is_err());
         assert!(independent.entry(&digest("other"))?.pending.is_some());
         assert_eq!(a.cursor()?, 1_000_002);
@@ -614,7 +614,7 @@ fn lost_reply_adopts_the_commit_without_losing_an_offline_edit() -> Result<()> {
             store: &store,
             remote: &mut remote,
         }
-        .run(false)
+        .run(Scan::Full)
     };
     assert!(run().is_err());
     assert_eq!(store.cursor()?, 0);
@@ -660,7 +660,7 @@ fn damaged_blobs_and_indexes_do_not_replace_local_notes_or_advance_progress() ->
                 store: &store,
                 remote: &mut remote,
             }
-            .run(false)
+            .run(Scan::Full)
         };
         assert!(read().unwrap_err().to_string().contains("校验失败"));
         assert_eq!(store.cursor()?, 0);
@@ -777,7 +777,7 @@ fn simultaneous_writers_publish_one_index_and_retry_without_data_loss() -> Resul
             store: &db,
             remote: &mut remote,
         }
-        .run(false);
+        .run(Scan::Full);
         (root, db, result)
     };
     let mut results = std::thread::scope(|s| {
@@ -800,7 +800,7 @@ fn simultaneous_writers_publish_one_index_and_retry_without_data_loss() -> Resul
             store: db,
             remote: &mut remote,
         }
-        .run(false)?;
+        .run(Scan::Full)?;
         assert_eq!((report.pulled, report.copies), (1, 0));
         assert_eq!(replica::scan(root)?.len(), 2);
     }
@@ -833,5 +833,51 @@ fn only_public_destination_fields_round_trip_and_worker_keeps_its_account() -> R
         "provider":"azure","url":"https://host","secret":"mistake"
     }))
     .is_err());
+    Ok(())
+}
+
+#[test]
+fn known_edits_sync_only_their_files_and_assets_but_unknown_changes_require_a_full_scan() -> Result<()> {
+    let tmp = Sandbox::new();
+    let root = tmp.0.join("mac");
+    fs::create_dir_all(root.join(".crow-note/assets"))?;
+    let a = root.join("a.md");
+    let b = root.join("b.md");
+    let asset = root.join(".crow-note/assets/example.png");
+    fs::write(&asset, "picture")?;
+    fs::write(&a, note("a", 1, "first"))?;
+    fs::write(&b, note("b", 1, "second"))?;
+    let memory = Memory::default();
+    let bucket = || Box::new(memory.clone());
+    let space = Objects::open(bucket(), None, 0)?.changes(0)?.workspace;
+    let mut store = Store::open(&tmp.0.join("local.db"))?;
+    store.connect("fixture", &space, false)?;
+    let run = |scan| -> Result<_> {
+        let mut remote = Objects::open(bucket(), Some(&space), store.cursor()?)?;
+        Engine { root: &root, store: &store, remote: &mut remote }.run(scan)
+    };
+    assert_eq!(run(Scan::Changed(vec![a.clone()]))?.pushed, 2);
+    run(Scan::Poll)?;
+    // A malformed sibling makes a full Markdown scan fail.
+    fs::write(&b, [255, 254])?;
+    fs::write(&a, note("a", 2, "![图](.crow-note/assets/example.png)"))?;
+    assert_eq!(run(Scan::Changed(vec![a.clone()]))?.pushed, 1);
+    let doc = store.entry(&digest("a"))?.base.unwrap();
+    assert_eq!(doc.assets["example.png"], digest("picture"));
+    assert!(run(Scan::Full).is_err());
+    let moved = root.join("renamed.md");
+    fs::rename(&a, &moved)?;
+    assert!(run(Scan::Changed(vec![moved.clone()])).is_err());
+    assert!(run(Scan::Changed(vec![a.clone()])).is_err());
+    fs::rename(&moved, &a)?;
+    fs::write(&b, note("b", 1, "second"))?;
+    fs::write(&moved, note("a", 3, "duplicate"))?;
+    assert!(run(Scan::Changed(vec![moved.clone()])).is_err());
+    fs::remove_file(&moved)?;
+    store.record_deletion(&digest("b"), || Ok(()))?;
+    // A pending deletion must still notice the original that exists on disk.
+    assert_eq!(run(Scan::Changed(vec![a.clone()]))?.pushed, 0);
+    fs::remove_file(&b)?;
+    assert_eq!(run(Scan::Changed(vec![a]))?.pushed, 1);
     Ok(())
 }

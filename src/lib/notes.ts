@@ -1,7 +1,7 @@
 import { convertFileSrc, isTauri } from '@tauri-apps/api/core'
 import { APP_NAME } from './brand.ts'
-import { imageSummarySource, markdownLinks, noteContainsImages } from './markdownIndex.ts'
-import type { NoteColorId, Note, AppRoute, SaveNotePayload } from '../types/note'
+import { imageSummarySource, noteContainsImages } from './markdownIndex.ts'
+import type { NoteColorId, Note, NoteEntry, AppRoute, SaveNotePayload } from '../types/note'
 
 export const NOTE_COLORS: { id: NoteColorId; label: string }[] = [
   { id: 'default', label: '默认' },
@@ -66,36 +66,6 @@ export function hasCardContent(card: SaveNotePayload) {
   return Boolean(card.path || card.title.trim() || text.trim() || card.images.length)
 }
 
-interface LinkPreview {
-  url: string
-  host: string
-  display: string
-}
-
-export function extractLinks(text: string, limit = 3): LinkPreview[] {
-  const matches = markdownLinks(text)
-  const seen = new Set<string>()
-  const result: LinkPreview[] = []
-  for (const raw of matches) {
-    const cleaned = raw.replace(/[.,;!?]+$/, '')
-    if (seen.has(cleaned)) continue
-    seen.add(cleaned)
-    try {
-      const parsed = new URL(cleaned)
-      const tail = parsed.pathname && parsed.pathname !== '/' ? parsed.pathname : ''
-      result.push({
-        url: cleaned,
-        host: parsed.hostname,
-        display: `${parsed.hostname}${tail}`.slice(0, 48),
-      })
-    } catch {
-      // Ignore malformed URLs
-    }
-    if (result.length >= limit) break
-  }
-  return result
-}
-
 export function noteContainsUrl(note: Note): boolean {
   return /https?:\/\/[^\s)>"'\]`]+/.test(`${note.title}\n${note.content}`)
 }
@@ -116,15 +86,19 @@ function summaryText(content: string) {
 }
 
 // Slice only the short fragment we need, without splitting supplementary characters.
-function firstChars(text: string, count: number) {
+export function firstChars(text: string, count: number) {
   if (text.length <= count) return text
   return Array.from(text.slice(0, count * 2)).slice(0, count).join('')
 }
 
-export function indexTitle(note: Note, body?: string) {
+export function excerpt(note: NoteEntry) {
+  return 'content' in note ? note.content : note.excerpt
+}
+
+export function indexTitle(note: NoteEntry, body?: string) {
   const title = note.title.trim()
-  const summary = title || (body ?? summaryText(note.content))
-  const fallback = !summary && noteContainsImages(note) ? '图片' : note.fileName
+  const summary = title || (body ?? summaryText(excerpt(note)))
+  const fallback = !summary && ('content' in note ? noteContainsImages(note) : note.images.length || note.candidates.includes('images')) ? '图片' : note.fileName
   const caption = title || (summary ? firstChars(summary, 5) + '...' : fallback)
   return { caption, description: firstChars(summary, 100) || caption }
 }
@@ -166,8 +140,8 @@ function distinctSummaries(values: string[], captions: string[], prefix: number)
   return captions.map((caption, i) => replacements.get(values[i]) ?? caption)
 }
 
-export function indexTitles(notes: Note[]) {
-  const bodies = notes.map(note => note.title.trim() ? '' : summaryText(note.content))
+export function indexTitles(notes: NoteEntry[]) {
+  const bodies = notes.map(note => note.title.trim() ? '' : summaryText(excerpt(note)))
   const titles = notes.map((note, i) => indexTitle(note, bodies[i]))
   const captions = distinctSummaries(bodies, titles.map(item => item.caption), 5)
   return titles.map((item, i) => ({ ...item, caption: captions[i] }))

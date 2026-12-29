@@ -5,32 +5,14 @@ import { liftListItem, splitListItem, wrapInList } from '@milkdown/kit/prose/sch
 import { TextSelection, type Transaction } from '@milkdown/kit/prose/state'
 import type { EditorView } from '@milkdown/kit/prose/view'
 import { $remark, $view } from '@milkdown/kit/utils'
-import { taskMarker } from './markdownIndex'
+import { taskOffset } from './markdownIndex'
 
-export type ChangeTask = (toggle: (content: string) => string) => void
-
-// Keep the original source offsets for read-only cards. Re-serializing the
-// document on a check would also change unrelated whitespace and code fences.
-export function taskListPlugins(mobile: boolean, change?: ChangeTask) {
-  const offsets: number[] = []
-  const sourcePositions = $remark('taskPositions', () => () => (tree, file) => {
+export function taskListPlugins(mobile: boolean) {
+  const emptyTasks = $remark('emptyTasks', () => () => (tree, file) => {
     const source = file.toString()
-    offsets.length = 0
     if (!source.includes('[')) return
     function visit(node: typeof tree | typeof tree.children[number]) {
-      if (node.type === 'listItem') {
-        const start = node.position?.start.offset
-        const marker = taskMarker(source, start)
-        // GFM requires text after a marker. Preserve empty rows on draft restore.
-        if (marker && node.checked == null && node.children.length === 1 && node.children[0].type === 'paragraph'
-          && source.slice(start, node.position?.end.offset).trimEnd() === marker[0]) {
-          node.checked = marker[1] !== ' '
-          node.children[0].children = []
-        }
-        if (change && node.checked != null) {
-          offsets.push(start != null && marker ? start + marker[0].length - 2 : -1)
-        }
-      }
+      if (node.type === 'listItem' && node.checked == null) taskOffset(source, node)
       if ('children' in node) node.children.forEach(visit)
     }
     visit(tree)
@@ -53,7 +35,7 @@ export function taskListPlugins(mobile: boolean, change?: ChangeTask) {
       return true
     }
     update(node)
-    toggle.disabled = !view.editable && !change
+    toggle.disabled = !view.editable
     if (mobile || !view.editable) toggle.onmousedown = event => event.preventDefault()
     else {
       // The box doubles as a drag handle. Leave the row's text selectable.
@@ -92,15 +74,6 @@ export function taskListPlugins(mobile: boolean, change?: ChangeTask) {
         const checked = view.state.doc.nodeAt(pos)?.attrs.checked
         view.dispatch(closeHistory(view.state.tr).setNodeAttribute(pos, 'checked', !checked))
         view.focus()
-      } else if (change) {
-        const tasks = view.dom.querySelectorAll('.cn-md-task > button')
-        const offset = offsets[Array.from(tasks).indexOf(toggle)]
-        if (offset >= 0 && tasks.length === offsets.length) {
-          change(content => {
-            if (!/^\[[ xX]\]$/.test(content.slice(offset - 1, offset + 2))) return content
-            return content.slice(0, offset) + (content[offset] === ' ' ? 'x' : ' ') + content.slice(offset + 1)
-          })
-        }
       }
     }
     const contentDOM = document.createElement('div')
@@ -108,7 +81,7 @@ export function taskListPlugins(mobile: boolean, change?: ChangeTask) {
     dom.append(toggle, contentDOM)
     return { dom, contentDOM, update, stopEvent: event => toggle.contains(event.target as Node) }
   })
-  return [...sourcePositions, listItems]
+  return [...emptyTasks, listItems]
 }
 
 function taskRange(tr: Transaction) {

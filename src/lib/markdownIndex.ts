@@ -1,9 +1,12 @@
-import { remarkCtx } from '@milkdown/kit/core'
+import { unified } from 'unified'
+import remarkParse from 'remark-parse'
+import remarkGfm from 'remark-gfm'
 import type { Note, NoteFields } from '../types/note'
 
 // Use Milkdown's parser without mounting an editor for every search result.
-const markdownParser = remarkCtx.create(new Map()).get()()
-type Block = ReturnType<typeof markdownParser.parse>['children'][number]
+export const markdownParser = unified().use(remarkParse).use(remarkGfm)
+export type MarkdownTree = ReturnType<typeof markdownParser.parse>
+export type Block = MarkdownTree['children'][number]
 
 const folder = '.crow-note/assets/'
 
@@ -70,9 +73,20 @@ export function markdownBody(content: string, images: NoteFields['images'], vaul
   return { content: body, images: [] }
 }
 
-export function taskMarker(source: string, start: number | undefined) {
-  if (start == null) return null
-  return /^(?:[-+*]|\d+[.)])[ \t]+\[([ xX])\](?=\s|$)/.exec(source.slice(start, start + 32))
+// The marker's original character offset is stable across checkbox changes.
+// GFM does not mark empty items, which also occur in restored drafts.
+export function taskOffset(source: string, node: Extract<Block, { type: 'listItem' }>) {
+  const start = node.position?.start.offset
+  if (start == null) return
+  const marker = /^(?:[-+*]|\d+[.)])[ \t]+\[([ xX])\](?=\s|$)/.exec(source.slice(start, start + 32))
+  if (!marker) return
+  if (node.checked == null) {
+    if (node.children.length !== 1 || node.children[0].type !== 'paragraph' ||
+      source.slice(start, node.position?.end.offset).trimEnd() !== marker[0]) return
+    node.checked = marker[1] !== ' '
+    node.children[0].children = []
+  }
+  return start + marker[0].length - 2
 }
 
 const tasks = new WeakMap<Note, boolean>()
@@ -117,27 +131,6 @@ export function noteContainsImages(note: Note) {
   return found
 }
 
-// Only navigable links and bare URLs get a card summary. Image destinations,
-// unused definitions and code are already represented by the rendered body.
-export function markdownLinks(text: string) {
-  if (!/https?:\/\//i.test(text)) return []
-  const root = markdownParser.parse(text)
-  const definitions = new Map<string, string>()
-  const links: string[] = []
-  function visit(node: Block) {
-    if (node.type === 'text') links.push(...node.value.match(/https?:\/\/[^\s)>"'\]`]+/gi) ?? [])
-    else if (node.type === 'link' || node.type === 'linkReference') {
-      const url = node.type === 'link' ? node.url : definitions.get(node.identifier)
-      if (url && /^https?:\/\//i.test(url)) links.push(url)
-    } else if ('children' in node) node.children.forEach(visit)
-  }
-  for (const node of root.children) {
-    if (node.type === 'definition' && !definitions.has(node.identifier)) definitions.set(node.identifier, node.url)
-  }
-  root.children.forEach(visit)
-  return links
-}
-
 export function noteContainsTasks(note: Note) {
   if (note.isChecklist) return true
   if (!/\[[ xX]\]/.test(note.content)) return false
@@ -145,10 +138,52 @@ export function noteContainsTasks(note: Note) {
   if (cached !== undefined) return cached
   // Only list items are candidates. Quotes and nested lists count, code does not.
   function visit(node: Block): boolean {
-    if (node.type === 'listItem' && taskMarker(note.content, node.position?.start.offset)) return true
+    if (node.type === 'listItem' && taskOffset(note.content, node) != null) return true
     return 'children' in node && node.children.some(visit)
   }
   const found = markdownParser.parse(note.content).children.some(visit)
   tasks.set(note, found)
   return found
+}
+
+export interface MdAstNode {
+  type: string
+  value?: string
+  children?: MdAstNode[]
+  url?: string
+  alt?: string
+}
+
+export function pairUnderlineHtmlNodes(tree: MdAstNode) {
+  if (!Array.isArray(tree.children)) return
+  const nextChildren: MdAstNode[] = []
+  let i = 0
+  while (i < tree.children.length) {
+    const node = tree.children[i]
+    if (node.type === 'html' && node.value?.trim().toLowerCase() === '<u>') {
+      let closeIdx = -1
+      for (let j = i + 1; j < tree.children.length; j += 1) {
+        if (tree.children[j].type === 'html' && tree.children[j].value?.trim().toLowerCase() === '</u>') {
+          closeIdx = j
+          break
+        }
+      }
+      if (closeIdx !== -1) {
+        const inner = tree.children.slice(i + 1, closeIdx)
+        inner.forEach(pairUnderlineHtmlNodes)
+        nextChildren.push({ type: 'underline', children: inner })
+        i = closeIdx + 1
+        continue
+      }
+    }
+    pairUnderlineHtmlNodes(node)
+    nextChildren.push(node)
+    i += 1
+  }
+  tree.children = nextChildren
+}
+
+export function isLocalImage(url: string) {
+  const path = url.trim().replace(/[\r\n\t]/g, '')
+  return /^data:image\//i.test(path) || !/^(?:[a-z][a-z0-9+.-]*:|[/\\])/i.test(path)
 }

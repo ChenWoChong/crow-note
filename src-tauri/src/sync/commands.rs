@@ -3,12 +3,12 @@ use super::{
     relay::Relay,
     remote::{Signal, Version},
     storage::{Bucket, Credentials, Provider, Target},
-    Backend, Engine, Remote, Report, Result, Store,
+    Backend, Engine, Remote, Report, Result, Scan, Store,
 };
 use crate::commands::vault::{is_markdown_file, sync_store::database, ASSETS_DIR, LABELS_PATH};
 use notify::{RecommendedWatcher, RecursiveMode, Watcher};
 use serde::{Deserialize, Serialize};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use tauri::{AppHandle, Emitter, Manager};
 
@@ -53,19 +53,35 @@ mod token {
     }
 }
 
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct VaultChange<'a> {
+    vault_path: &'a Path,
+    paths: Option<Vec<PathBuf>>,
+}
+
 fn watch(app: AppHandle, root: &Path) -> Result<RecommendedWatcher> {
     let vault = root.to_owned();
     let mut watcher = notify::recommended_watcher(move |result: notify::Result<notify::Event>| {
-        let Ok(event) = result else { return };
-        if !event.kind.is_access()
-            && event.paths.iter().any(|path| {
-                path.ends_with(LABELS_PATH)
-                    || path.starts_with(vault.join(ASSETS_DIR))
-                    || is_markdown_file(path)
-            })
-        {
-            let _ = app.emit("crow-vault-changed", &vault);
-        }
+        let paths = match result {
+            Ok(event) if event.kind.is_access() => return,
+            Ok(event) if !event.need_rescan() => {
+                if event.paths.iter().any(|path| {
+                    path.ends_with(LABELS_PATH) || path.starts_with(vault.join(ASSETS_DIR))
+                        || (event.kind.is_create() && path.is_dir())
+                }) {
+                    None
+                } else {
+                    let files: Vec<_> = event.paths.into_iter().filter(|p| is_markdown_file(p)).collect();
+                    if files.is_empty() {
+                        return;
+                    }
+                    Some(files)
+                }
+            }
+            _ => None,
+        };
+        let _ = app.emit("crow-vault-changed", VaultChange { vault_path: &vault, paths });
     })?;
     watcher.watch(root, RecursiveMode::Recursive)?;
     Ok(watcher)
@@ -93,7 +109,10 @@ fn profiles(app: AppHandle, vault_path: String) -> Result<Vec<Profile>> {
     let root = Path::new(&vault_path);
     check_root(&app, root)?;
     let mut watcher = WATCHER.lock().unwrap();
-    *watcher = None;
+    // Desktop library refresh also works without a cloud connection. A
+    // missing OS watcher still leaves the periodic audit and manual refresh.
+    *watcher = if cfg!(target_os = "ios") { None } else { watch(app.clone(), root).ok() };
+    drop(watcher);
     let Some(store) = Store::existing(&app.path().app_data_dir()?, root)? else {
         return Ok(vec![]);
     };
@@ -104,9 +123,6 @@ fn profiles(app: AppHandle, vault_path: String) -> Result<Vec<Profile>> {
             active,
             manual,
         });
-    }
-    if !cfg!(target_os = "ios") && profiles.iter().any(|p| p.active && !p.manual) {
-        *watcher = Some(watch(app, root)?);
     }
     Ok(profiles)
 }
@@ -366,6 +382,7 @@ pub async fn cloud_sync(
     app: AppHandle,
     vault_path: String,
     poll: bool,
+    paths: Option<Vec<PathBuf>>,
 ) -> std::result::Result<Report, String> {
     run(app, vault_path, move |root, store, account| {
         connected(store, account, poll.then(Report::default), |remote| {
@@ -374,7 +391,7 @@ pub async fn cloud_sync(
                 store,
                 remote,
             }
-            .run(poll)
+            .run(if poll { Scan::Poll } else { paths.map_or(Scan::Full, Scan::Changed) })
         })
     })
     .await

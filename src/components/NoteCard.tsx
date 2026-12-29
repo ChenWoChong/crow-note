@@ -1,3 +1,5 @@
+import { useNoteDocument } from '../hooks/useNoteDocument'
+import type { NoteReader } from '../lib/noteReader'
 import { useCardPopover } from '../hooks/usePopover'
 import { NoteImages } from './ImagePreview'
 import {
@@ -10,34 +12,38 @@ import {
 } from 'lucide-react'
 import { memo, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { clipPreviewControls, searchPattern, useCardTasks, useMarkdownPreview } from '../hooks/useMarkdownPreview'
+import { prepareDocument } from '../lib/previewQueue'
 import { CardLinks } from './CardLinks'
-import { getNoteSurface, stripMarkdownSyntax } from '../lib/notes'
-import type { Note, SaveNotePayload } from '../types/note'
+import { excerpt, getNoteSurface, stripMarkdownSyntax } from '../lib/notes'
+import type { Note, NoteEntry, SaveNotePayload } from '../types/note'
 import { NoteMoreMenu, type NotePanel } from './NotePopovers'
-import { NoteMilkdown } from './NoteMilkdown'
+import { MarkdownPreview } from './MarkdownPreview'
 import { Badge } from './ui/badge'
 import { Button } from './ui/button'
 
 interface NoteCardProps {
-  note: Note
+  note: NoteEntry
+  reader: NoteReader
+  reservedHeight: number
+  jumping: boolean
   lifted: boolean
   selected: boolean
   bulkMode: boolean
-  onSelectOnly: (note: Note) => void
+  onSelectOnly: (note: NoteEntry) => void
   height?: number
   onFocusNote: (id: string) => void
   searchQuery?: string
   allLabels: string[]
-  onSelectToggle: (note: Note) => void
+  onSelectToggle: (note: NoteEntry) => void
   onOpen: (path: string) => void
   onNavigateLabel: (label: string) => void
-  onPatch: (note: Note, patch: Partial<SaveNotePayload>) => Promise<Note | null>
-  onTogglePin: (note: Note) => Promise<void>
-  onToggleArchive: (note: Note) => Promise<void>
-  onMoveToTrash: (note: Note) => Promise<void>
-  onRestore: (note: Note) => Promise<void>
-  onRequestDeleteForever: (note: Note) => void
-  onCopyText: (note: Note) => void
+  onPatch: (note: NoteEntry, patch: Partial<SaveNotePayload>) => Promise<Note | null>
+  onTogglePin: (note: NoteEntry) => Promise<void>
+  onToggleArchive: (note: NoteEntry) => Promise<void>
+  onMoveToTrash: (note: NoteEntry) => Promise<void>
+  onRestore: (note: NoteEntry) => Promise<void>
+  onRequestDeleteForever: (note: NoteEntry) => void
+  onCopyText: (note: NoteEntry) => void
   onCreateLabel: (label: string) => Promise<void>
 }
 
@@ -58,22 +64,21 @@ function highlightText(text: string, query: string): ReactNode {
   )
 }
 
-function useCardPreview(note: Note, searchQuery: string) {
-  const { bodyRef, hasBody, renderBody, markdown } = useMarkdownPreview(note, false, searchQuery)
+function useCardPreview(note: NoteEntry, searchQuery: string) {
+  const { bodyRef, hasBody, preview, markdown } = useMarkdownPreview(note, false, searchQuery)
   const cardRef = useRef<HTMLElement>(null)
   const [clipped, setClipped] = useState(true)
   useLayoutEffect(() => {
     const card = cardRef.current
-    if (!card) return
-    const preview = Array.from(card.querySelectorAll<HTMLElement>('.cn-card-title, .cn-card-body, .cn-card-inner'))
+    if (!card || (hasBody && !preview)) return
+    const elements = Array.from(card.querySelectorAll<HTMLElement>('.cn-card-title, .cn-card-body, .cn-card-inner'))
     const body = bodyRef.current
     const measure = () => {
       if (body) clipPreviewControls(body, true)
-      if (!body || renderBody) setClipped(preview.some(el => el.scrollHeight > el.clientHeight + 1))
+      setClipped(elements.some(el => el.scrollHeight > el.clientHeight + 1))
     }
-    measure()
     const observer = new ResizeObserver(measure)
-    preview.forEach(el => observer.observe(el))
+    elements.forEach(el => observer.observe(el))
     // Once the preview hits the height cap, the wrapper stops resizing.
     // Watch the actual content too, including delayed image and code layout.
     const markdown = card.querySelector('.cn-milkdown-host')
@@ -82,9 +87,9 @@ function useCardPreview(note: Note, searchQuery: string) {
       observer.disconnect()
       if (body) clipPreviewControls(body, false)
     }
-  }, [note.title, note.content, searchQuery, renderBody, bodyRef])
+  }, [note, searchQuery, hasBody, preview, bodyRef])
 
-  return { cardRef, bodyRef, hasBody, renderBody, markdown, clipped }
+  return { cardRef, bodyRef, hasBody, preview, markdown, clipped: clipped || preview?.clipped }
 }
 
 type SelectionProps = Pick<NoteCardProps, 'note' | 'selected' | 'onSelectToggle'>
@@ -109,7 +114,7 @@ function SelectCard({ note, selected, onSelectToggle }: SelectionProps) {
 
 export function PinnedSummary({ note, selected, onSelectToggle, onFocusNote, onOpen }:
   SelectionProps & Pick<NoteCardProps, 'onFocusNote' | 'onOpen'>) {
-  const summary = stripMarkdownSyntax(note.content).replace(/\s+/g, ' ').slice(0, 120)
+  const summary = stripMarkdownSyntax(excerpt(note)).replace(/\s+/g, ' ').slice(0, 120)
   return (
     <article tabIndex={-1} data-note-id={note.id} data-selectable
       className={`cn-card cn-pinned-summary${selected ? ' is-selected' : ''}`}
@@ -127,7 +132,10 @@ export function PinnedSummary({ note, selected, onSelectToggle, onFocusNote, onO
 }
 
 export const NoteCard = memo(function NoteCard({
-  note,
+  note: entry,
+  reader,
+  reservedHeight,
+  jumping,
   lifted,
   selected,
   bulkMode,
@@ -148,7 +156,12 @@ export const NoteCard = memo(function NoteCard({
   onCopyText,
   onCreateLabel,
 }: NoteCardProps) {
-  const { cardRef, bodyRef, hasBody, renderBody, markdown, clipped } = useCardPreview(note, searchQuery)
+  const { note: full } = useNoteDocument(reader, jumping ? reader.peek(entry) : entry)
+  const note = full ?? entry
+  const { cardRef, bodyRef, hasBody, preview, markdown, clipped } = useCardPreview(note, searchQuery)
+  // A short catalog excerpt must not shrink the lane before the real body
+  // arrives. Edited cards retain their original slot even after loading.
+  const slot = height ?? (hasBody && !preview ? reservedHeight : undefined)
   const menuTrigger = useRef<HTMLButtonElement>(null)
   const [popover, setPopover] = useCardPopover<NotePanel>(cardRef, menuTrigger)
 
@@ -157,20 +170,25 @@ export const NoteCard = memo(function NoteCard({
   }, [bulkMode, setPopover])
 
   const canModify = !note.trashed
-  const toggleTask = useCardTasks(note, onPatch)
+  const toggleTask = useCardTasks(full, onPatch)
 
   return (
     <article
       ref={cardRef}
+      onPointerDown={event => {
+        if (event.button !== 0 || (event.target as Element).closest(cardControls)) return
+        if (full) void prepareDocument(markdown.content)
+        else void reader.read(entry, { urgent: true }).catch(() => {})
+      }}
       tabIndex={-1}
       onFocus={() => onFocusNote(note.id)}
       data-note-id={note.id}
       data-lifted={lifted || undefined}
-      data-stable={height != null || undefined}
+      data-stable={slot != null || undefined}
       data-expanded="false"
       data-selectable={canModify || undefined}
       className={`cn-card ${selected ? 'is-selected' : ''} ${popover ? 'has-popover' : ''}`}
-      style={{ backgroundColor: getNoteSurface(note.color), height }}
+      style={{ backgroundColor: getNoteSurface(note.color), height: slot }}
       onContextMenu={event => {
         const selection = window.getSelection()
         if (!canModify || bulkMode || (event.target as Element).closest(cardControls) ||
@@ -201,7 +219,7 @@ export const NoteCard = memo(function NoteCard({
           }}>仅此篇</Button>
       )}
 
-      {canModify && !bulkMode && (
+      {canModify && !bulkMode && (!jumping || note.pinned || popover) && (
         <div className="cn-card-pin" onClick={event => event.stopPropagation()}>
           {note.pinned && <Pin className="cn-pin-mark" size={14} aria-label="已置顶" />}
           <Button variant="ghost" size="icon" title="更多" aria-label="更多"
@@ -234,21 +252,16 @@ export const NoteCard = memo(function NoteCard({
 
         {hasBody ? (
           <div className="cn-card-body" ref={bodyRef}>
-            {renderBody && <NoteMilkdown
-              key={note.path}
-              initialValue={markdown.content}
-              notePath={note.path}
-              readOnly
-              imageClick="card"
-              onToggleTask={canModify ? toggleTask : undefined}
-              onChange={() => {}}
-            />}
+            {preview
+              ? <MarkdownPreview path={note.path} content={markdown.content} preview={preview}
+                  onToggle={canModify ? toggleTask : undefined} />
+              : <p className="cn-card-excerpt">{stripMarkdownSyntax(excerpt(note).slice(0, 320))}</p>}
           </div>
         ) : null}
       </div>
 
       <NoteImages images={markdown.images} inCard />
-      <CardLinks title={note.title} content={note.content} />
+      <CardLinks preview={preview} />
 
       <div className="cn-card-toolbar">
         {note.labels.length > 0 && (
@@ -287,7 +300,7 @@ export const NoteCard = memo(function NoteCard({
             </Button>
           </div>
         ) : null}
-        {clipped && <Button variant="ghost" size="icon-sm" className="cn-card-toggle"
+        {clipped && !jumping && <Button variant="ghost" size="icon-sm" className="cn-card-toggle"
           aria-label="打开全文" title="打开全文" onClick={() => onOpen(note.path)}>
           <ChevronDown size={15} />
         </Button>}

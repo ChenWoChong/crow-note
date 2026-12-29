@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { EMPTY_QUERY, filterNames, queryNotes, rememberCardPosition, sortNotes } from '../src/lib/noteQuery.ts'
-import { extractLinks, indexTitle, indexTitles, parseHashRoute, toHashRoute } from '../src/lib/notes.ts'
+import { EMPTY_QUERY, filterNames, moveOrders, queryNotes, rememberCardPosition, sortNotes } from '../src/lib/noteQuery.ts'
+import { markdownPreview } from '../src/lib/markdownPreview.ts'
+import { indexTitle, indexTitles, parseHashRoute, toHashRoute } from '../src/lib/notes.ts'
 import { asRootDraft, markdownBody } from '../src/lib/markdownIndex.ts'
 
 test('旧地址和不完整标签回到首页，现有路由和带特殊字符的标签可往返', () => {
@@ -78,7 +79,7 @@ test('卡片不把图片和代码示例重复列为网址，无说明纯图片�
   const text = ['![湖面](https://img.example/1.png)', '`https://code.example`',
     '[照片集](https://example.org/index)', '![图][图源]', '[图源]: https://cdn.example/image.png',
     'https://example.com/docs', 'https://example.com/docs'].join('\n\n')
-  assert.deepEqual(extractLinks(text).map(link => link.url), ['https://example.org/index', 'https://example.com/docs'])
+  assert.deepEqual(markdownPreview({ title: '', content: text }).links.map(link => link.url), ['https://example.org/index', 'https://example.com/docs'])
   assert.equal(indexTitle(make('1', { title: '', content: '![](image.png)' })).caption, '图片')
   assert.equal(indexTitle(make('2', { title: '', content: '![][原图]\n\n[原图]: ./image.png' })).caption, '图片')
   const escaped = '![风景\\]图](data:image/png;base64,AAAA "外景 (上海)")'
@@ -101,7 +102,7 @@ test('当前网格编辑后保留排序位置，重新查询和主动置顶仍�
   const before = make('Z', { updatedAt: 10 })
   const after = { ...before, updatedAt: 30, title: 'A' }
   const other = make('B', { updatedAt: 20 })
-  const layout = rememberCardPosition(new Map(), [other, before], before, 180)
+  const layout = rememberCardPosition(new Map(), [other, before], before.id, 180)
   for (const sort of ['default', 'updated', 'title']) {
     const grid = (note, anchors) => queryNotes([note, other], { kind: 'home' }, EMPTY_QUERY, sort, anchors)
     assert.deepEqual(ids(grid(after, layout).visibleNotes), ['B', 'Z'])
@@ -113,7 +114,7 @@ test('当前网格编辑后保留排序位置，重新查询和主动置顶仍�
 test('同一批导入的同名同时间笔记，编辑后仍沿用原网格顺序', () => {
   const original = ['B', 'C', 'A'].map(id => make(id, { title: '归档记录' }))
   const edited = { ...original[2], content: '补充细节', updatedAt: 2 }
-  const layout = rememberCardPosition(new Map(), original, original[2], 180)
+  const layout = rememberCardPosition(new Map(), original, original[2].id, 180)
   const latest = sortNotes([original[0], original[1], edited])
   assert.deepEqual(ids(latest), ['A', 'B', 'C'])
   for (const sort of ['default', 'updated', 'created', 'title']) {
@@ -163,4 +164,39 @@ test('默认顺序兼容零值、负权重和同权重，显示排序保留置�
   assert.deepEqual(order('title'), ['p', 'a', 'b', 'c', 'd'])
   assert.deepEqual(ids(sorted), ['p', 'c', 'd', 'b', 'a'])
   assert.deepEqual(ids(source), ['a', 'b', 'c', 'd', 'p'])
+})
+
+test('万篇移动只改相邻项，同序号、无显式顺序和编辑后暂留原位也能得到准确顺序', () => {
+  const move = (items, i, direction) => {
+    const changes = moveOrders(items, i, direction)
+    const desired = items.slice()
+    desired.splice(i + direction, 0, ...desired.splice(i, 1))
+    const saved = items.map(note => changes.has(note)
+      ? { ...note, updatedAt: 100000 + note.id, order: changes.get(note) } : note)
+    assert.deepEqual(ids(sortNotes(saved)), ids(desired))
+    for (const order of changes.values()) assert.ok(Number.isSafeInteger(order))
+    return changes
+  }
+  const normal = Array.from({ length: 10000 }, (_, i) => make(i, { order: i }))
+  for (const i of [0, 4000, 9998]) assert.equal(move(normal, i, 1).size, 2)
+  assert.equal(moveOrders(normal, 0, -1).size, 0)
+  assert.equal(moveOrders(normal, -1, 1).size, 0)
+  for (const keys of [[1, 1], [0, 0, 0, 0, 0], [0, 1, 1, 2, 3], [0, -5000, 2, 3], [null, -1, null, 0],
+    [Number.MIN_SAFE_INTEGER, 0, Number.MAX_SAFE_INTEGER]]) {
+    const items = keys.map((order, i) => make(i, { order }))
+    for (let i = 1; i < items.length; i++) {
+      move(items, i, -1)
+      move(items, i - 1, 1)
+    }
+  }
+})
+
+test('标题排序仅在相同摘要组内使用全文名次，不混合中文和表情组成的不同模板', () => {
+  const prefix = '🐦'.repeat(90)
+  const records = ['Bz', 'Aa', 'Ba', 'Az'].map(id => make(id, { title: '', content: prefix + id.slice(0, 1) }))
+  const order = new Map(records.map(item => [item, {
+    group: item.id.startsWith('A') ? 1 : 2, rank: item.id.endsWith('z') ? 1 : 0,
+  }]))
+  const result = queryNotes(records, { kind: 'home' }, EMPTY_QUERY, 'title', undefined, undefined, order)
+  assert.deepEqual(ids(result.visibleNotes), ['Aa', 'Az', 'Ba', 'Bz'])
 })

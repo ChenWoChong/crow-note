@@ -1,8 +1,9 @@
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { MarkdownVault } from '../components/previewImageContext'
 import { markdownBody } from '../lib/markdownIndex'
-import type { ChangeTask } from '../lib/markdownTasks'
-import type { Note, SaveNotePayload } from '../types/note'
+import { toggleMarker } from '../lib/markdownPreview'
+import { cachedPreview, requestPreview, type LoadedPreview } from '../lib/previewQueue'
+import type { Note, NoteEntry, SaveNotePayload } from '../types/note'
 
 export function searchPattern(needle: string) {
   const escaped = needle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
@@ -22,20 +23,23 @@ export function useEditorMarkdown(draft: MarkdownSource, source = draft, version
   return { content: loaded.content, images: loaded.images.length ? draft.images : loaded.images }
 }
 
-export function useMarkdownPreview(note: Note, expanded: boolean, searchQuery: string, covered = false) {
+export function useMarkdownPreview(note: NoteEntry, expanded: boolean, searchQuery: string, covered?: boolean) {
   const vault = useContext(MarkdownVault)
-  const markdown = useMemo(() => markdownBody(note.content, note.images, vault, note.path), [note, vault])
-  const [nearby, setNearby] = useState(false)
+  const markdown = useMemo(() => 'content' in note
+    ? markdownBody(note.content, note.images, vault, note.path)
+    : { content: note.excerpt, images: note.images }, [note, vault])
+  const mobile = covered !== undefined
+  const [nearby, setNearby] = useState(!mobile)
   const bodyRef = useRef<HTMLDivElement>(null)
 
-  // Keep full editors off the scroll path for large vaults. Retain measured
-  // heights when releasing a preview so the masonry rows stay in place.
-  const hasBody = /\S/.test(markdown.content)
+  // The desktop grid already removes offscreen cards. Only the phone feed
+  // needs a separate intersection check for its collapsible rows.
+  const hasBody = 'content' in note ? /\S/.test(markdown.content) : note.contentLength > 0
   useLayoutEffect(() => {
     const body = bodyRef.current
     // The keyboard can pan the inert feed behind a document. Resume with
     // a fresh intersection for every card, including a newly saved one.
-    if (!body || covered) return
+    if (!mobile || !body || covered) return
     const observer = new IntersectionObserver(entries => {
       const visible = entries.at(-1)?.isIntersecting ?? false
       if (!visible && body.firstElementChild) {
@@ -43,10 +47,21 @@ export function useMarkdownPreview(note: Note, expanded: boolean, searchQuery: s
         body.style.setProperty('--cn-preview-height', `${body.getBoundingClientRect().height}px`)
       }
       setNearby(visible)
-    }, { root: body.closest('.cn-main, .cn-ios-scroll'), rootMargin: '600px 0px' })
+    }, { root: body.closest('.cn-ios-scroll'), rootMargin: '600px 0px' })
     observer.observe(body)
     return () => observer.disconnect()
-  }, [hasBody, covered])
+  }, [hasBody, covered, mobile])
+
+  const [loaded, setLoaded] = useState<LoadedPreview>()
+  const preview = useMemo(() => {
+    if (!nearby || expanded || !('content' in note)) return
+    return loaded?.note === note ? loaded.preview : cachedPreview(note, markdown.content, loaded)
+  }, [expanded, nearby, loaded, note, markdown])
+  if (preview && loaded?.note !== note && 'content' in note) setLoaded({ note, content: markdown.content, preview })
+  useEffect(() => {
+    if (preview || !nearby || expanded || !('content' in note)) return
+    return requestPreview(note, markdown.content, preview => setLoaded({ note, content: markdown.content, preview }))
+  }, [expanded, nearby, preview, note, markdown])
 
   // Highlight rendered text, including CodeMirror, without mutating either
   // editor's DOM or putting a mark in the Markdown.
@@ -85,17 +100,18 @@ export function useMarkdownPreview(note: Note, expanded: boolean, searchQuery: s
     }
   }, [searchQuery, hasBody, expanded, nearby])
 
-  return { bodyRef, hasBody, renderBody: expanded || nearby, markdown }
+  return { bodyRef, hasBody, preview, markdown }
 }
 
-export function useCardTasks(note: Note, onPatch: (note: Note, patch: Partial<SaveNotePayload>) => Promise<Note | null>) {
+export function useCardTasks(note: Note | undefined, onPatch: (note: Note, patch: Partial<SaveNotePayload>) => Promise<Note | null>) {
   // Consecutive clicks can arrive before the vault returns a new revision.
   const pendingTask = useRef<Promise<Note | null> | null>(null)
-  const toggleTask: ChangeTask = toggle => {
+  const toggleTask = (offset: number) => {
+    if (!note) return
     const previous = pendingTask.current ?? Promise.resolve(note)
     const write = previous.then(current => {
       if (!current || current.trashed) return null
-      const content = toggle(current.content)
+      const content = toggleMarker(current.content, offset)
       return content === current.content ? current : onPatch(current, { content })
     })
     pendingTask.current = write
@@ -115,9 +131,11 @@ export function clipPreviewControls(body: HTMLElement, clipped: boolean) {
       .forEach(el => { el.inert = false })
     return
   }
+  const controls = body.querySelectorAll<HTMLElement>('a, .cn-markdown-actions, .cn-md-task > button, .cn-md-image img[tabindex]')
+  if (!controls.length) return
   const clip = body.closest('.cn-card[data-stable] .cn-card-inner')
   const bottom = Math.min(body.getBoundingClientRect().bottom, clip?.getBoundingClientRect().bottom ?? Infinity) + 1
-  for (const el of body.querySelectorAll<HTMLElement>('a, .cn-markdown-actions, .cn-md-task > button, .cn-md-image img[tabindex]')) {
+  for (const el of controls) {
     const rect = el.getBoundingClientRect()
     el.inert = (el.matches('a, img') ? rect.top : rect.bottom) > bottom
   }

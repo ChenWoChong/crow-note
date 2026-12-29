@@ -92,6 +92,15 @@ export function hasPrimaryModifier(event: KeyboardEvent): boolean {
   return event.metaKey || event.ctrlKey
 }
 
+export type ComposerCommand = 'save' | 'close' | 'new'
+
+export function composerShortcut(event: KeyboardEvent): ComposerCommand | undefined {
+  if (!hasPrimaryModifier(event) || event.altKey || event.shiftKey) return
+  if (event.code === 'KeyS') return 'save'
+  if (event.code === 'KeyN') return 'new'
+  if (event.key === 'Enter') return 'close'
+}
+
 export function isTaskShortcut(event: KeyboardEvent) {
   return hasPrimaryModifier(event) && event.shiftKey && !event.altKey
     && (event.code === 'Digit8' || event.code === 'Digit9')

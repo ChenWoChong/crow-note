@@ -32,6 +32,24 @@ export interface Note {
   updatedAt: number
 }
 
+// A directory entry can be displayed immediately, but has no content field.
+// Only a full Note can enter the editor, clipboard or save payload.
+export type CatalogNote = Omit<Note, 'content'> & {
+  revision: string
+  excerpt: string
+  contentLength: number
+  candidates: SearchTypeFilter[]
+}
+export type NoteEntry = CatalogNote | Note
+
+export interface NoteCatalog {
+  vaultPath: string
+  labels: string[]
+  notes: NoteEntry[]
+  indexed?: boolean
+  cached?: boolean
+}
+
 export interface NoteWorkspace {
   vaultPath: string
   labels: string[]

@@ -4,7 +4,8 @@ mod sync;
 
 use commands::vault::{
     delete_label, delete_note_forever, empty_trash, get_default_vault, load_workspace,
-    rename_label, save_labels, save_note, save_note_image,
+    rename_label, save_labels, save_note_image,
+    catalog::{load_catalog, read_notes, refresh_catalog, save_note, search_catalog},
 };
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -38,6 +39,10 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_default_vault,
             load_workspace,
+            load_catalog,
+            read_notes,
+            refresh_catalog,
+            search_catalog,
             save_note,
             delete_note_forever,
             empty_trash,
