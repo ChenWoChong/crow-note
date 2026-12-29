@@ -3422,7 +3422,7 @@ body:has(.cn-caret-menu) .milkdown-toolbar { visibility: hidden; }
 .cn-card-sheet .cn-popover { max-height: min(340px, 46vh); }
 
 /* Black labels in transparent SVG diagrams need a light surface at any zoom. */
-:is(.cn-markdown .cn-md-image, .cn-app:has(.cn-markdown) + .cn-preview .cn-preview-frame, .cn-ios-gallery)
+:is(.cn-markdown .cn-md-image, .cn-preview-frame, .cn-ios-gallery)
   img:is([src$='.svg' i], [src*='.svg?' i], [src*='.svg#' i], [src^='data:image/svg+xml' i]) {
   background: var(--cn-md-diagram-paper);
   border-radius: var(--cn-radius-panel);
@@ -3693,7 +3693,11 @@ body:has(.cn-caret-menu) .milkdown-toolbar { visibility: hidden; }
   width: max-content;
   user-select: none;
 }
-.cn-preview-frame img { display: block; cursor: zoom-out; }
+.cn-preview-frame img {
+  display: block;
+  background: var(--cn-md-diagram-paper);
+  cursor: zoom-out;
+}
 .cn-preview-frame img:not([width]) {
   max-width: calc(100vw - 64px);
   max-height: calc(100vh - 100px);

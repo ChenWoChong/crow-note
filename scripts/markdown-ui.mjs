@@ -2020,6 +2020,34 @@ test('段落中间选图按光标插入，后续输入、撤销重做和卡片�
   assert.equal(await card.getAttribute('data-expanded'), 'false')
 })
 
+test('透明 PNG 放大后使用图纸底色，缩放不透出正文，关闭后保留行内透明度', async t => {
+  const diagram = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="64" height="32"/>')
+  const content = `## Prerequisites\n\n![透明插图](./crow.png)\n\n![参考图](${diagram})`
+  const background = image => image.evaluate(el => getComputedStyle(el).backgroundColor)
+  for (const theme of ['light', 'dark']) {
+    const page = await open(t, { theme, content })
+    const original = await storedNote(page)
+    const inline = page.getByAltText('透明插图')
+    const paper = await background(page.getByAltText('参考图'))
+    const clear = await background(inline)
+    assert.notEqual(clear, paper)
+    await inline.dblclick()
+    const preview = page.getByRole('dialog', { name: '图片预览' })
+    const image = preview.getByRole('img')
+    assert.equal(await background(image), paper)
+    const width = (await image.boundingBox()).width
+    await preview.getByRole('button', { name: '放大图片' }).click()
+    assert.ok((await image.boundingBox()).width > width)
+    assert.equal(await background(image), paper)
+    await preview.getByRole('button', { name: '适应窗口' }).click()
+    assert.equal((await image.boundingBox()).width, width)
+    await page.keyboard.press('Escape')
+    await preview.waitFor({ state: 'detached' })
+    assert.equal(await background(inline), clear)
+    assert.deepEqual(await storedNote(page), original)
+  }
+})
+
 test('旧附件在网格里点击打开卡片，在浮层里单击看图，退出预览仍可编辑', async t => {
   const page = await open(t, {
     mode: 'grid', content: '## Prerequisites\n\n旧图', first: { images: ['/crow.png'] },

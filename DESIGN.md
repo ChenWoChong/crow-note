@@ -102,7 +102,7 @@ Mac 历史卡片在网格上方打开。顶部输入卡可以放大至工作区�
 | 正文链接 | `--cn-link` | `#0b68c9` | `#82bfff` |
 | 桌面 Markdown 的文字、链接 | `--cn-md-ink`、`--cn-md-link` | 浅底深字、深蓝链接 | 深底浅字、浅蓝链接 |
 | 桌面 Markdown 的代码块 | `--cn-md-code-paper`、`--cn-md-code-frame`、`--cn-md-code-ink` | 浅灰底、细边线 | 半透明浅色底、透明边线 |
-| 桌面 SVG 插图与放大预览 | `--cn-md-diagram-paper` | 跟随白色纸张 | 保持浅色衬底，让透明图里的深色文字可读 |
+| 桌面行内 SVG 与所有图片的放大预览 | `--cn-md-diagram-paper` | 白色衬底，避免正文透过预览图片 | 保持浅色衬底，让透明图里的深色文字可读 |
 
 - **绿色的用途**　Maia 的 `bg-primary` 对应 `--cn-strong`，搭配 `text-primary-foreground`。勾选 `bg-accent` 与键盘焦点 `ring-ring` 跟随 `--cn-primary`。选中、键盘聚焦和原地编辑用 `--cn-focus-ring`，外圈不改变卡片尺寸。只有选中显示实心勾。
 - **图钉与颜色**　未置顶时留空，置顶后用绿色实心图钉，顺时针旋转 30°，悬停或聚焦时原位切换为「…」。阅读时图标 14px，点击区 34px。[NOTE_COLORS](src/lib/notes.ts) 维护 12 色的名称与顺序，`getNoteSurface(id)` 对应 `--cn-paper-<id>`。未知值显示默认纸色。调色改 CSS，保持文件里的 ID 稳定。
