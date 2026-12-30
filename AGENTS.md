@@ -17,6 +17,15 @@
 | [ARCHITECTURE.md](ARCHITECTURE.md) | 分层边界、TS ↔ Rust ↔ Frontmatter 契约和系统不变量 |
 | [DESIGN.md](DESIGN.md) | 第六套融合版参考图、浅深色 Token、组件、状态和快捷键 |
 
+桌面读写入口见下表。调整卡片复用、阅读转编辑或长文写回前，先核对[关键取舍](DECISIONS.md)。
+
+| 改动范围 | 入口 |
+| --- | --- |
+| 浏览与打开 | [App](src/App.tsx) 编排视图与快捷键，[CardGrid](src/components/CardGrid.tsx) 决定挂载哪些卡片 |
+| 浮层与正文 | [CardOverlay](src/components/CardOverlay.tsx) 处理读盘期间的输入，[NoteMilkdown](src/components/NoteMilkdown.tsx) 接管光标、任务和编辑命令 |
+| 保存与刷新 | [useDocumentSave](src/hooks/useDocumentSave.ts) 串行保存单篇笔记，[useNoteVault](src/hooks/useNoteVault.ts) 更新工作区 |
+| 读写原件 | [tauri.ts](src/lib/tauri.ts) 区分浏览器与原生端，[catalog.rs](src-tauri/src/commands/vault/catalog.rs) 按版本读取，[vault.rs](src-tauri/src/commands/vault.rs) 校验并写回 |
+
 ## 2. 改动边界
 
 - **卡片就是 Markdown。** 卡片、放大和列表共用一份正文与相同的内容顺序。工具、可见高度和保存时机可以不同。插图在光标处写入标准 Markdown，禁止另建封面、卡片专用语法或双写图片。旧数据按[编辑器兼容规则](docs/MARKDOWN_EDITOR.md)处理。
@@ -33,9 +42,10 @@
 
 ## 4. 修改后验证与交付
 
-- 前端改动必须运行 `npm run lint && npm run build`。
+- 前端改动必须通过 `npm run lint && npm run build`。构建已包含 `npm run typecheck` 的类型检查。
 - 后端改动用 `cargo test --manifest-path src-tauri/Cargo.toml <用例名>` 运行直接相关的轻量测试。跨前后端改动分别检查。
 - 按[回归清单](docs/REGRESSION.md)只选本次改动相关的轻量桌面用例。混合测试脚本先核对用例范围，按名称筛选，避免连带执行手机或耗时测试。仅改文档时只核对文档。
+- 改动阅读定位时用 `node --test --test-name-pattern='^(全文阅读解析|空列表项)' scripts/markdown-preview.test.mjs` 核对块序号。涉及真实点击或输入时，另按[浮层复验](docs/REGRESSION.md#浏览浮层编辑与多选)核对落点、保存与重开结果。
 
 ### 本机测试安装
 
