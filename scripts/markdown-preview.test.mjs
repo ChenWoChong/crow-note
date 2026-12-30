@@ -135,3 +135,23 @@ test('全文阅读解析远端定义并按段、表格单元格和代码顺序�
   assert.deepEqual(positions, ['heading', 'paragraph', 'paragraph', 'paragraph', 'paragraph',
     'tableCell', 'tableCell', 'tableCell', 'tableCell', 'code'].map((type, index) => [type, index]))
 })
+
+test('空列表项、空引用和非段落开头的列表项计入 ProseMirror 补齐段落，后续块序号不错位', () => {
+  const cases = [
+    ['-\n\n目标段', [['paragraph', 1]]],
+    ['>\n\n目标段', [['paragraph', 1]]],
+    ['- ~~~js\n  a\n  ~~~\n\n目标段', [['code', 1], ['paragraph', 2]]],
+    ['- # 标题\n\n目标段', [['heading', 1], ['paragraph', 2]]],
+    ['- - 嵌套项\n\n目标段', [['paragraph', 1], ['paragraph', 2]]],
+  ]
+  for (const [content, expected] of cases) {
+    const { blocks } = preview(content, 'document')
+    const positions = []
+    const record = node => {
+      if (node.block != null) positions.push([node.type, node.block])
+      node.children?.forEach(record)
+    }
+    blocks.forEach(record)
+    assert.deepEqual(positions, expected, content)
+  }
+})

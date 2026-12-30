@@ -1,4 +1,7 @@
-import { memo, useCallback, useEffect, useMemo, useState, type MouseEvent, type RefObject } from 'react'
+import {
+  memo, useCallback, useEffect, useMemo, useState,
+  type ClipboardEventHandler, type KeyboardEventHandler, type MouseEvent, type RefObject,
+} from 'react'
 import { markdownPreview, previewCharacters, type MarkdownPreview as Preview } from '../lib/markdownPreview'
 import { afterOpeningPaint, cachedPreview, prepareReading } from '../lib/previewQueue'
 import { readingPosition, type ReadingPosition } from '../lib/readingPosition'
@@ -15,12 +18,14 @@ export interface ReadingIntent {
 
 // Only the projection can be reused from the card. Neither its excerpt nor
 // its clipped blocks can become input to the editor or the save queue.
-export const ReadingBody = memo(function ReadingBody({ note, content, host, onEdit, onImage }: {
+export const ReadingBody = memo(function ReadingBody({ note, content, host, onEdit, onImage, onKeyDown, onPaste }: {
   note: Note
   content: string
   host: RefObject<HTMLDivElement | null>
   onEdit?: (intent: ReadingIntent) => void
   onImage: (event: MouseEvent<HTMLDivElement>) => void
+  onKeyDown?: KeyboardEventHandler<HTMLDivElement>
+  onPaste?: ClipboardEventHandler<HTMLDivElement>
 }) {
   const [loaded, setLoaded] = useState<{ content: string, preview: Preview }>()
   const first = useMemo(() => {
@@ -55,7 +60,8 @@ export const ReadingBody = memo(function ReadingBody({ note, content, host, onEd
     onEdit?.({ task, position })
   }, [host, onEdit])
 
-  return <div className="cn-reading" ref={host} tabIndex={-1} aria-busy={!complete || undefined} onClick={click}>
+  return <div className="cn-reading" ref={host} tabIndex={-1} aria-busy={!complete || undefined}
+    onClick={click} onKeyDown={onKeyDown} onPaste={onPaste}>
     {preview
       ? <MarkdownPreview reading preview={preview} path={note.path} content={content} onToggle={onEdit && toggle} />
       : <OpeningText content={content} />}

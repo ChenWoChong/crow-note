@@ -641,8 +641,8 @@ test('正文选中一行切换任务，回车续写，空任务退出后可继�
   assert.equal(await doc.locator('.cm-editor').count(), 2)
 })
 
-async function storedNote(page) {
-  return page.evaluate(() => JSON.parse(localStorage.getItem('crow-note:browser-workspace-v1')).notes.find(n => n.id === '0'))
+async function storedNote(page, id = '0') {
+  return page.evaluate(id => JSON.parse(localStorage.getItem('crow-note:browser-workspace-v1')).notes.find(n => n.id === id), id)
 }
 
 test('旧列表偏好与提醒地址回到卡片首页，勾选旧清单保留混排原文和提醒值', async t => {
@@ -3314,6 +3314,7 @@ test('点中放大正文的具体字再立即输入，重复段、粗体、表�
     ['| 甲 | 乙 |\n|---|---|\n| 单元格甲 | 单元格乙 |', 'td p', '单元格乙', 2, '单元【写】格乙'],
     ['<div>原样</div>\n\n按 <kbd>K</kbd> 后继续写', 'p', '继续写', 2, '继续【写】写'],
     ['之前 ![图](./crow.png) 图后  \n换行继续写', 'p', '继续写', 2, '继续【写】写'],
+    ['-\n\n>\n\n- ~~~js\n  a\n  ~~~\n\n- - 嵌套\n\n目标段落', 'p', '目标段落', 2, '目标【写】段落'],
     [readingChapters + '\n\n~~~js\nconst a = 1\nconst b = 2\n~~~\n\n尾注', '.cm-line', 'const b', 6, 'const 【写】b = 2'],
   ]
   const page = await indexedPage(t, { count: 8, documents: examples.map(([content]) => ({ content })) })
@@ -3337,6 +3338,83 @@ test('点中放大正文的具体字再立即输入，重复段、粗体、表�
     }
   }
 })
+
+async function selectReadingText(page, sheet) {
+  const line = sheet.locator('.cn-reading p').filter({ hasText: '第一段文字' })
+  const from = await characterPoint(line, '第一段文字', 0)
+  const to = await characterPoint(line, '第一段文字', 3)
+  await page.mouse.move(...from)
+  await page.mouse.down()
+  await page.mouse.move(...to, { steps: 4 })
+  await page.mouse.up()
+  assert.equal(await page.evaluate(() => window.getSelection().toString()), '第一段')
+  await readingSheet(page)
+}
+
+for (const action of ['粘贴', '拖入']) {
+  test('阅读态直接' + action + '图片，保存后重开并拖选文字仍可撤销', async t => {
+    const content = '第一段文字\n\n第二段文字'
+    const page = await open(t, { mode: 'grid', second: { content } })
+    const sheet = await openReader(page, 1)
+    const target = sheet.locator('.cn-reading p').filter({ hasText: '第二段文字' })
+    const point = action === '拖入' ? await characterPoint(target, '第二段文字', 2) : null
+    await target.evaluate(async (el, point) => {
+      const png = await (await fetch('/crow.png')).blob()
+      const data = new DataTransfer()
+      data.items.add(new File([png], 'lake.png', { type: 'image/png' }))
+      if (!point) {
+        document.activeElement.dispatchEvent(new ClipboardEvent('paste', {
+          clipboardData: data, bubbles: true, cancelable: true,
+        }))
+        return
+      }
+      const [clientX, clientY] = point
+      for (const type of ['dragover', 'drop']) {
+        el.dispatchEvent(new DragEvent(type, { dataTransfer: data, clientX, clientY, bubbles: true, cancelable: true }))
+      }
+    }, point)
+    const editor = sheet.locator('.ProseMirror[contenteditable="true"]')
+    const image = editor.locator('.cn-md-image img[alt="lake"]')
+    await image.waitFor()
+    await image.evaluate(img => img.decode())
+    const src = await image.getAttribute('src')
+    assert.match(src, /^data:image\/png;base64,/)
+    await page.keyboard.press('Escape')
+    await sheet.waitFor({ state: 'detached' })
+    const link = '![lake](' + src + ')'
+    const expected = point ? '第一段文字\n\n第二' + link + '段文字' : link + '\n\n' + content
+    assert.equal((await storedNote(page, '1')).content.trimEnd(), expected)
+
+    await openReader(page, 1)
+    await sheet.locator('.cn-reading img[alt="lake"]').waitFor()
+    await selectReadingText(page, sheet)
+    await page.keyboard.press('ControlOrMeta+z')
+    await editor.waitFor()
+    assert.equal(await editor.locator('.cn-md-image img').count(), 0)
+    await page.keyboard.press('Escape')
+    await sheet.waitFor({ state: 'detached' })
+    assert.equal((await storedNote(page, '1')).content, content)
+  })
+}
+
+for (const action of ['打字', '粘贴文字']) {
+  test('阅读态拖选后直接' + action + '，只在正文开头插入一次', async t => {
+    const content = '第一段文字\n\n第二段文字'
+    const page = await open(t, { mode: 'grid', second: { content } })
+    const sheet = await openReader(page, 1)
+    await selectReadingText(page, sheet)
+    if (action === '打字') await page.keyboard.press('KeyA')
+    else await sheet.locator('.cn-reading').evaluate(el => {
+      const clipboardData = new DataTransfer()
+      clipboardData.setData('text/plain', '粘贴内容')
+      el.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }))
+    })
+    await sheet.locator('.ProseMirror[contenteditable="true"]:focus').waitFor()
+    await page.keyboard.press('Escape')
+    await sheet.waitFor({ state: 'detached' })
+    assert.equal((await storedNote(page, '1')).content.trimEnd(), (action === '打字' ? 'a' : '粘贴内容') + content)
+  })
+}
 
 test('长文同名标题保留唯一锚点，改名后撤销还原锚点和标题且零写入', async t => {
   const content = '## Check In\n\n## Check In\n\n' + readingChapters

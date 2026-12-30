@@ -46,6 +46,10 @@ function observePages(pane: HTMLElement) {
   }
 }
 
+function scrollPane(page: HTMLElement) {
+  return page.closest<HTMLElement>('[data-scrollbar], .cn-composer-body')
+}
+
 // Reserve space for distant content. Keep exact heights on the way back,
 // and never remove a live selection, focused control or open menu.
 export const ReadingPage = memo(function ReadingPage({ estimate, initial, table, children }: {
@@ -55,11 +59,12 @@ export const ReadingPage = memo(function ReadingPage({ estimate, initial, table,
   const [space, setSpace] = useState(initial ? 0 : estimate)
   const anchor = useRef<'bottom' | number>(0)
   const update = useEffectEvent((visible: boolean, above: boolean) => {
-    const page = element.current!
+    const page = element.current
+    if (!page) return
     if (visible) {
       if (!space) return
-      const pane = page.closest<HTMLElement>('[data-scrollbar]')!
-      if (pane.scrollTop && pane.scrollHeight - pane.clientHeight - pane.scrollTop <= 2) anchor.current = 'bottom'
+      const pane = scrollPane(page)
+      if (pane && pane.scrollTop && pane.scrollHeight - pane.clientHeight - pane.scrollTop <= 2) anchor.current = 'bottom'
       else if (above) anchor.current = space
       setSpace(0)
     } else if (!space && !page.matches(':focus-within') && !textSelectionIn(page)) {
@@ -67,18 +72,29 @@ export const ReadingPage = memo(function ReadingPage({ estimate, initial, table,
     }
   })
   useLayoutEffect(() => {
-    const page = element.current!
-    const pane = page.closest<HTMLElement>('[data-scrollbar]')!
+    const page = element.current
+    if (!page) return
+    const pane = scrollPane(page)
+    if (!pane) {
+      setSpace(current => current ? 0 : current)
+      return
+    }
     const observe = windows.get(pane) ?? observePages(pane)
     windows.set(pane, observe)
     return observe(page, (visible, above) => update(visible, above))
   }, [])
   useLayoutEffect(() => {
     if (!anchor.current) return
-    const page = element.current!
-    const pane = page.closest<HTMLElement>('[data-scrollbar]')!
-    if (anchor.current === 'bottom') pane.scrollTop = pane.scrollHeight
-    else pane.scrollTop += page.offsetHeight - anchor.current
+    const page = element.current
+    if (!page) {
+      anchor.current = 0
+      return
+    }
+    const pane = scrollPane(page)
+    if (pane) {
+      if (anchor.current === 'bottom') pane.scrollTop = pane.scrollHeight
+      else pane.scrollTop += page.offsetHeight - anchor.current
+    }
     anchor.current = 0
   }, [space])
 

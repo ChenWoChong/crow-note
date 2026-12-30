@@ -66,6 +66,7 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  type ClipboardEvent as ReactClipboardEvent,
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
 } from 'react'
@@ -262,10 +263,29 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
     const target = useRef<(ReadingIntent & { version?: number }) | null>(null)
     const firstInput = useRef<HTMLTextAreaElement>(null)
     const ready = useRef<Promise<void> | undefined>(undefined)
+    const activation = useRef<{ promise: Promise<void>, resolve: () => void } | undefined>(undefined)
     const commands = useRef<((editor: Crepe['editor']) => void)[]>([])
     const composing = useRef(false)
     const committed = useRef<(() => void) | undefined>(undefined)
     const closeMenu = useCallback(() => setMenu(null), [])
+
+    // flushSync commits the DOM and layout effects, not the passive effect
+    // that creates Crepe. Create the readiness gate eagerly so callers in
+    // the same event (e.g. prepareAttachment, pendingInput) await mount.
+    const ensureReady = useCallback(() => {
+      if (!ready.current && !crepeRef.current) {
+        let resolve!: () => void
+        const promise = new Promise<void>(done => { resolve = done })
+        activation.current = { promise, resolve }
+        ready.current = promise
+      }
+      return ready.current
+    }, [])
+
+    useEffect(() => () => {
+      activation.current?.resolve()
+      activation.current = undefined
+    }, [])
 
     // Keep the same native input through reading, composition and editor
     // startup. A command issued in this event can await the creation promise.
@@ -274,10 +294,11 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
       if (reading && !crepeRef.current) {
         target.current = { ...intent, version: versionRef.current }
         firstInput.current?.focus({ preventScroll: true })
+        ensureReady()
         flushSync(() => setPhase('opening'))
       }
-      return ready.current
-    }, [readOnly, reading])
+      return ready.current ?? ensureReady()
+    }, [readOnly, reading, ensureReady])
 
     // A shortcut can precede both the first character and the editor. Run
     // it at the resolved selection before consuming the native input.
@@ -683,6 +704,9 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
           if (focus) view.focus()
           if (intent?.position) releaseLine = restoreReadingLine(view, intent.position)
         })
+      }).finally(() => {
+        activation.current?.resolve()
+        activation.current = undefined
       })
 
       return () => {
@@ -690,6 +714,8 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
         releaseLine?.()
         committed.current?.()
         committed.current = undefined
+        activation.current?.resolve()
+        activation.current = undefined
         crepeRef.current = null
         void crepe.destroy()
       }
@@ -702,7 +728,7 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
       },
       pendingInput() {
         return firstInput.current?.value || composing.current || commands.current.length || target.current?.task != null
-          ? ready.current : undefined
+          ? ready.current ?? ensureReady() : undefined
       },
       async prepareAttachment(point) {
         if (reading || opening) {
@@ -760,7 +786,7 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
           }
         })
       },
-    }), [runAction, readOnly, activate, withEditor, reading, opening, markdown])
+    }), [runAction, readOnly, activate, ensureReady, withEditor, reading, opening, markdown])
 
     const handleKeyDownCapture = (event: ReactKeyboardEvent<HTMLDivElement>) => {
       if (readOnly || isComposing(event.nativeEvent) || (event.target as Element).closest('.cn-popover')) return
@@ -823,8 +849,9 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
       preview(image.src)
     }, [preview])
 
-    const openingShortcut = (event: ReactKeyboardEvent<HTMLTextAreaElement>) => {
-      if (isComposing(event.nativeEvent) || !hasPrimaryModifier(event.nativeEvent) || event.currentTarget.value) return
+    const openingShortcut = useCallback((event: ReactKeyboardEvent<HTMLElement>) => {
+      if (isComposing(event.nativeEvent) || !hasPrimaryModifier(event.nativeEvent) || event.altKey) return
+      if (event.currentTarget instanceof HTMLTextAreaElement && event.currentTarget.value) return
       const { code, shiftKey } = event
       if (!['KeyA', 'KeyZ', 'KeyB', 'KeyI', 'KeyU'].includes(code)) return
       event.preventDefault()
@@ -837,7 +864,33 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
         })
         else runAction(code === 'KeyB' ? 'bold' : code === 'KeyI' ? 'italic' : 'underline')
       })
-    }
+    }, [runAction, withEditor])
+
+    const readingKeyDown = useCallback((event: ReactKeyboardEvent<HTMLDivElement>) => {
+      if (readOnly || !reading || event.defaultPrevented) return
+      if ((event.target as Element).closest('input, textarea, .cn-popover')) return
+      if (hasPrimaryModifier(event.nativeEvent)) {
+        openingShortcut(event)
+        return
+      }
+      if (event.ctrlKey || event.altKey || event.metaKey) return
+      if ((event.target as Element).closest('button, a, [role="checkbox"]')) return
+      if (event.key === 'Process' || (event.key.length === 1 && event.key !== ' ')) {
+        firstInput.current?.focus({ preventScroll: true })
+      }
+    }, [readOnly, reading, openingShortcut])
+
+    const readingPaste = useCallback((event: ReactClipboardEvent<HTMLDivElement>) => {
+      if (readOnly || !reading || event.defaultPrevented) return
+      if ((event.target as Element).closest('input, textarea')) return
+      const text = event.clipboardData.getData('text/plain')
+      if (!text || !firstInput.current) return
+      event.preventDefault()
+      firstInput.current.focus({ preventScroll: true })
+      firstInput.current.value += text
+      openingInput?.record(firstInput.current.value)
+      void activate()
+    }, [readOnly, reading, openingInput, activate])
     const showReader = opening && readFirst
 
     return (
@@ -874,7 +927,9 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
             }} />
         )}
         {showReader && <ReadingBody host={reader} note={showReader} content={initialValue} onImage={previewImage}
-          onEdit={readOnly || !reading ? undefined : activate} />}
+          onEdit={readOnly || !reading ? undefined : activate}
+          onKeyDown={readOnly || !reading ? undefined : readingKeyDown}
+          onPaste={readOnly || !reading ? undefined : readingPaste} />}
         {!mobile && !reading && <MarkdownTools host={containerRef} editor={crepeRef} readOnly={readOnly} />}
         {menu && insert && <CaretPopover menu={menu} close={closeMenu} run={action => {
           const { view, query } = menu

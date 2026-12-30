@@ -168,6 +168,15 @@ export function markdownPreview({ title, content }: { title: string, content: st
         result.offset = index
         result.task = task++
       }
+      // ProseMirror's list_item schema ("paragraph block*") inserts an empty
+      // leading paragraph when a list item is empty or begins with another block.
+      const first = node.children.find(child => child.type !== 'definition')
+      if (!first || (first.type !== 'paragraph' && first.type !== 'html')) block++
+    }
+    if ((node.type === 'blockquote' || node.type === 'footnoteDefinition') &&
+      !node.children.some(child => child.type !== 'definition')) {
+      // ProseMirror's "block+" container inserts an empty paragraph when empty.
+      block++
     }
     if (node.type === 'image' || node.type === 'imageReference' || node.type === 'link' || node.type === 'linkReference') {
       const target = 'url' in node ? node : definitions.get(node.identifier)
