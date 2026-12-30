@@ -1,5 +1,7 @@
 # Crow Note 技术架构与数据契约
 
+**当前只维护桌面应用和浏览器预览。** 手机端尚未正式启动，文中的手机入口和共享关系仅说明已有实现。按[协作规则](AGENTS.md#当前工作范围)，共享代码变动不触发手机适配、开发、构建或测试。
+
 一篇正式笔记对应一个可独立阅读的本地 Markdown 文件。卡片是这篇 Markdown 的紧凑视图。卡片、放大和列表共用正文、解析器和编辑命令，按空间调整工具、可见高度和换行。正文顺序只由 Markdown 决定，禁止引入卡片专用语法、封面槽或第二份正文。文档的保存时机见[产品基线](FEATURES.md#11-自动保存与恢复)。架构变更先更新本文再实施。
 
 [共享实体](#21-共享实体) · [文件与附件](#22-文件写入与附件) · [IPC](#23-tauri-ipc-命令) · [同步协议](#24-云同步协议) · [自动保存与恢复](#自动保存与恢复) · [iPhone](#4-iphone-入口)
@@ -244,6 +246,8 @@ Mac 窗口加载时只读系统的滚动条偏好。用户明确选择始终显�
 排版和图标参考 T3 Code `bc0f04da94f6` 的 `FileMarkdownPreview`、`ChatMarkdown` 和 `index.css`，运行时无需安装或连接 T3 Code。许可见 [T3 Code](public/licenses/t3-code.txt)、[Pierre](public/licenses/pierre-trees.txt)、[Lucide](public/licenses/lucide.txt)。
 
 ## 4. iPhone 入口
+
+以下为原型记录，用户明确启动手机端前暂停执行。
 
 [工程](ios/CrowNote.xcodeproj)的 `CrowNote` scheme 独立打包 [手机页面](src/ios/index.html)，链接同一份 `crow_note_lib` 静态库。[iOS 配置](src-tauri/tauri.ios.conf.json)覆盖移动端窗口与构建选项。模拟器和真机都用内嵌资源，无需开发服务器。
 

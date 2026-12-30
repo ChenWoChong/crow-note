@@ -1,6 +1,6 @@
 # 通过 Cloudflare Worker 同步 Crow Note
 
-**Mac 和 iPhone 本机库均可连接，默认关闭。** 浏览器和手机演示库保持离线。本文说明自建 Worker。需要直接连接 Cloudflare R2 或其他存储时，请看[多云配置与切换](../docs/CLOUD_SYNC.md)。
+**Mac 本机库可连接，默认关闭。** 浏览器预览保持离线。手机端尚未正式启动，暂停适配、开发和测试。本文说明自建 Worker。需要直接连接 Cloudflare R2 或其他存储时，请看[多云配置与切换](../docs/CLOUD_SYNC.md)。
 
 一个 Worker 对应一个笔记库。同一人的多台设备共用服务地址与访问令牌，持有令牌的人可以读写整个库。请只连接自己信任的服务。数据通过 HTTPS 传输，服务端可读取正文和附件，没有端到端加密。
 
@@ -9,7 +9,7 @@
 先备份两个本地目录，包含隐藏的 `.crow-note/`。首次测试请用独立目录和空服务。
 
 1. 第一台 Mac 先选一个用于试用的笔记库，在「设置 → 云同步」选择「Cloudflare Worker · Crow Note」，填写服务地址与令牌，点「连接并同步」。
-2. 另一台 Mac 选一个空目录，或在 iPhone 本机库点右上角的云图标，选择同一服务，填入相同的地址与令牌。首次连接会合并两边的文件，有内容的目录也会上传。不同用途的库请使用不同的 Worker。
+2. 另一台 Mac 选一个空目录，选择同一服务，填入相同的地址与令牌。首次连接会合并两边的文件，有内容的目录也会上传。不同用途的库请使用不同的 Worker。
 3. 在第一台 Mac 保存一篇笔记，等待另一台自动接收，或点「立即同步」。修改一次正文后，打开「版本历史 → 恢复副本」验证原文仍在。
 
 断开连接会移除本机钥匙串中的令牌，保留本地文件、同步进度和云端内容。若提示云端进度回退，先核对服务地址并备份本地目录。重新连接已清空的服务会从本机重新上传。
@@ -78,6 +78,8 @@ Worker 选项也接受实现了[同一套 HTTPS 接口](../ARCHITECTURE.md#24-�
 
 ## 本地验证
 
+下列联测耗时较长，仅在用户明确要求时运行。按[当前工作范围](../AGENTS.md#当前工作范围)排除手机用例。
+
 在仓库根目录另开一个终端，运行下面整段命令。需要 Node.js、Rust、curl 和 OpenSSL。确保 18887、18888 两个端口空闲。每轮使用一次性令牌和临时存储。测试会写入模拟笔记及删除标记，请勿指向在用的笔记库。
 
 ```sh
@@ -100,7 +102,7 @@ Worker 选项也接受实现了[同一套 HTTPS 接口](../ARCHITECTURE.md#24-�
     sleep 1
   done
   node --test cloudflare/worker.test.mjs
-  cargo test --manifest-path src-tauri/Cargo.toml -- --include-ignored
+  cargo test --manifest-path src-tauri/Cargo.toml two_devices -- --ignored
 )
 ```
 
