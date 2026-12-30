@@ -27,3 +27,5 @@ src-tauri/gen/schemas
 *.sln
 *.sw?
 /.deja
+/.ux-audit/
+/output/
