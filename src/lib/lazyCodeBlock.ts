@@ -34,12 +34,14 @@ export const lazyCodeBlock = $view(codeBlockSchema.node, ctx => {
     const dom = document.createElement('div')
     let active: NodeView | undefined
 
+    const text = node.textContent
     const block = document.createElement('div')
     block.className = 'milkdown-code-block cn-static-code cn-code-dormant'
     block.dataset.language = node.attrs.language || 'Text'
+    block.style.setProperty('--cn-code-digits', String(text.split('\n').length).length + 'ch')
     const pre = document.createElement('pre')
     pre.className = 'milkdown-code-block-placeholder'
-    pre.textContent = node.textContent
+    pre.textContent = text
     block.append(pre)
     dom.append(block)
 

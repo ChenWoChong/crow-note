@@ -1,4 +1,4 @@
-import { HighlightStyle, LanguageDescription, LanguageSupport, LRLanguage, syntaxHighlighting } from '@codemirror/language'
+import { foldInside, foldNodeProp, HighlightStyle, LanguageDescription, LanguageSupport, LRLanguage, syntaxHighlighting } from '@codemirror/language'
 import { languages } from '@codemirror/language-data'
 import { Compartment, EditorState } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'
@@ -35,7 +35,9 @@ function markdownLanguage(description: LanguageDescription) {
     async load() {
       const loaded = await description.load()
       if (!(loaded.language instanceof LRLanguage)) return loaded
-      return new LanguageSupport(loaded.language.configure({ props: [roles] }), loaded.support)
+      // In Go the braces belong to StructBody, below the struct keyword.
+      const props = description.name === 'Go' ? [roles, foldNodeProp.add({ StructBody: foldInside })] : [roles]
+      return new LanguageSupport(loaded.language.configure({ props }), loaded.support)
     },
   })
 }
@@ -46,6 +48,9 @@ export const markdownCodeConfig = {
   languages: languages.map(markdownLanguage),
   theme: syntaxHighlighting(colors),
   extensions: [
+    EditorState.phrases.of({
+      'Fold line': '折叠代码', 'Unfold line': '展开代码', 'folded code': '已折叠的代码', unfold: '展开代码',
+    }),
     wrapping.of(EditorView.lineWrapping),
     EditorView.editable.compute([EditorState.readOnly], state => !state.readOnly),
     // WebKit can clamp the outer document's scroll offset in the instant

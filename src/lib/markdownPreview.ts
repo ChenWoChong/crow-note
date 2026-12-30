@@ -70,6 +70,7 @@ export interface PreviewNode extends MdAstNode {
   depth?: number
   align?: Extract<Block, { type: 'table' }>['align']
   lang?: string | null
+  codeLines?: number
   start?: number
   spread?: boolean
   checked?: boolean
@@ -138,6 +139,7 @@ export function markdownPreview({ title, content }: { title: string, content: st
       }
       if (node.type === 'code') {
         const parts = value.split('\n')
+        result.codeLines = parts.length
         if (parts.length > lines) {
           value = parts.slice(0, lines).join('\n')
           clipped = true

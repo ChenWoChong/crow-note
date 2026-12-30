@@ -112,14 +112,12 @@ export const MarkdownPreview = memo(function MarkdownPreview({ preview, content,
       }
       case 'code': {
         const language = node.lang || 'Text'
-        if (paged) return (
-          <div key={key} className="milkdown-code-block cn-static-code cn-code-dormant" data-language={language} data-block={node.block}>
-            <pre className="milkdown-code-block-placeholder">{node.value}</pre>
-          </div>
-        )
+        const gutter = { '--cn-code-digits': String(node.codeLines).length + 'ch' } as CSSProperties
         return (
-          <div key={key} className="milkdown-code-block cn-static-code" data-block={block}>
-            <StaticCode language={language} text={node.value ?? ''} mobile={mobile} read={() => read(node)} />
+          <div key={key} className={'milkdown-code-block cn-static-code' + (paged ? ' cn-code-dormant' : '')}
+            data-language={paged ? language : undefined} data-block={block} style={gutter}>
+            {paged ? <pre className="milkdown-code-block-placeholder">{node.value}</pre> :
+              <StaticCode language={language} text={node.value ?? ''} mobile={mobile} read={() => read(node)} />}
           </div>
         )
       }

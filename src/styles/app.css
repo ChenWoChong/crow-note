@@ -3511,6 +3511,8 @@ div.cn-reading-page { display: flow-root; }
 }
 
 .cn-milkdown-host.cn-markdown .milkdown .milkdown-code-block {
+  --cn-code-inset: 10px;
+  --cn-code-fold: 18px;
   background: var(--cn-md-code-paper);
   border: 1px solid var(--cn-md-code-frame);
   border-radius: var(--cn-radius-panel);
@@ -3526,17 +3528,27 @@ div.cn-reading-page { display: flow-root; }
     color: color-mix(in srgb, var(--cn-md-ink) 72%, transparent);
   }
   .tools > :is(.language-button, .language-picker, .tools-button-group) { display: none; }
-  .cm-foldGutter { display: none !important; }
+  .cm-foldGutter { width: var(--cn-code-fold); text-align: center; }
+  .cm-foldGutter span {
+    display: block;
+    white-space: nowrap;
+    &:hover { color: var(--cn-md-ink); }
+  }
+  .cm-foldPlaceholder {
+    background: var(--cn-hover);
+    border-color: var(--cn-md-code-frame);
+    color: var(--cn-md-muted);
+  }
   .cm-gutters {
     color: var(--cn-md-muted);
     background: transparent;
     border: 0;
   }
   &[data-nowrap] .cm-gutters { background: var(--cn-bg); }
+  .cm-activeLineGutter { background: transparent; }
   .cm-lineNumbers .cm-gutterElement {
-    min-width: 2.4em;
-    padding: 0 8px;
-    background: transparent;
+    min-width: 0;
+    padding: 0 0 0 var(--cn-code-inset);
     font-variant-numeric: tabular-nums;
   }
   .tools:has(.cn-code-language[title='Text']) {
@@ -3598,8 +3610,11 @@ div.cn-reading-page { display: flow-root; }
   }
   .cm-content { padding-block: 6px 10px; }
   &:has(.cn-code-language[title='Text']) .cm-content { padding-block: 9px; }
-  .cm-line { padding-inline: 10px 14px; }
+  .cm-line { padding-inline: 4px 14px; }
   &.cn-static-code {
+    /* Match CodeMirror's widest line number and reserve its fold column before highlighting. */
+    --cn-code-gutter: calc(var(--cn-code-inset) + var(--cn-code-digits) + var(--cn-code-fold));
+    .milkdown-code-block-placeholder { padding-inline-start: calc(var(--cn-code-gutter) + 4px); }
     &:has(> .tools) > .milkdown-code-block-placeholder { display: none; }
     &.cn-code-dormant { cursor: text; }
     &.cn-code-dormant:not([data-language="Text"]) > .milkdown-code-block-placeholder { padding-block: 32px 10px; }
@@ -3607,7 +3622,7 @@ div.cn-reading-page { display: flow-root; }
     .cm-scroller { overflow-x: auto; color: var(--cn-md-code-ink); }
     .cm-content {
       counter-reset: line;
-      padding-inline-start: 2.4em;
+      padding-inline-start: var(--cn-code-gutter);
       white-space: pre-wrap;
       overflow-wrap: anywhere;
       tab-size: 4;
@@ -3616,10 +3631,10 @@ div.cn-reading-page { display: flow-root; }
     .cm-line { position: relative; min-height: 1lh; }
     .cm-line::before {
       position: absolute;
-      right: 100%;
+      right: calc(100% + var(--cn-code-fold));
       counter-increment: line;
       content: counter(line);
-      padding-inline: 8px;
+      white-space: nowrap;
       color: var(--cn-md-muted);
       font-variant-numeric: tabular-nums;
       user-select: none;
@@ -3643,6 +3658,8 @@ div.cn-reading-page { display: flow-root; }
   .cn-syntax-punctuation { color: var(--cn-md-punctuation); }
   .cn-syntax-comment { color: var(--cn-md-comment); }
 }
+
+.cn-markdown .ProseMirror[contenteditable='false'] .cm-foldGutter { visibility: hidden; }
 
 .cn-milkdown-host.cn-markdown .milkdown .ProseMirror .cn-markdown-actions {
   position: relative;

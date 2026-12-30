@@ -224,6 +224,45 @@ test('折叠卡片内表格菜单可用，Esc 只关闭菜单，焦点回到按�
   await page.waitForFunction(() => document.activeElement?.ariaLabel === '复制表格')
 })
 
+test('阅读时多位行号不换行，编辑时原位折叠 Go 结构体和函数，复制保留全文', async t => {
+  const code = ['type Account struct {', '    balance int', '}', '',
+    'func (a *Account) Deposit(amount int) {', '    a.balance += amount', '}', '', '',
+    '// ' + 'long '.repeat(40), ...Array(90).fill('// end')].join('\n')
+  const page = await open(t, { mode: 'grid', content: '## Prerequisites\n\n~~~go\n' + code + '\n~~~' })
+  await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', {
+    value: { writeText: async text => { window.copiedCode = text } },
+  }))
+  const before = await storedNote(page)
+  await page.locator('article[data-note-id="0"] .cn-card-title').click()
+  const sheet = await readingSheet(page)
+  const rows = sheet.locator('.cm-line')
+  await rows.nth(99).waitFor({ state: 'attached' })
+  assert.equal(await sheet.locator('.cm-editor').count(), 0)
+  for (const i of [8, 9, 99]) {
+    const height = await rows.nth(i).evaluate(el => getComputedStyle(el, '::before').height)
+    assert.equal(height, '21px')
+  }
+  assert.ok(await rows.nth(9).evaluate(el => el.offsetHeight > 21))
+  // Layout widths exclude the opening animation's scale.
+  const inset = () => rows.first().evaluate(el => el.closest('.cm-scroller').clientWidth - el.offsetWidth)
+  const readingInset = await inset()
+  await rows.first().click({ position: { x: 30, y: 8 } })
+  const fold = sheet.locator('.cm-foldGutter [title="折叠代码"]:visible')
+  await fold.first().waitFor()
+  assert.equal(await inset(), readingInset)
+  assert.equal(await fold.count(), 2)
+  await fold.first().click()
+  await fold.first().click()
+  assert.equal(await sheet.locator('.cm-foldPlaceholder').count(), 2)
+  await sheet.getByRole('button', { name: '复制代码' }).click()
+  await page.waitForFunction(code => window.copiedCode === code, code)
+  await sheet.locator('.cm-foldGutter [title="展开代码"]:visible').first().click()
+  await rows.filter({ hasText: 'balance int' }).waitFor()
+  await sheet.getByRole('button', { name: '关闭', exact: true }).click()
+  await sheet.waitFor({ state: 'detached' })
+  assert.deepEqual(await storedNote(page), before)
+})
+
 test('回收站代码块只读，换行、复制不改写笔记', async t => {
   const page = await open(t, { trash: true })
   const workspace = () => page.evaluate(() => localStorage.getItem('crow-note:browser-workspace-v1'))
@@ -236,6 +275,7 @@ test('回收站代码块只读，换行、复制不改写笔记', async t => {
   assert.equal(await language(page).count(), 0)
   const code = page.locator('.cm-content').first()
   assert.equal(await code.evaluate(el => el.isContentEditable), false)
+  assert.equal(await page.locator('.cm-foldGutter:visible').count(), 0)
   await page.getByRole('button', { name: '关闭自动换行' }).first().click()
   await page.getByRole('button', { name: '复制代码' }).first().click()
   await page.waitForFunction(() => window.copiedCode === 'const x = 42')
@@ -4363,8 +4403,12 @@ test('单个超长代码块只创建视口附近的行，仍能完整复制且�
   await page.locator('article[data-note-id="0"] .cn-card-title').click()
   const sheet = page.locator('.cn-card-sheet')
   const lines = sheet.locator('.cm-line')
-  await lines.first().waitFor()
+  // Wait for the complete block's first page, past the clipped card excerpt.
+  await sheet.locator('[data-code-start="0"] .cm-line').first().waitFor()
   assert.ok(await lines.count() < 200)
+  assert.equal(await sheet.locator('.cm-editor').count(), 0)
+  const gutter = () => sheet.locator('.cm-content').evaluate(el => parseFloat(getComputedStyle(el).paddingLeft))
+  const startWidth = await gutter()
   assert.equal(await lines.first().textContent(), 'fmt.Println(42)')
   await sheet.getByRole('button', { name: '复制代码' }).click()
   await page.waitForFunction(code => window.copiedCode === code, code)
@@ -4372,6 +4416,9 @@ test('单个超长代码块只创建视口附近的行，仍能完整复制且�
   const last = lines.filter({ hasText: 'finish()' })
   await last.waitFor()
   assert.ok(await lines.count() < 200)
+  assert.equal(await gutter(), startWidth)
+  assert.equal(await last.evaluate(el => getComputedStyle(el, '::before').height), '21px')
+  assert.equal(await sheet.locator('.cm-editor').count(), 0)
   await last.click({ position: { x: 240, y: 8 } })
   await page.keyboard.press(lineEnd)
   await page.keyboard.insertText('末')
