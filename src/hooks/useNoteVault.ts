@@ -178,7 +178,15 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
           // Publish the version and its verified body together. Otherwise
           // the editor could write old text under the new disk revision.
           const body = reader.readOpen(note)
-          if (body) workspace.notes[i] = await body
+          if (body) {
+            try {
+              workspace.notes[i] = await body
+            } catch {
+              // Keep one unreadable file from aborting the rest of the refresh.
+              workspace.notes[i] = previous
+              continue
+            }
+          }
           changed.push(note.id)
         } else if (!('content' in note)) {
           if ('content' in previous) reader.remember(note, previous)
