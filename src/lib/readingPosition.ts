@@ -12,6 +12,78 @@ export interface ReadingPosition {
   wrap: boolean
 }
 
+export interface CodeBlockState {
+  wrap: boolean
+  scrollLeft: number
+  text: string
+}
+
+export function textblockOrdinal(doc: ProseNode, targetPos: number) {
+  let ordinal = 0
+  let found = -1
+  doc.descendants((node, pos) => {
+    if (found >= 0 || pos > targetPos) return false
+    if (!node.isTextblock) return
+    if (pos === targetPos) {
+      found = ordinal
+      return false
+    }
+    ordinal++
+    return false
+  })
+  return found
+}
+
+// Merge currently mounted reading code block states into the session store
+// (in case a wrap/scroll change occurred on a block before unmount).
+export function collectCodeBlockStates(root: HTMLElement, states: Map<number, CodeBlockState>) {
+  for (const block of root.querySelectorAll<HTMLElement>('.milkdown-code-block[data-block]')) {
+    const ordinal = Number(block.dataset.block)
+    if (!Number.isFinite(ordinal)) continue
+    const wrap = !block.hasAttribute('data-nowrap')
+    const scrollLeft = block.querySelector<HTMLElement>('.cm-scroller')?.scrollLeft ?? 0
+    const existing = states.get(ordinal)
+    const text = block.querySelector('pre')?.textContent ?? existing?.text
+    if (!wrap || scrollLeft > 0) {
+      if (text != null) states.set(ordinal, { wrap, scrollLeft, text })
+    } else if (existing && block.querySelector('.cm-scroller')) {
+      states.delete(ordinal)
+    }
+  }
+}
+
+export function applyCodeBlockStates(view: EditorView, states: Map<number, CodeBlockState>, phase: 'wrap' | 'scroll') {
+  if (!states.size) return
+  let ordinal = 0
+  let remaining = states.size
+  view.state.doc.descendants((node, pos) => {
+    if (!remaining) return false
+    if (!node.isTextblock) return
+    const index = ordinal++
+    if (node.type.name !== 'code_block') return false
+    const state = states.get(index)
+    if (!state || state.text !== node.textContent) return false
+    remaining--
+    const dom = view.nodeDOM(pos)
+    if (!(dom instanceof HTMLElement)) return false
+    const block = dom.classList.contains('milkdown-code-block')
+      ? dom
+      : dom.querySelector<HTMLElement>('.milkdown-code-block')
+    const cm = codeView(dom)
+    if (phase === 'wrap') {
+      block?.toggleAttribute('data-nowrap', !state.wrap)
+      if (cm) setCodeWrapping(cm, state.wrap)
+    } else if (state.scrollLeft > 0) {
+      if (cm) cm.scrollDOM.scrollLeft = state.scrollLeft
+      else {
+        const scroller = block?.querySelector<HTMLElement>('.cm-scroller')
+        if (scroller) scroller.scrollLeft = state.scrollLeft
+      }
+    }
+    return false
+  })
+}
+
 // The reading DOM has no Markdown delimiters. Its text blocks, including
 // table cell paragraphs, follow the same order as ProseMirror's textblocks.
 export function readingPosition(root: HTMLElement, x: number, y: number): ReadingPosition | undefined {
@@ -89,22 +161,35 @@ export function restoreReadingLine(view: EditorView, target: ReadingPosition) {
     code.scrollDOM.scrollLeft = target.scrollLeft
   }
   const align = () => {
+    if (view.isDestroyed || doc !== view.state.doc || !selection.eq(view.state.selection)) return
     const caret = code?.coordsAtPos($head.parentOffset) ?? view.coordsAtPos($head.pos)
     const frame = body.getBoundingClientRect()
     if (frame.height) body.scrollTop += (caret.top - frame.top) * body.offsetHeight / frame.height - target.lineTop
   }
+  const needsCodeMeasure = Boolean(code && !code.coordsAtPos($head.parentOffset))
   align()
 
-  // A lazy image (or its fallback text) can acquire height after focus.
-  // Only follow this opening selection until the next user action.
+  // A lazy image (or its fallback text) or an unmeasured large CodeMirror block
+  // can acquire height after focus. Only follow this opening selection until the
+  // next user action.
   const pending = new Set<HTMLImageElement>()
   for (const img of view.dom.querySelectorAll<HTMLImageElement>('.cn-md-image img')) {
     if (!img.complete) pending.add(img)
   }
-  if (!pending.size) return
+  if (!pending.size && !needsCodeMeasure) return { align, release: () => {} }
   const controller = new AbortController()
   const release = () => controller.abort()
   const options = { capture: true, passive: true, signal: controller.signal }
+  if (needsCodeMeasure && code) {
+    code.requestMeasure({
+      read: () => code.coordsAtPos($head.parentOffset),
+      write(caret) {
+        if (controller.signal.aborted) return
+        if (caret) align()
+        if (!pending.size) release()
+      },
+    })
+  }
   const settled = (event: Event) => {
     if (!(event.target instanceof HTMLImageElement) || !pending.delete(event.target)) return
     if (view.isDestroyed || doc !== view.state.doc || !selection.eq(view.state.selection)) return release()
@@ -116,5 +201,5 @@ export function restoreReadingLine(view: EditorView, target: ReadingPosition) {
   for (const event of ['pointerdown', 'keydown', 'beforeinput', 'wheel', 'focusout']) {
     document.addEventListener(event, release, options)
   }
-  return release
+  return { align, release }
 }

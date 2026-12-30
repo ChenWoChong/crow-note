@@ -1,5 +1,5 @@
 import { pairUnderlineHtmlNodes, isLocalImage, type MdAstNode } from '../lib/markdownIndex'
-import { MarkdownVault, PreviewImage } from './previewImageContext'
+import { CodeBlockStates, MarkdownVault, PreviewImage } from './previewImageContext'
 import { MarkdownTools } from './MarkdownTools'
 import { slashQuery } from './formatTools'
 import { CaretPopover, type CaretMenu } from './InsertMenu'
@@ -53,7 +53,11 @@ import { resolveMarkdownImage } from '../lib/notes'
 import { OpeningText, type OpeningInput } from './OpeningText'
 import { ReadingBody, type ReadingIntent } from './ReadingBody'
 import { editorBlocks } from '../lib/editorBlocks'
-import { readingPosition, restoreReadingLine, selectionAtReadingPosition } from '../lib/readingPosition'
+import { cachedImageDimensions, forgetImageDimensions, rememberImageDimensions } from '../lib/markdownLayout'
+import {
+  applyCodeBlockStates, collectCodeBlockStates, readingPosition, restoreReadingLine, selectionAtReadingPosition,
+  type CodeBlockState,
+} from '../lib/readingPosition'
 import type { Note } from '../types/note'
 import { flushSync } from 'react-dom'
 import { $view, $prose, $command, $markSchema, $remark, callCommand } from '@milkdown/kit/utils'
@@ -260,6 +264,9 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
     const reading = phase === 'reading'
     const opening = phase !== 'editor'
     const reader = useRef<HTMLDivElement>(null)
+    const startedReading = useRef(Boolean(readFirst))
+    const flushToolsRef = useRef<(() => void) | null>(null)
+    const codeStates = useRef(new Map<number, CodeBlockState>())
     const target = useRef<(ReadingIntent & { version?: number }) | null>(null)
     const firstInput = useRef<HTMLTextAreaElement>(null)
     const ready = useRef<Promise<void> | undefined>(undefined)
@@ -292,6 +299,7 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
     const activate = useCallback((intent?: ReadingIntent) => {
       if (readOnly) return
       if (reading && !crepeRef.current) {
+        if (reader.current) collectCodeBlockStates(reader.current, codeStates.current)
         target.current = { ...intent, version: versionRef.current }
         firstInput.current?.focus({ preventScroll: true })
         ensureReady()
@@ -547,8 +555,8 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
             }
           }))
       }
-      const deferCode = !mobile && defaultValue.length >= 4096
-      if (deferCode) crepe.editor.use(lazyCodeBlock)
+      const deferCode = !mobile && (startedReading.current || defaultValue.length >= 4096)
+      if (deferCode) crepe.editor.use(lazyCodeBlock(codeStates.current))
       crepe.editor.use(taskListPlugins(mobile))
       if (openingInput) {
         crepe.editor.use(editorBlocks(defaultValue.length, target.current?.position, target.current?.edge === 'end'))
@@ -565,7 +573,27 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
         img.decoding = 'async'
         img.loading = 'lazy'
         if (node.attrs.src && !(mobile && readOnly && !isLocalImage(node.attrs.src))) {
-          img.src = resolveMarkdownImage(node.attrs.src, notePathRef.current, vaultPath)
+          const resolved = resolveMarkdownImage(node.attrs.src, notePathRef.current, vaultPath)
+          const dimensions = cachedImageDimensions(resolved)
+          if (dimensions) {
+            img.width = dimensions.width
+            img.height = dimensions.height
+          }
+          img.addEventListener('load', () => {
+            rememberImageDimensions(resolved, img.naturalWidth, img.naturalHeight)
+            if (img.naturalWidth > 0 && img.naturalHeight > 0 &&
+              (!img.hasAttribute('width') || !img.hasAttribute('height') ||
+                img.width !== img.naturalWidth || img.height !== img.naturalHeight)) {
+              img.width = img.naturalWidth
+              img.height = img.naturalHeight
+            }
+          })
+          img.addEventListener('error', () => {
+            forgetImageDimensions(resolved)
+            img.removeAttribute('width')
+            img.removeAttribute('height')
+          })
+          img.src = resolved
         }
         if ((mobile || (readOnly && imageClick === 'preview')) && img.src && !node.marks.some(mark => mark.type.name === 'link')) {
           img.tabIndex = 0
@@ -672,38 +700,53 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
         const typed = first?.value
         const intent = target.current
         target.current = null
+        const states = codeStates.current
         // Retire the reader and native input before focus and shortcuts
         // can reach the editor. A hidden reader still owns its controls.
         if (first) flushSync(() => setPhase('editor'))
         const pending = commands.current.splice(0)
-        if (!focus && !typed && !intent && !pending.length) return
-        crepe.editor.action(ctx => {
-          const view = ctx.get(editorViewCtx)
-          const doc = view.state.doc
-          const emptyTask = /^[-*+] \[ \]\s*(?:<br \/>)?\s*$/.test(initialValueRef.current)
-          const atStart = intent?.edge ? intent.edge === 'start' : emptyTask || !!root.closest('.cn-card-sheet')
-          const selection = intent?.position ? selectionAtReadingPosition(doc, intent.position)
-            : atStart ? Selection.atStart(doc) : Selection.atEnd(doc)
-          const task = intent?.task != null ? taskPosition(doc, intent.task) : undefined
-          if (!selection || (intent?.task != null && task == null) || (intent && intent.version !== versionRef.current)) {
-            openingInput?.lostPosition()
-            return
-          }
-          // A new sheet starts at the top. Measuring the caret and scrolling
-          // through all its ancestors would force a second full layout.
-          if (!view.state.selection.eq(selection)) {
-            const tr = view.state.tr.setSelection(selection)
-            view.dispatch(atStart || intent?.position ? tr : tr.scrollIntoView())
-          }
-          if (task != null) toggleTaskAt(view, task)
-          for (const command of pending) command(crepe.editor)
-          if (typed) {
-            if (!typed.includes('\n') || !view.pasteText(typed)) view.dispatch(view.state.tr.insertText(typed))
-            openingInput?.record('')
-          }
-          if (focus) view.focus()
-          if (intent?.position) releaseLine = restoreReadingLine(view, intent.position)
-        })
+        let restoredLine: ReturnType<typeof restoreReadingLine> | undefined
+        if (focus || typed || intent || pending.length || states.size) {
+          crepe.editor.action(ctx => {
+            const view = ctx.get(editorViewCtx)
+            if (states.size) applyCodeBlockStates(view, states, 'wrap')
+            if (!focus && !typed && !intent && !pending.length) return
+            const doc = view.state.doc
+            const emptyTask = /^[-*+] \[ \]\s*(?:<br \/>)?\s*$/.test(initialValueRef.current)
+            const atStart = intent?.edge ? intent.edge === 'start' : emptyTask || !!root.closest('.cn-card-sheet')
+            const selection = intent?.position ? selectionAtReadingPosition(doc, intent.position)
+              : atStart ? Selection.atStart(doc) : Selection.atEnd(doc)
+            const task = intent?.task != null ? taskPosition(doc, intent.task) : undefined
+            if (!selection || (intent?.task != null && task == null) || (intent && intent.version !== versionRef.current)) {
+              openingInput?.lostPosition()
+              return
+            }
+            // A new sheet starts at the top. Measuring the caret and scrolling
+            // through all its ancestors would force a second full layout.
+            if (!view.state.selection.eq(selection)) {
+              const tr = view.state.tr.setSelection(selection)
+              view.dispatch(atStart || intent?.position ? tr : tr.scrollIntoView())
+            }
+            if (task != null) toggleTaskAt(view, task)
+            for (const command of pending) command(crepe.editor)
+            if (typed) {
+              if (!typed.includes('\n') || !view.pasteText(typed)) view.dispatch(view.state.tr.insertText(typed))
+              openingInput?.record('')
+            }
+            if (focus) view.focus()
+            if (intent?.position) {
+              restoredLine = restoreReadingLine(view, intent.position)
+              releaseLine = restoredLine.release
+            }
+          })
+        }
+        // Synchronously mount visible static code/table portals before the
+        // first painted editor frame so highlighted blocks do not flash raw pre.
+        if (first) flushToolsRef.current?.()
+        if (states.size) {
+          crepe.editor.action(ctx => applyCodeBlockStates(ctx.get(editorViewCtx), states, 'scroll'))
+        }
+        restoredLine?.align()
       }).finally(() => {
         activation.current?.resolve()
         activation.current = undefined
@@ -926,11 +969,13 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
               }
             }} />
         )}
-        {showReader && <ReadingBody host={reader} note={showReader} content={initialValue} onImage={previewImage}
-          onEdit={readOnly || !reading ? undefined : activate}
-          onKeyDown={readOnly || !reading ? undefined : readingKeyDown}
-          onPaste={readOnly || !reading ? undefined : readingPaste} />}
-        {!mobile && !reading && <MarkdownTools host={containerRef} editor={crepeRef} readOnly={readOnly} />}
+        <CodeBlockStates.Provider value={codeStates.current}>
+          {showReader && <ReadingBody host={reader} note={showReader} content={initialValue} onImage={previewImage}
+            onEdit={readOnly || !reading ? undefined : activate}
+            onKeyDown={readOnly || !reading ? undefined : readingKeyDown}
+            onPaste={readOnly || !reading ? undefined : readingPaste} />}
+          {!mobile && !reading && <MarkdownTools host={containerRef} editor={crepeRef} readOnly={readOnly} flushVisibleRef={flushToolsRef} />}
+        </CodeBlockStates.Provider>
         {menu && insert && <CaretPopover menu={menu} close={closeMenu} run={action => {
           const { view, query } = menu
           closeMenu()

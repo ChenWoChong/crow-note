@@ -1,10 +1,11 @@
 import { createElement, memo, useContext, useRef, type CSSProperties, type ReactNode } from 'react'
 import { isLocalImage } from '../lib/markdownIndex'
 import { csvCell, listGutter } from '../lib/markdown'
+import { cachedImageDimensions, forgetImageDimensions, rememberImageDimensions } from '../lib/markdownLayout'
 import { largeGroup, markdownPreview, shouldPageDocument, type MarkdownPreview as Preview, type PreviewNode } from '../lib/markdownPreview'
 import { resolveMarkdownImage } from '../lib/notes'
 import { BlockActions, MarkdownTools, StaticCode, type Format } from './MarkdownTools'
-import { MarkdownVault } from './previewImageContext'
+import { CodeBlockStates, MarkdownVault } from './previewImageContext'
 import { ReadingBlocks, ReadingRows } from './ReadingBlocks'
 
 function plain(node: PreviewNode): string {
@@ -24,6 +25,7 @@ interface Props {
 // raw HTML other than recognized formatting, stays in React text nodes.
 export const MarkdownPreview = memo(function MarkdownPreview({ preview, content, path, mobile, reading, onToggle }: Props) {
   const vault = useContext(MarkdownVault)
+  const codeStates = useContext(CodeBlockStates)
   const host = useRef<HTMLDivElement>(null)
 
   const paged = reading && !preview.clipped
@@ -95,10 +97,29 @@ export const MarkdownPreview = memo(function MarkdownPreview({ preview, content,
       case 'image': {
         const src = node.url ?? ''
         if (mobile && !isLocalImage(src)) return '〔图片 · ' + (node.alt || '打开全文查看') + '〕'
+        const resolved = resolveMarkdownImage(src, path, vault) || undefined
+        const dimensions = cachedImageDimensions(resolved)
         return (
           <span key={key} className="cn-md-image">
-            <img src={resolveMarkdownImage(src, path, vault) || undefined} alt={node.alt} title={node.title ?? undefined}
-              decoding="async" loading="lazy" {...(mobile && {
+            <img src={resolved} alt={node.alt} title={node.title ?? undefined}
+              width={dimensions?.width} height={dimensions?.height}
+              decoding="async" loading="lazy"
+              onLoad={event => {
+                const img = event.currentTarget
+                rememberImageDimensions(resolved, img.naturalWidth, img.naturalHeight)
+                if (img.naturalWidth > 0 && img.naturalHeight > 0 &&
+                  (!img.hasAttribute('width') || !img.hasAttribute('height') ||
+                    img.width !== img.naturalWidth || img.height !== img.naturalHeight)) {
+                  img.width = img.naturalWidth
+                  img.height = img.naturalHeight
+                }
+              }}
+              onError={event => {
+                forgetImageDimensions(resolved)
+                event.currentTarget.removeAttribute('width')
+                event.currentTarget.removeAttribute('height')
+              }}
+              {...(mobile && {
                 tabIndex: 0, role: 'button', 'aria-label': node.alt ? '预览图片 ' + node.alt : '预览图片',
                 onKeyDown: event => {
                   if (event.key === 'Enter' || event.key === ' ') {
@@ -112,19 +133,24 @@ export const MarkdownPreview = memo(function MarkdownPreview({ preview, content,
       }
       case 'code': {
         const language = node.lang || 'Text'
+        const text = node.value ?? ''
+        const saved = block != null ? codeStates?.get(block) : undefined
+        const nowrap = saved && saved.text === text && !saved.wrap
         const gutter = { '--cn-code-digits': String(node.codeLines).length + 'ch' } as CSSProperties
         return (
           <div key={key} className={'milkdown-code-block cn-static-code' + (paged ? ' cn-code-dormant' : '')}
-            data-language={paged ? language : undefined} data-block={block} style={gutter}>
-            {paged ? <pre className="milkdown-code-block-placeholder">{node.value}</pre> :
-              <StaticCode language={language} text={node.value ?? ''} mobile={mobile} read={() => read(node)} />}
+            data-language={paged ? language : undefined} data-block={block}
+            data-nowrap={nowrap ? '' : undefined} style={gutter}>
+            {paged ? <pre className="milkdown-code-block-placeholder">{text}</pre> :
+              <StaticCode language={language} text={text} ordinal={block} mobile={mobile} read={() => read(node)} />}
           </div>
         )
       }
       case 'table': return (
         <div key={key} className="milkdown-table-block">
-          {!mobile && <BlockActions code={false} read={format => read(node, format)} />}
+          {!mobile && !reading && <BlockActions code={false} read={format => read(node, format)} />}
           <div className="table-wrapper">{table(node, paged)}</div>
+          {!mobile && reading && <BlockActions code={false} read={format => read(node, format)} />}
         </div>
       )
       default: return node.value ?? children()

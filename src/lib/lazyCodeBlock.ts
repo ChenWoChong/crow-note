@@ -1,10 +1,11 @@
+import { EditorView as CodeMirrorView } from '@codemirror/view'
 import { nodeViewCtx } from '@milkdown/kit/core'
 import { codeBlockSchema } from '@milkdown/kit/preset/commonmark'
 import { Selection } from '@milkdown/kit/prose/state'
 import type { EditorView, NodeView } from '@milkdown/kit/prose/view'
 import { $view } from '@milkdown/kit/utils'
 import { codeView, setCodeWrapping } from './markdownCode'
-import { previewCharacters } from './markdownPreview'
+import { textblockOrdinal, type CodeBlockState } from './readingPosition'
 
 // The browser skips a non-editable preview on arrow keys. Move through
 // the document model only at an actual boundary next to a code block.
@@ -23,63 +24,99 @@ export function enterCodeBlock(view: EditorView, event: KeyboardEvent) {
   return true
 }
 
-// Small examples need no editor while reading. For a large block the
-// original Crepe view is cheaper: CodeMirror only mounts the visible lines,
-// whereas a static highlight would create spans for the entire source.
-export const lazyCodeBlock = $view(codeBlockSchema.node, ctx => {
-  const [, create] = ctx.get(nodeViewCtx).findLast(([name]) => name === codeBlockSchema.node.id)!
-  return (node, view, getPos, decorations, inner) => {
-    if (node.content.size >= previewCharacters) return create(node, view, getPos, decorations, inner)
+// Keep code blocks on the lightweight paged static renderer until the user
+// clicks or moves the caret into them, preserving wrap and horizontal scroll.
+export function lazyCodeBlock(states?: Map<number, CodeBlockState>) {
+  return $view(codeBlockSchema.node, ctx => {
+    const [, create] = ctx.get(nodeViewCtx).findLast(([name]) => name === codeBlockSchema.node.id)!
+    return (node, view, getPos, decorations, inner) => {
+      const dom = document.createElement('div')
+      let active: NodeView | undefined
 
-    const dom = document.createElement('div')
-    let active: NodeView | undefined
+      const text = node.textContent
+      const block = document.createElement('div')
+      block.className = 'milkdown-code-block cn-static-code cn-code-dormant'
+      block.dataset.language = node.attrs.language || 'Text'
+      block.style.setProperty('--cn-code-digits', String(text.split('\n').length).length + 'ch')
 
-    const text = node.textContent
-    const block = document.createElement('div')
-    block.className = 'milkdown-code-block cn-static-code cn-code-dormant'
-    block.dataset.language = node.attrs.language || 'Text'
-    block.style.setProperty('--cn-code-digits', String(text.split('\n').length).length + 'ch')
-    const pre = document.createElement('pre')
-    pre.className = 'milkdown-code-block-placeholder'
-    pre.textContent = text
-    block.append(pre)
-    dom.append(block)
+      const pos = typeof getPos === 'function' ? getPos() : undefined
+      const ordinal = states?.size && pos != null ? textblockOrdinal(view.state.doc, pos) : -1
+      const saved = ordinal >= 0 ? states?.get(ordinal) : undefined
+      if (ordinal >= 0) block.dataset.block = String(ordinal)
+      if (saved && saved.text === text && !saved.wrap) block.setAttribute('data-nowrap', '')
 
-    function edit() {
-      if (!active) {
-        active = create(node, view, getPos, decorations, inner)
-        if (dom.firstElementChild?.hasAttribute('data-nowrap')) {
-          (active.dom as HTMLElement).setAttribute('data-nowrap', '')
-        }
-        dom.replaceChildren(active.dom)
+      const pre = document.createElement('pre')
+      pre.className = 'milkdown-code-block-placeholder'
+      pre.textContent = text
+      block.append(pre)
+      dom.append(block)
+
+      function readScrollLeft() {
+        const scroller = dom.querySelector<HTMLElement>('.cm-scroller')
+        if (scroller) return scroller.scrollLeft
+        const current = ordinal >= 0 ? states?.get(ordinal) : undefined
+        return current && current.text === text ? current.scrollLeft : 0
       }
-      return active
+
+      function edit() {
+        if (!active) {
+          const nowrap = dom.firstElementChild?.hasAttribute('data-nowrap')
+          active = create(node, view, getPos, decorations, inner)
+          if (nowrap) (active.dom as HTMLElement).setAttribute('data-nowrap', '')
+          if (ordinal >= 0) (active.dom as HTMLElement).dataset.block = String(ordinal)
+          dom.replaceChildren(active.dom)
+          const cm = codeView(dom)
+          if (cm && nowrap) setCodeWrapping(cm, false)
+        }
+        return active
+      }
+
+      dom.onmousedown = event => {
+        if (active || !view.editable || event.button !== 0 || (event.target as Element).closest('.tools')) return
+        event.preventDefault()
+        const scrollLeft = readScrollLeft()
+        edit().setSelection?.(0, 0, view.root)
+        const cm = codeView(dom)
+        if (!cm) return
+        if (dom.firstElementChild?.hasAttribute('data-nowrap')) setCodeWrapping(cm, false)
+        if (scrollLeft > 0) {
+          cm.scrollDOM.scrollLeft = scrollLeft
+          cm.requestMeasure({
+            read: () => null,
+            write() {
+              if (cm.scrollDOM.scrollLeft === 0) cm.scrollDOM.scrollLeft = scrollLeft
+            },
+          })
+        }
+        // Let CodeMirror handle the original coordinates, drag and click count.
+        cm.contentDOM.dispatchEvent(new MouseEvent('mousedown', event))
+      }
+
+      return {
+        dom,
+        update(next, outer, inside) {
+          if (next.type !== node.type) return false
+          return active ? active.update!(next, outer, inside) : node.eq(next)
+        },
+        setSelection(anchor, head, root) {
+          const nowrap = dom.firstElementChild?.hasAttribute('data-nowrap')
+          const target = edit()
+          target.setSelection?.(anchor, head, root)
+          const cm = codeView(dom)
+          if (cm) {
+            if (nowrap) {
+              setCodeWrapping(cm, false)
+              const pos = Math.max(0, Math.min(head, cm.state.doc.length))
+              cm.dispatch({ effects: CodeMirrorView.scrollIntoView(pos) })
+            }
+          }
+        },
+        selectNode() { edit().selectNode?.() },
+        deselectNode() { active?.deselectNode?.() },
+        stopEvent: () => true,
+        ignoreMutation: () => true,
+        destroy() { active?.destroy?.() },
+      }
     }
-    dom.onmousedown = event => {
-      if (active || !view.editable || event.button !== 0 || (event.target as Element).closest('.tools')) return
-      event.preventDefault()
-      const scrollLeft = dom.querySelector('.cm-scroller')?.scrollLeft ?? 0
-      edit().setSelection?.(0, 0, view.root)
-      const cm = codeView(dom)
-      if (!cm) return
-      if (dom.firstElementChild?.hasAttribute('data-nowrap')) setCodeWrapping(cm, false)
-      cm.scrollDOM.scrollLeft = scrollLeft
-      // Let CodeMirror handle the original coordinates, drag and click count.
-      cm.contentDOM.dispatchEvent(new MouseEvent('mousedown', event))
-    }
-    return {
-      dom,
-      update(next, outer, inside) {
-        if (next.type !== node.type) return false
-        // A replaced, inactive example must be classified by its new size.
-        return active ? active.update!(next, outer, inside) : node.eq(next)
-      },
-      setSelection(anchor, head, root) { edit().setSelection?.(anchor, head, root) },
-      selectNode() { edit().selectNode?.() },
-      deselectNode() { active?.deselectNode?.() },
-      stopEvent: () => true,
-      ignoreMutation: () => true,
-      destroy() { active?.destroy?.() },
-    }
-  }
-})
+  })
+}

@@ -3498,9 +3498,16 @@ body:has(.cn-caret-menu) .milkdown-toolbar { visibility: hidden; }
   margin-inline: calc(-1 * var(--cn-sheet-inset));
   padding-inline: var(--cn-sheet-inset);
 }
-div.cn-reading-page { display: flow-root; }
 .cn-composer-body:has(.cn-reading) { overflow-anchor: none; }
-.cn-opening-input:placeholder-shown:has(+ .cn-reading) { opacity: 0; pointer-events: none; }
+.cn-opening-input:has(+ .cn-reading) {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
 .cn-card-sheet .cn-popover { max-height: min(340px, 46vh); }
 
 /* Black labels in transparent SVG diagrams need a light surface at any zoom. */
@@ -3623,11 +3630,16 @@ div.cn-reading-page { display: flow-root; }
     .cm-content {
       counter-reset: line;
       padding-inline-start: var(--cn-code-gutter);
-      white-space: pre-wrap;
+      white-space: break-spaces;
+      word-break: break-word;
       overflow-wrap: anywhere;
       tab-size: 4;
     }
-    &[data-nowrap] .cm-content { white-space: pre; }
+    &[data-nowrap] .cm-content {
+      white-space: pre;
+      word-break: normal;
+      overflow-wrap: normal;
+    }
     .cm-line { position: relative; min-height: 1lh; }
     .cm-line::before {
       position: absolute;
@@ -3643,9 +3655,18 @@ div.cn-reading-page { display: flow-root; }
   .milkdown-code-block-placeholder {
     padding: 32px 14px 10px 44px;
     background: none;
+    white-space: break-spaces;
+    word-break: break-word;
+    overflow-wrap: anywhere;
+    tab-size: 4;
     code { font: inherit; background: none; color: inherit; }
   }
-  &[data-nowrap] .milkdown-code-block-placeholder { white-space: pre; overflow-x: auto; }
+  &[data-nowrap] .milkdown-code-block-placeholder {
+    white-space: pre;
+    word-break: normal;
+    overflow-wrap: normal;
+    overflow-x: auto;
+  }
   .cn-syntax-keyword { color: var(--cn-md-keyword); }
   .cn-syntax-name { color: var(--cn-md-name); }
   .cn-syntax-function { color: var(--cn-md-function); }
@@ -3688,13 +3709,13 @@ div.cn-reading-page { display: flow-root; }
 
 /* The editor attaches table actions after the rows have mounted. Reserve
    their line during that first layout so tables above the caret stay put. */
-.cn-card-sheet .ProseMirror[contenteditable='true'] .milkdown-table-block:not(:has(> .cn-markdown-actions))::after {
+.cn-editor-page .ProseMirror[contenteditable='true'] .milkdown-table-block:not(:has(> .cn-markdown-actions))::after {
   content: '';
   display: block;
   height: var(--cn-md-action-size);
 }
 .cn-markdown .milkdown-table-block > .cn-markdown-actions,
-.cn-card-sheet .milkdown-table-block::after { margin: 2px -4px 0; }
+.cn-editor-page .milkdown-table-block::after { margin: 2px -4px 0; }
 
 .cn-markdown-positioner { z-index: 110; }
 .cn-image-details form {

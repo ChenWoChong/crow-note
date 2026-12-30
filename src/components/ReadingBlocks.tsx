@@ -1,5 +1,9 @@
 import { memo, useEffectEvent, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
+import {
+  estimateCodeBlockHeight, estimateListItemHeight, estimateParagraphHeight, estimateTableHeight,
+  estimateTextBlockHeight, IMAGE_ESTIMATE_HEIGHT,
+} from '../lib/markdownLayout'
 import { estimatedLines, rowsPerPage, tableRowHeight, type PreviewNode } from '../lib/markdownPreview'
 import { textSelectionIn } from '../lib/shortcuts'
 
@@ -50,6 +54,29 @@ function scrollPane(page: HTMLElement) {
   return page.closest<HTMLElement>('[data-scrollbar], .cn-composer-body')
 }
 
+function outerMargin(el: Element | null, side: 'top' | 'bottom') {
+  if (!el) return 0
+  const target = el.classList.contains('cn-reading-page')
+    ? (side === 'top' ? el.firstElementChild : el.lastElementChild)
+    : el
+  if (!target) return 0
+  return parseFloat(getComputedStyle(target)[side === 'top' ? 'marginTop' : 'marginBottom']) || 0
+}
+
+function pageHeight(page: HTMLElement, table?: boolean) {
+  const height = page.getBoundingClientRect().height
+  if (table) return height
+  const first = page.firstElementChild
+  const last = page.lastElementChild
+  const extraTop = first
+    ? Math.max(0, (parseFloat(getComputedStyle(first).marginTop) || 0) - outerMargin(page.previousElementSibling, 'bottom'))
+    : 0
+  const extraBottom = last
+    ? Math.max(0, (parseFloat(getComputedStyle(last).marginBottom) || 0) - outerMargin(page.nextElementSibling, 'top'))
+    : 0
+  return height + extraTop + extraBottom
+}
+
 // Reserve space for distant content. Keep exact heights on the way back,
 // and never remove a live selection, focused control or open menu.
 export const ReadingPage = memo(function ReadingPage({ estimate, initial, table, children }: {
@@ -68,7 +95,7 @@ export const ReadingPage = memo(function ReadingPage({ estimate, initial, table,
       else if (above) anchor.current = space
       setSpace(0)
     } else if (!space && !page.matches(':focus-within') && !textSelectionIn(page)) {
-      setSpace(page.offsetHeight)
+      setSpace(pageHeight(page, table))
     }
   })
   useLayoutEffect(() => {
@@ -93,10 +120,10 @@ export const ReadingPage = memo(function ReadingPage({ estimate, initial, table,
     const pane = scrollPane(page)
     if (pane) {
       if (anchor.current === 'bottom') pane.scrollTop = pane.scrollHeight
-      else pane.scrollTop += page.offsetHeight - anchor.current
+      else pane.scrollTop += pageHeight(page, table) - anchor.current
     }
     anchor.current = 0
-  }, [space])
+  }, [space, table])
 
   // Keep all table rows in one native table, including during a jump.
   const style = space ? { height: space } : undefined
@@ -115,7 +142,9 @@ export function ReadingRows({ rows, table, children }: {
   for (let i = 0; i < rows.length; i += rowsPerPage) {
     const start = i
     const group = rows.slice(i, i + rowsPerPage)
-    const height = table ? group.length * tableRowHeight : Math.round(group.reduce((sum, row) => sum + Math.max(1, lines(row)), 0) * 26)
+    const height = table
+      ? group.length * tableRowHeight
+      : group.reduce((sum, row, index) => sum + estimateListItemHeight(Math.ceil(inlineLines(row)), row.children?.length ?? 1) + (index ? 4 : 0), 0)
     groups.push(<ReadingPage key={i} table={table} estimate={height} initial={i < rowsPerPage * 2}>
       {() => children(group, start)}
     </ReadingPage>)
@@ -123,13 +152,29 @@ export function ReadingRows({ rows, table, children }: {
   return groups
 }
 
-function lines(node: PreviewNode): number {
-  if (node.type === 'code') return 2 + (node.value?.split('\n').length ?? 0)
-  if (node.type === 'image') return 8
-  if (node.type === 'table') return (node.children?.length ?? 0) * 2
+function inlineLines(node: PreviewNode): number {
   if (node.value) return estimatedLines(node.value)
-  const text = node.children?.reduce((n, child) => n + lines(child), 0) ?? 0
-  return node.type === 'paragraph' ? Math.max(1, Math.ceil(text)) + .25 : text
+  return node.children?.reduce((n, child) => n + inlineLines(child), 0) ?? 0
+}
+
+function inlineImages(node: PreviewNode): number {
+  if (node.type === 'image') return 1
+  return node.children?.reduce((n, child) => n + inlineImages(child), 0) ?? 0
+}
+
+function estimateNodeHeight(node: PreviewNode): number {
+  if (node.type === 'code') return estimateCodeBlockHeight(node.codeLines ?? (node.value?.split('\n').length ?? 1))
+  if (node.type === 'image') return IMAGE_ESTIMATE_HEIGHT
+  if (node.type === 'table') return estimateTableHeight(node.children?.length ?? 1)
+  if (node.type === 'listItem') return estimateListItemHeight(Math.ceil(inlineLines(node)), node.children?.length ?? 1)
+  if (node.type === 'list' && node.children?.length) {
+    return node.children.reduce((sum, item, index) => sum + estimateNodeHeight(item) + (index ? 4 : 0), 0)
+  }
+  if (node.type === 'blockquote' && node.children?.length) {
+    return node.children.reduce((sum, child) => sum + estimateNodeHeight(child), 0)
+  }
+  if (node.type === 'paragraph') return estimateParagraphHeight(Math.ceil(inlineLines(node)), inlineImages(node))
+  return estimateTextBlockHeight(Math.ceil(inlineLines(node)), node.children?.length ?? 1)
 }
 
 export function ReadingBlocks({ blocks, render }: {
@@ -157,7 +202,7 @@ export function ReadingBlocks({ blocks, render }: {
       top += 48
       start = i + 1
     } else {
-      height += Math.max(24, Math.round(lines(node) * 26))
+      height += Math.max(24, estimateNodeHeight(node))
       if (height >= 720 && i + 1 < blocks.length) flush(i + 1)
     }
   })

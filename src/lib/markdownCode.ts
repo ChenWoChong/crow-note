@@ -1,8 +1,9 @@
-import { foldInside, foldNodeProp, HighlightStyle, LanguageDescription, LanguageSupport, LRLanguage, syntaxHighlighting } from '@codemirror/language'
+import { foldInside, foldNodeProp, HighlightStyle, LanguageDescription, LanguageSupport, LRLanguage, syntaxHighlighting, type Language } from '@codemirror/language'
 import { languages } from '@codemirror/language-data'
 import { Compartment, EditorState } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'
 import { highlightTree, styleTags, Tag, tags } from '@lezer/highlight'
+import { ByteCache } from './byteCache.ts'
 
 // Use the active Crepe language parser so highlighting follows edits immediately.
 const parameter = Tag.define()
@@ -74,13 +75,14 @@ export function setCodeWrapping(view: EditorView, wrap: boolean) {
   view.dispatch({ effects: wrapping.reconfigure(wrap ? EditorView.lineWrapping : []) })
 }
 
-// A clipped preview needs only the grammar and the shared theme. It owns
-// neither an EditorView nor the language picker/selection plugins.
-export async function codeTokens(language: string, source: string) {
-  const description = LanguageDescription.matchLanguageName(markdownCodeConfig.languages, language)
-  if (!description) return
-  const { language: grammar } = await description.load()
-  const lines: { text: string, style?: string }[][] = [[]]
+export type CodeTokenLines = { text: string, style?: string }[][]
+
+const SYNCHRONOUS_HIGHLIGHT_LIMIT = 4096
+const tokenCache = new ByteCache<string, CodeTokenLines>(4 * 1024 * 1024)
+const loadedGrammars = new Map<string, Language>()
+
+function highlightWithGrammar(grammar: Language, source: string): CodeTokenLines {
+  const lines: CodeTokenLines = [[]]
   let offset = 0
   function append(end: number, style?: string) {
     for (const [i, text] of source.slice(offset, end).split('\n').entries()) {
@@ -95,4 +97,35 @@ export async function codeTokens(language: string, source: string) {
   })
   append(source.length)
   return lines
+}
+
+function storeTokens(key: string, source: string, lines: CodeTokenLines) {
+  tokenCache.set(key, lines, source.length * 4 + lines.length * 48 + 128)
+  return lines
+}
+
+// Return cached static tokens immediately so reading -> editing handoff
+// paints highlighted lines on frame 1 without falling back to plain text.
+export function cachedCodeTokens(language: string, source: string): CodeTokenLines | undefined {
+  const description = LanguageDescription.matchLanguageName(markdownCodeConfig.languages, language)
+  if (!description) return
+  const key = description.name + '\0' + source
+  const cached = tokenCache.get(key)
+  if (cached) return cached
+  const grammar = loadedGrammars.get(description.name)
+  if (!grammar || source.length > SYNCHRONOUS_HIGHLIGHT_LIMIT) return
+  return storeTokens(key, source, highlightWithGrammar(grammar, source))
+}
+
+// A clipped preview needs only the grammar and the shared theme. It owns
+// neither an EditorView nor the language picker/selection plugins.
+export async function codeTokens(language: string, source: string) {
+  const description = LanguageDescription.matchLanguageName(markdownCodeConfig.languages, language)
+  if (!description) return
+  const key = description.name + '\0' + source
+  const cached = tokenCache.get(key)
+  if (cached) return cached
+  const grammar = loadedGrammars.get(description.name) ?? (await description.load()).language
+  loadedGrammars.set(description.name, grammar)
+  return storeTokens(key, source, highlightWithGrammar(grammar, source))
 }

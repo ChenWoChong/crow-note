@@ -155,3 +155,19 @@ test('空列表项、空引用和非段落开头的列表项计入 ProseMirror �
     assert.deepEqual(positions, expected, content)
   }
 })
+
+test('段落、链接和列表里的软换行按 Milkdown 折叠为单个空格，硬换行和代码块换行保留', () => {
+  const content = [
+    '第一行\n第二行 \r\n第三行 [proposal\ndocument](https://example.org)。',
+    '硬换行一  \n硬换行二\\\n硬换行三',
+    '1. 列表项\n   续行',
+    '~~~go\nfunc main() {\n\treturn\n}\n~~~',
+  ].join('\n\n')
+  const { blocks } = preview(content, 'document')
+  assert.equal(blocks[0].children[0].value, '第一行 第二行 第三行 ')
+  assert.equal(blocks[0].children[1].children[0].value, 'proposal document')
+  assert.equal(blocks[1].children[1].type, 'break')
+  assert.equal(blocks[1].children[3].type, 'break')
+  assert.equal(blocks[2].children[0].children[0].children[0].value, '列表项 续行')
+  assert.equal(blocks[3].value, 'func main() {\n\treturn\n}')
+})

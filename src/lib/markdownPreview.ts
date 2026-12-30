@@ -6,6 +6,11 @@ export const rowsPerPage = 20
 export const largeGroup = 3 * rowsPerPage
 export const tableRowHeight = 42
 
+// Match Milkdown's remarkLineBreak transform: soft line breaks inside Markdown
+// text nodes render as a single space (and occupy 1 ProseMirror atom), never
+// as hard line breaks under .ProseMirror's white-space: break-spaces rule.
+const SOFT_LINE_BREAK = /(?<![\t ])[\t ]*(?:\r?\n|\r)/g
+
 // Keep short notes fully selectable even if they have many short paragraphs.
 // A single large table or list can still page its own rows independently.
 export function shouldPageDocument(characters: number, blocks: number) {
@@ -132,7 +137,7 @@ export function markdownPreview({ title, content }: { title: string, content: st
     let result: PreviewNode = { type: node.type }
     if (/^(paragraph|heading|code|tableCell)$/.test(node.type)) result.block = block++
     if ('value' in node) {
-      let value = node.value
+      let value = node.type === 'text' ? node.value.replace(SOFT_LINE_BREAK, ' ') : node.value
       if (value.length > remaining) {
         value = value.slice(0, remaining).replace(/[\uD800-\uDBFF]$/, '')
         clipped = true

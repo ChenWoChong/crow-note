@@ -1,5 +1,5 @@
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactPortal, type RefObject } from 'react'
-import { createPortal } from 'react-dom'
+import { createPortal, flushSync } from 'react-dom'
 import { Combobox } from '@base-ui/react/combobox'
 import { Menu } from '@base-ui/react/menu'
 import { Popover } from '@base-ui/react/popover'
@@ -9,11 +9,11 @@ import { DOMSerializer } from '@milkdown/kit/prose/model'
 import { closeHistory } from '@milkdown/kit/prose/history'
 import { Check, ChevronDown, Copy, Maximize, TextCursorInput, Trash2, WrapText, X } from 'lucide-react'
 import { languageIcon, tableCsv } from '../lib/markdown'
-import { codeTokens, codeView, markdownCodeConfig, setCodeWrapping } from '../lib/markdownCode'
+import { cachedCodeTokens, codeTokens, codeView, markdownCodeConfig, setCodeWrapping, type CodeTokenLines } from '../lib/markdownCode'
 import { isComposing } from '../lib/shortcuts'
 import { Button } from './ui/button'
 import { Input } from './ui/input'
-import { PreviewImage } from './previewImageContext'
+import { CodeBlockStates, PreviewImage } from './previewImageContext'
 import { ReadingPage } from './ReadingBlocks'
 
 type Editor = RefObject<Crepe | null>
@@ -146,14 +146,17 @@ function CodeLanguage({ block, editor, readOnly }: {
 }
 
 function CodeRows({ language, text }: { language: string, text: string }) {
-  const [tokens, setTokens] = useState<Awaited<ReturnType<typeof codeTokens>>>()
+  const sync = useMemo(() => cachedCodeTokens(language, text), [language, text])
+  const [loaded, setLoaded] = useState<{ language: string, text: string, lines?: CodeTokenLines }>()
+  const tokens = sync ?? (loaded?.language === language && loaded.text === text ? loaded.lines : undefined)
   useEffect(() => {
+    if (sync) return
     let current = true
     void codeTokens(language, text).then(lines => {
-      if (current) setTokens(lines)
+      if (current) setLoaded({ language, text, lines })
     }, () => {}) // The original text is readable even if an optional grammar fails to load.
     return () => { current = false }
-  }, [language, text])
+  }, [language, text, sync])
   return text.split('\n').map((line, i) => (
     <div className="cm-line" key={i}>{tokens?.[i]?.map(({ text, style }, j) =>
       style ? <span className={style} key={j}>{text}</span> : text) ?? line}</div>
@@ -179,17 +182,49 @@ function CodeLines({ language, text }: { language: string, text: string }) {
   return groups
 }
 
-export function StaticCode({ language, text, block, editor, readOnly, mobile, read }: {
-  language: string, text: string, block?: HTMLElement, editor?: Editor, readOnly?: boolean, mobile?: boolean
+export function StaticCode({ language, text, block, ordinal, editor, readOnly, mobile, read }: {
+  language: string, text: string, block?: HTMLElement, ordinal?: number, editor?: Editor, readOnly?: boolean, mobile?: boolean
   read: () => string | undefined | Promise<string | undefined>
 }) {
+  const states = useContext(CodeBlockStates)
+  const scrollerRef = useRef<HTMLDivElement>(null)
+  const restoredRef = useRef(false)
+  const blockIndex = ordinal ?? (block?.dataset.block != null ? Number(block.dataset.block) : NaN)
+
+  useLayoutEffect(() => {
+    const scroller = scrollerRef.current
+    if (!scroller || !states || !Number.isFinite(blockIndex)) {
+      restoredRef.current = true
+      return
+    }
+    const saved = states.get(blockIndex)
+    if (saved && saved.text === text && saved.scrollLeft > 0) {
+      scroller.scrollLeft = saved.scrollLeft
+    }
+    restoredRef.current = true
+    return () => {
+      if (!scroller.isConnected) return
+      const target = block ?? scroller.closest<HTMLElement>('.milkdown-code-block')
+      const wrap = !target?.hasAttribute('data-nowrap')
+      const scrollLeft = scroller.scrollLeft
+      if (!wrap || scrollLeft > 0) states.set(blockIndex, { wrap, scrollLeft, text })
+    }
+  }, [states, blockIndex, text, block])
+
   return <>
     <div className="tools">
       {editor && block ? <CodeLanguage block={block} editor={editor} readOnly={!!readOnly} /> :
         <span className="cn-code-language" title={language}><LanguageLabel language={language} /></span>}
-      {!mobile && <BlockActions block={block} code read={read} />}
+      {!mobile && <BlockActions block={block} code text={text} ordinal={Number.isFinite(blockIndex) ? blockIndex : undefined} read={read} />}
     </div>
-    <div className="cm-scroller"><div className="cm-content">
+    <div className="cm-scroller" ref={scrollerRef} onScroll={event => {
+      if (!restoredRef.current || !states || !Number.isFinite(blockIndex)) return
+      const target = block ?? event.currentTarget.closest<HTMLElement>('.milkdown-code-block')
+      const wrap = !target?.hasAttribute('data-nowrap')
+      const scrollLeft = event.currentTarget.scrollLeft
+      if (wrap && scrollLeft <= 0) states.delete(blockIndex)
+      else states.set(blockIndex, { wrap, scrollLeft, text })
+    }}><div className="cm-content">
       <CodeLines key={language + text} language={language} text={text} />
     </div></div>
   </>
@@ -211,11 +246,14 @@ function tableText(editor: Editor, block: HTMLElement, format: Format) {
   })
 }
 
-export function BlockActions({ block, code, read }: {
+export function BlockActions({ block, code, text, ordinal, read }: {
   block?: HTMLElement
   code: boolean
+  text?: string
+  ordinal?: number
   read: (format?: Format) => string | undefined | Promise<string | undefined>
 }) {
+  const states = useContext(CodeBlockStates)
   const actions = useRef<HTMLDivElement>(null)
   const { open, onOpenChange, trigger, closeReason } = useBlockMenu()
   const [wrap, setWrap] = useState(!block?.hasAttribute('data-nowrap'))
@@ -231,6 +269,20 @@ export function BlockActions({ block, code, read }: {
     target?.toggleAttribute('data-nowrap', !wrap)
     if (view) setCodeWrapping(view, wrap)
   }, [code, block, wrap])
+
+  function toggleWrap() {
+    const next = !wrap
+    setWrap(next)
+    if (!code || !states) return
+    const target = block ?? actions.current?.closest<HTMLElement>('.milkdown-code-block')
+    const index = ordinal ?? (target?.dataset.block != null ? Number(target.dataset.block) : NaN)
+    if (!Number.isFinite(index)) return
+    const view = block && codeView(block)
+    const scrollLeft = next ? 0 : (view ? view.scrollDOM.scrollLeft : target?.querySelector<HTMLElement>('.cm-scroller')?.scrollLeft ?? states.get(index)?.scrollLeft ?? 0)
+    const content = text ?? view?.state.doc.toString() ?? target?.querySelector('pre')?.textContent ?? states.get(index)?.text
+    if (next && scrollLeft <= 0) states.delete(index)
+    else if (content != null) states.set(index, { wrap: next, scrollLeft, text: content })
+  }
 
   async function copy(format?: Format) {
     try {
@@ -259,7 +311,7 @@ export function BlockActions({ block, code, read }: {
       {code ? (
         <>
           <Button size="icon-sm" variant="ghost" title={wrapLabel} aria-label={wrapLabel}
-            aria-pressed={wrap} onClick={() => setWrap(!wrap)}>
+            aria-pressed={wrap} onClick={toggleWrap}>
             <WrapText />
           </Button>
           <Button size="icon-sm" variant="ghost" title={label} aria-label={label} onClick={() => void copy()}>
@@ -369,8 +421,11 @@ const hosts = '.milkdown-table-block, .tools-button-group, .cn-md-image, .cn-cod
 
 // Crepe mounts and discards CodeMirror as blocks enter and leave the viewport.
 // Portal only into non-editable parts of its node views, outside the Markdown.
-export function MarkdownTools({ host, editor, readOnly }: {
-  host: RefObject<HTMLElement | null>, editor?: Editor, readOnly: boolean
+export function MarkdownTools({ host, editor, readOnly, flushVisibleRef }: {
+  host: RefObject<HTMLElement | null>
+  editor?: Editor
+  readOnly: boolean
+  flushVisibleRef?: RefObject<(() => void) | null>
 }) {
   const [actions, setActions] = useState<(ReactPortal | null)[]>([])
   useEffect(() => {
@@ -438,6 +493,25 @@ export function MarkdownTools({ host, editor, readOnly }: {
       }
       setActions([...portals.values()])
     }
+    const flushVisible = () => {
+      window.clearTimeout(timer)
+      timer = undefined
+      flushSync(() => {
+        sync()
+        const frame = pane?.getBoundingClientRect()
+        for (const [target, portal] of portals) {
+          if (portal !== null || !root.contains(target) || !(target instanceof HTMLElement)) continue
+          if (!frame) {
+            nearby.add(target)
+            continue
+          }
+          const rect = target.getBoundingClientRect()
+          if (rect.bottom >= frame.top - 360 && rect.top <= frame.bottom + 360) nearby.add(target)
+        }
+        enhance()
+      })
+    }
+    if (flushVisibleRef) flushVisibleRef.current = flushVisible
     const observer = new MutationObserver(records => {
       for (const { target, addedNodes, removedNodes } of records) {
         if (target instanceof Element && target.closest('.cn-code-dormant')) continue
@@ -453,11 +527,12 @@ export function MarkdownTools({ host, editor, readOnly }: {
     pane?.addEventListener('scroll', scrolling, { passive: true })
     sync()
     return () => {
+      if (flushVisibleRef) flushVisibleRef.current = null
       pane?.removeEventListener('scroll', scrolling)
       window.clearTimeout(timer)
       observer.disconnect()
       visible.disconnect()
     }
-  }, [host, editor, readOnly])
+  }, [host, editor, readOnly, flushVisibleRef])
   return actions
 }

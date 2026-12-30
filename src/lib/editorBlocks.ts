@@ -7,6 +7,10 @@ import { ReplaceStep } from '@milkdown/kit/prose/transform'
 import { Decoration, DecorationSet, type EditorView, type NodeView, type NodeViewConstructor } from '@milkdown/kit/prose/view'
 import { $prose } from '@milkdown/kit/utils'
 import { selectionAtReadingPosition, type ReadingPosition } from './readingPosition'
+import {
+  estimateCodeBlockHeight, estimateListItemHeight, estimateParagraphHeight, estimateTableHeight,
+  estimateTextBlockHeight,
+} from './markdownLayout'
 import { estimatedLines, largeGroup, rowsPerPage, shouldPageDocument, tableRowHeight } from './markdownPreview'
 
 const deferred = new PluginKey<DecorationSet>('deferredBlocks')
@@ -61,13 +65,22 @@ function retainTable(table: NodeView, node: Node) {
   }
 }
 
+function paragraphImages(node: Node) {
+  let count = 0
+  node.forEach(child => {
+    if (child.type.name === 'image') count++
+  })
+  return count
+}
+
 function blockHeight(node: Node) {
-  if (node.type.name === 'code_block') return 60 + node.textContent.split('\n').length * 21
-  if (node.type.name === 'table') return 48 + node.childCount * tableRowHeight
+  if (node.type.name === 'code_block') return estimateCodeBlockHeight(node.textContent.split('\n').length)
+  if (node.type.name === 'table') return estimateTableHeight(node.childCount)
   if (node.type.name === 'table_row') return tableRowHeight
   const lines = Math.ceil(estimatedLines(node.textContent))
-  if (node.type.name === 'list_item') return Math.max(lines, node.childCount) * 26
-  return 12 + Math.max(1, node.isTextblock ? 1 : node.childCount, lines) * 26
+  if (node.type.name === 'list_item') return estimateListItemHeight(lines, node.childCount)
+  if (node.type.name === 'paragraph') return estimateParagraphHeight(lines, paragraphImages(node))
+  return estimateTextBlockHeight(lines, node.isTextblock ? 1 : node.childCount)
 }
 
 // The top of the viewport can be a spacer that this very update replaces.
