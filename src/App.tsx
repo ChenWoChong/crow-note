@@ -1,9 +1,11 @@
+import type { DocumentSnapshot } from './lib/documentMarkdown'
 import { MarkdownVault } from './components/previewImageContext'
 import { useInteractionFeedback } from './hooks/useInteractionFeedback'
 import { Button } from './components/ui/button'
 import { PaneEdge } from './components/PaneEdge'
 import { Archive, ChevronUp, Search, Tag, Trash2, X } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
+import { flushSync } from 'react-dom'
 import { SettingsDialog, type SettingsPage } from './components/SettingsDialog'
 import { ConfirmDialog } from './components/ConfirmDialog'
 import { EditLabelsModal } from './components/EditLabelsModal'
@@ -15,8 +17,9 @@ import { AppHeader } from './components/AppHeader'
 import { NoteModal } from './components/NoteModal'
 import { useSidebar } from './hooks/useSidebar'
 import { AppSidebar } from './components/AppSidebar'
-import { CardGrid } from './components/CardGrid'
+import { CardGrid, CardViewport } from './components/CardGrid'
 import { useCardMarquee } from './hooks/useCardMarquee'
+import { revealNote } from './hooks/useScrollWindow'
 import { blankCard } from './hooks/useRecovery'
 import { copyNoteText } from './lib/documentText'
 import { asRootDraft } from './lib/markdownIndex'
@@ -42,7 +45,7 @@ export default function App() {
   const [readerVersion, setReaderVersion] = useState(0)
   const mainRef = useRef<HTMLDivElement>(null)
   const returningToCard = useRef<string | null>(null)
-  const [recentEdit, setRecentEdit] = useState<{ saved: Note, before: string } | null>(null)
+  const [recentEdit, setRecentEdit] = useState<{ saved: Note, before: DocumentSnapshot } | null>(null)
   const composerRef = useRef<NoteComposerHandle>(null)
 
   const vault = useNoteVault()
@@ -101,7 +104,7 @@ export default function App() {
   const [newDocument, setNewDocument] = useState<Note | null>(null)
   const split = viewMode === 'split'
   const [opened, setOpened] = useState<{
-    note: NoteEntry, origin: DOMRect, grid: Pick<typeof vault, 'visibleNotes' | 'pinnedNotes' | 'otherNotes' | 'archivedSearchNotes'>
+    note: NoteEntry, origin: DOMRect, edit: boolean, grid: Pick<typeof vault, 'visibleNotes' | 'pinnedNotes' | 'otherNotes' | 'archivedSearchNotes'>
   } | null>(null)
   const { visibleNotes, pinnedNotes, otherNotes, archivedSearchNotes } = opened?.grid ?? vault
   const overlayEntry = opened && notes.find(note => note.id === opened.note.id && note.trashed === opened.note.trashed)
@@ -122,7 +125,7 @@ export default function App() {
   const [foldedPin, setFoldedPin] = useState<string | null>(null)
   const singlePin = pinnedNotes.length === 1 ? pinnedNotes[0] : null
   if (foldedPin && foldedPin !== singlePin?.path) setFoldedPin(null)
-  const toggleCard = useCallback((path: string) => {
+  const toggleCard = useCallback((path: string, edit = false) => {
     if (path === foldedPin) {
       setFoldedPin(null)
       return
@@ -132,7 +135,7 @@ export default function App() {
     if (!entry || !card || busy) return
     const note = reader.peek(entry) ?? entry
     const origin = card.getBoundingClientRect()
-    setOpened({ note, origin, grid: { visibleNotes, pinnedNotes, otherNotes, archivedSearchNotes } })
+    setOpened({ note, origin, edit, grid: { visibleNotes, pinnedNotes, otherNotes, archivedSearchNotes } })
     setReadingPath(path)
     clearSelection()
     setFocusedNoteId(null)
@@ -239,7 +242,8 @@ export default function App() {
   }
 
   useEffect(() => {
-    mainRef.current?.querySelector('.cn-entry[data-current="true"]')?.scrollIntoView({ block: 'nearest' })
+    const current = mainRef.current?.querySelector<HTMLElement>('.cn-entry[data-current="true"]')
+    if (current) revealNote(current)
   }, [readingNote?.path])
 
   useEffect(() => {
@@ -251,6 +255,28 @@ export default function App() {
     document.head.querySelectorAll('link[data-default-favicon]').forEach((link) => link.remove())
   }, [])
 
+  const releaseAnchor = useRef<() => void>(undefined)
+  const revealFromKeyboard = useCallback((target: HTMLElement) => {
+    releaseAnchor.current?.()
+    revealNote(target)
+    if (!target.matches('.cn-masonry .cn-card')) return
+    // Keep keyboard focus in view while previews settle, only until the
+    // next input. In particular, a wheel scroll does not blur the card.
+    target.dataset.keyboardAnchor = ''
+    const controller = new AbortController()
+    const stop = () => {
+      delete target.dataset.keyboardAnchor
+      controller.abort()
+      releaseAnchor.current = undefined
+    }
+    const options = { signal: controller.signal, capture: true, passive: true }
+    target.addEventListener('blur', stop, options)
+    for (const type of ['wheel', 'pointerdown', 'keydown']) window.addEventListener(type, stop, options)
+    releaseAnchor.current = stop
+  }, [])
+
+  useEffect(() => () => releaseAnchor.current?.(), [focusedNoteId, foldedPin])
+
   useEffect(() => {
     if (!focusedNoteId) return
     const returning = returningToCard.current === focusedNoteId
@@ -261,25 +287,8 @@ export default function App() {
     target.focus({ preventScroll: true })
     // The preview is still mounting. Scrolling its empty shell loses the reading position.
     if (returning) return
-    const reveal = () => target.scrollIntoView({ block: 'nearest' })
-    reveal()
-    // Home/End can jump past unmeasured previews. Follow only keyboard
-    // navigation while the card grid settles, never a user's next scroll.
-    const grid = target.closest('.cn-masonry')
-    if (!grid || !target.matches('.cn-card')) return
-    const resize = new ResizeObserver(reveal)
-    resize.observe(grid)
-    resize.observe(target)
-    const controller = new AbortController()
-    const stop = () => {
-      resize.disconnect()
-      controller.abort()
-    }
-    const options = { signal: controller.signal, capture: true, passive: true }
-    target.addEventListener('blur', stop, options)
-    for (const type of ['wheel', 'pointerdown', 'keydown']) window.addEventListener(type, stop, options)
-    return stop
-  }, [focusedNoteId, foldedPin])
+    revealFromKeyboard(target)
+  }, [focusedNoteId, foldedPin, revealFromKeyboard])
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -385,10 +394,16 @@ export default function App() {
 
       const cardNavigation = !split && !event.shiftKey && event.target instanceof Element &&
         event.target.matches('body, .cn-card')
-      if (cardNavigation && (key === 'Home' || key === 'End') && visibleNotes.length) {
-        event.preventDefault()
-        setFocusedNoteId(visibleNotes[key === 'Home' ? 0 : visibleNotes.length - 1].id)
-        return
+      if (!event.shiftKey && (key === 'Home' || key === 'End') && visibleNotes.length) {
+        const item = event.target instanceof Element && event.target.closest<HTMLElement>('[data-note-id]')
+        if (cardNavigation || (split && item && item.matches('.cn-entry'))) {
+          event.preventDefault()
+          const id = visibleNotes[key === 'Home' ? 0 : visibleNotes.length - 1].id
+          // Scrolling away keeps focus. A second End must still bring it back.
+          if (item && item.dataset.noteId === id) revealFromKeyboard(item)
+          else setFocusedNoteId(id)
+          return
+        }
       }
       const arrow = cardNavigation && (key === 'ArrowDown' || key === 'ArrowUp')
       if ((code === 'KeyJ' || code === 'KeyK' || arrow) && visibleNotes.length > 0) {
@@ -419,13 +434,13 @@ export default function App() {
       if (key === 'Enter' && focused) {
         event.preventDefault()
         if (split) openDocument(focused)
-        else toggleCard(focused.path)
+        else toggleCard(focused.path, true)
         return
       }
       if (route.kind === 'trash') return
       if (key === 'F2' && !split && focused && !event.shiftKey) {
         event.preventDefault()
-        toggleCard(focused.path)
+        toggleCard(focused.path, true)
         return
       }
       if (code === 'KeyX' && !event.shiftKey && focused) {
@@ -485,12 +500,10 @@ export default function App() {
             已固定 <ChevronUp size={14} />
           </button>
         ) : heading ? <div className="cn-section-heading">{heading}</div> : null}
-        <CardGrid notes={sectionNotes} focusedId={focusedNoteId} register={register} renderCard={(note, reservedHeight, jumping) => (
+        <CardGrid notes={sectionNotes} focusedId={focusedNoteId} register={register} renderCard={(note, slot) => (
           <NoteCard
+            {...slot}
             reader={reader}
-            reservedHeight={reservedHeight}
-            jumping={jumping}
-            key={note.id}
             note={note}
             lifted={opened?.note.id === note.id}
             selected={selectedIds.has(note.id)}
@@ -660,7 +673,11 @@ export default function App() {
               if (split || hasContent || fullscreen || busy || !visibleNotes.length) return
               const { scrollTop, scrollHeight, clientHeight } = event.currentTarget
               // Shrinking the editor can eliminate overflow and reset scrollTop by itself.
-              if (scrollHeight > clientHeight) setCompact(scrollTop > 0 || hasSearchCriteria)
+              if (scrollHeight <= clientHeight) return
+              // Let every section measure the same pane height, even when
+              // the first scroll is followed by an immediate reversal.
+              const next = scrollTop > 0 || hasSearchCriteria
+              if (next !== compact) flushSync(() => setCompact(next))
             }}>
             {route.kind === 'trash' ? (
               <div className="cn-trash-banner">
@@ -724,11 +741,11 @@ export default function App() {
                 ) : null}
               </div>
             ) : (
-              <div className="cn-notes-container">
+              <CardViewport>
                 {renderSection(pinnedNotes, showSectionHeaders ? '已固定' : undefined)}
                 {renderSection(otherNotes, showSectionHeaders ? '其他' : archivedSearchNotes.length ? '笔记' : undefined)}
                 {renderSection(archivedSearchNotes, '归档')}
-              </div>
+              </CardViewport>
             )}
             {!split && <div className="cn-card-marquee" ref={marqueeRef} aria-hidden="true" />}
           </main>
@@ -769,16 +786,16 @@ export default function App() {
 
       </div>
       {opened && <CardOverlay note={overlayNote ?? opened.note} error={openError} onRetry={retryRead} origin={opened.origin}
-        vault={vault} onCopy={handleCopyNoteText} onUploadChange={setBusy}
-        previousContent={recentEdit?.saved === opened.note ? recentEdit.before : undefined}
-        onClose={(next, saved) => {
+        edit={opened.edit} vault={vault} onCopy={handleCopyNoteText} onUploadChange={setBusy}
+        previousDocument={recentEdit?.saved === opened.note ? recentEdit.before : undefined}
+        onClose={(next, saved, before) => {
           if (saved && saved !== opened.note) {
             const { note, origin } = opened
             setLayout(current => rememberCardPosition(current, opened.grid.visibleNotes, note.id, origin.height))
           }
-          if (saved && 'content' in opened.note && saved.content !== opened.note.content && !opened.note.images.length &&
+          if (before && saved && 'content' in opened.note && before.content === opened.note.content && !opened.note.images.length &&
               !saved.images.length && !externalEdits.has(saved.id)) {
-            setRecentEdit({ saved, before: opened.note.content })
+            setRecentEdit({ saved, before })
           }
           setOpened(null)
           if (next) {

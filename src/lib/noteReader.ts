@@ -18,7 +18,23 @@ export function createNoteReader(load: Load) {
   const cache = new ByteCache<CatalogNote, Note>(24 * 1024 * 1024)
   const requests = new Map<CatalogNote, Pending>()
   const queue = new Set<Pending>()
+  const documents = new Set<{ id: string }>()
   let running = false
+
+  // A visible document and a scrolling preview have different lifetimes.
+  // Only an open document needs its replacement body before publication.
+  function watch(id: string) {
+    const document = { id }
+    documents.add(document)
+    return () => { documents.delete(document) }
+  }
+
+  function readOpen(entry: NoteEntry) {
+    if ('content' in entry) return
+    for (const doc of documents) {
+      if (doc.id === entry.id) return read(entry, { urgent: true })
+    }
+  }
 
   function peek(entry?: NoteEntry) {
     if (!entry) return
@@ -108,7 +124,7 @@ export function createNoteReader(load: Load) {
     })
   }
 
-  return { peek, read, remember }
+  return { peek, read, remember, watch, readOpen }
 }
 
 export type NoteReader = ReturnType<typeof createNoteReader>

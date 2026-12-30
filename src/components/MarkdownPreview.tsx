@@ -1,10 +1,11 @@
-import { createElement, memo, useContext, type CSSProperties, type ReactNode } from 'react'
+import { createElement, memo, useContext, useRef, type CSSProperties, type ReactNode } from 'react'
 import { isLocalImage } from '../lib/markdownIndex'
 import { csvCell, listGutter } from '../lib/markdown'
-import { markdownPreview, type MarkdownPreview as Preview, type PreviewNode } from '../lib/markdownPreview'
+import { largeGroup, markdownPreview, shouldPageDocument, type MarkdownPreview as Preview, type PreviewNode } from '../lib/markdownPreview'
 import { resolveMarkdownImage } from '../lib/notes'
-import { BlockActions, StaticCode, type Format } from './MarkdownTools'
+import { BlockActions, MarkdownTools, StaticCode, type Format } from './MarkdownTools'
 import { MarkdownVault } from './previewImageContext'
+import { ReadingBlocks, ReadingRows } from './ReadingBlocks'
 
 function plain(node: PreviewNode): string {
   return node.value ?? node.alt ?? node.children?.map(plain).join('') ?? ''
@@ -15,23 +16,30 @@ interface Props {
   path: string
   content: string
   mobile?: boolean
-  onToggle?: (offset: number) => void
+  reading?: boolean
+  onToggle?: (offset: number, button: HTMLButtonElement, task: number) => void
 }
 
 // Reuse the editor's typography and toolbar components. All text, including
 // raw HTML other than recognized formatting, stays in React text nodes.
-export const MarkdownPreview = memo(function MarkdownPreview({ preview, content, path, mobile, onToggle }: Props) {
+export const MarkdownPreview = memo(function MarkdownPreview({ preview, content, path, mobile, reading, onToggle }: Props) {
   const vault = useContext(MarkdownVault)
+  const host = useRef<HTMLDivElement>(null)
 
-  function table(node: PreviewNode) {
-    return (
-      <table><tbody>{node.children?.map((row, i) => {
-        const Cell = i ? 'td' : 'th'
-        return <tr key={i}>{row.children?.map((cell, j) => (
-          <Cell key={j}><p>{cell.children?.map(render)}</p></Cell>
-        ))}</tr>
-      })}</tbody></table>
-    )
+  const paged = reading && !preview.clipped
+  function table(node: PreviewNode, windowed = false) {
+    const rows = node.children ?? []
+    const renderRows = (group: PreviewNode[], start: number) => group.map((row, i) => {
+      const Cell = start + i ? 'td' : 'th'
+      return <tr key={i}>{row.children?.map((cell, j) => (
+        <Cell key={j} style={{ textAlign: node.align?.[j] ?? undefined }}>
+          <p data-block={reading ? cell.block : undefined}>{cell.children?.map(render)}</p>
+        </Cell>
+      ))}</tr>
+    })
+    return <table>{windowed && rows.length > largeGroup
+      ? <ReadingRows rows={rows} table>{renderRows}</ReadingRows>
+      : <tbody>{renderRows(rows, 0)}</tbody>}</table>
   }
 
   function read(node: PreviewNode, format?: Format) {
@@ -46,24 +54,29 @@ export const MarkdownPreview = memo(function MarkdownPreview({ preview, content,
 
   function render(node: PreviewNode, key: number): ReactNode {
     const children = () => node.children?.map(render)
+    const block = reading ? node.block : undefined
     switch (node.type) {
-      case 'paragraph': return <p key={key}>{children()}</p>
+      case 'paragraph': return <p data-block={block} key={key}>{children()}</p>
       case 'text': return node.value
-      case 'html': return node.value === '<br />' ? <br key={key} /> : node.value
-      case 'heading': return createElement('h' + node.depth, { key }, children())
+      case 'html': return node.value === '<br />' ? <br key={key} /> : <span key={key} data-type="html">{node.value}</span>
+      case 'heading': return createElement('h' + node.depth, { key, 'data-block': block }, children())
       case 'strong': return <strong key={key}>{children()}</strong>
       case 'emphasis': return <em key={key}>{children()}</em>
       case 'delete': return <del key={key}>{children()}</del>
       case 'underline': return <u key={key}>{children()}</u>
       case 'inlineCode': return <code key={key}>{node.value}</code>
-      case 'blockquote': return <blockquote key={key}>{children()}</blockquote>
+      case 'blockquote': return <blockquote key={key}>{paged && node.children && node.children.length > largeGroup
+        ? <ReadingBlocks blocks={node.children} render={render} /> : children()}</blockquote>
       case 'thematicBreak': return <hr key={key} />
       case 'break': return <br key={key} />
       case 'list': {
-        const gutter = listGutter(node.start ?? 1, node.children?.length ?? 0)
-        return node.start == null
-          ? <ul key={key} data-spread={node.spread}>{children()}</ul>
-          : <ol key={key} start={node.start} data-spread={node.spread} style={{ '--cn-md-list-gutter': gutter } as CSSProperties}>{children()}</ol>
+        const items = node.children ?? []
+        const gutter = listGutter(node.start ?? 1, items.length)
+        const list = (group: PreviewNode[], start: number) => node.start == null
+          ? <ul key={key} data-spread={node.spread}>{group.map(render)}</ul>
+          : <ol key={key} start={node.start + start} data-spread={node.spread}
+              style={{ '--cn-md-list-gutter': gutter } as CSSProperties}>{group.map(render)}</ol>
+        return paged && items.length > largeGroup ? <ReadingRows key={key} rows={items}>{list}</ReadingRows> : list(items, 0)
       }
       case 'listItem': {
         if (node.checked == null) return <li key={key}>{children()}</li>
@@ -72,7 +85,7 @@ export const MarkdownPreview = memo(function MarkdownPreview({ preview, content,
           <li key={key} className="cn-md-task">
             <button type="button" role="checkbox" disabled={!onToggle} aria-checked={node.checked}
               aria-label={mobile ? plain(node) || action : action}
-              onMouseDown={event => event.preventDefault()} onClick={() => onToggle?.(node.offset!)} />
+              onMouseDown={event => event.preventDefault()} onClick={event => onToggle?.(node.offset!, event.currentTarget, node.task!)} />
             <div>{children()}</div>
           </li>
         )
@@ -99,8 +112,13 @@ export const MarkdownPreview = memo(function MarkdownPreview({ preview, content,
       }
       case 'code': {
         const language = node.lang || 'Text'
+        if (paged) return (
+          <div key={key} className="milkdown-code-block cn-static-code cn-code-dormant" data-language={language} data-block={node.block}>
+            <pre className="milkdown-code-block-placeholder">{node.value}</pre>
+          </div>
+        )
         return (
-          <div key={key} className="milkdown-code-block cn-static-code">
+          <div key={key} className="milkdown-code-block cn-static-code" data-block={block}>
             <StaticCode language={language} text={node.value ?? ''} mobile={mobile} read={() => read(node)} />
           </div>
         )
@@ -108,7 +126,7 @@ export const MarkdownPreview = memo(function MarkdownPreview({ preview, content,
       case 'table': return (
         <div key={key} className="milkdown-table-block">
           {!mobile && <BlockActions code={false} read={format => read(node, format)} />}
-          <div className="table-wrapper">{table(node)}</div>
+          <div className="table-wrapper">{table(node, paged)}</div>
         </div>
       )
       default: return node.value ?? children()
@@ -116,10 +134,13 @@ export const MarkdownPreview = memo(function MarkdownPreview({ preview, content,
   }
 
   return (
-    <div className="cn-milkdown-host cn-markdown" data-image-click={mobile ? undefined : 'card'}>
+    <div className="cn-milkdown-host cn-markdown" ref={host} data-image-click={mobile ? undefined : reading ? 'preview' : 'card'}>
       <div className="milkdown"><div className="ProseMirror" contentEditable={false}>
-        {preview.blocks.map(render)}
+        {paged && shouldPageDocument(content.length, preview.blocks.length)
+          ? <ReadingBlocks blocks={preview.blocks} render={render} />
+          : preview.blocks.map(render)}
       </div></div>
+      {paged && <MarkdownTools host={host} readOnly />}
     </div>
   )
 })

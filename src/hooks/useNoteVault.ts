@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createNoteReader } from '../lib/noteReader'
 import { useDirectory } from './useDirectory'
 import { useCatalogSearch } from './useCatalogSearch'
@@ -99,6 +99,7 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
   const [sort, setSort] = useState<NoteSort>('default')
   const [query, setQuery] = useState(EMPTY_QUERY)
   const [captureId, setCaptureId] = useState<string>()
+  useLayoutEffect(() => captureId ? reader.watch(captureId) : undefined, [reader, captureId])
   const [layout, setLayout] = useState(new Map<string, CardSlot>())
   const [viewMode, setViewMode] = useState<WorkspaceView>(loadInitialView)
   const [layoutScope, setLayoutScope] = useState({ session, viewMode, route, query, sort })
@@ -156,6 +157,7 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
   const reloadNotes = useCallback(async (path: string, canPublish: () => boolean = () => true, paths?: string[]) => {
     let current = currentWorkspace()
     let workspace: NoteCatalog
+    const changed: string[] = []
     // A save can finish between requesting the snapshot and receiving it.
     // Never publish the older copy over its receipt or over a new input.
     for (;;) {
@@ -167,20 +169,25 @@ export function useNoteVault(phoneLibrary?: 'demo' | 'device') {
         labels: includeLabels(current.labels, entries.flatMap(note => note.labels)),
       } : await readWorkspace(path, phoneLibrary, true)
       if (!canPublish()) return
+      const known = new Map(current.notes.map(n => [n.path, n]))
+      changed.length = 0
+      for (const [i, note] of workspace.notes.entries()) {
+        const previous = known.get(note.path)
+        if (note === previous || !previous) continue
+        if (previous.id !== note.id || previous.revision !== note.revision) {
+          // Publish the version and its verified body together. Otherwise
+          // the editor could write old text under the new disk revision.
+          const body = reader.readOpen(note)
+          if (body) workspace.notes[i] = await body
+          changed.push(note.id)
+        } else if (!('content' in note)) {
+          if ('content' in previous) reader.remember(note, previous)
+          else workspace.notes[i] = previous
+        }
+      }
+      if (!canPublish()) return
       if (current === currentWorkspace()) break
       current = currentWorkspace()
-    }
-    // Only editors whose source changed outside this window need new content.
-    const known = new Map(current.notes.map(n => [n.path, n]))
-    const changed: string[] = []
-    for (const [i, note] of workspace.notes.entries()) {
-      const previous = known.get(note.path)
-      if (note === previous || !previous) continue
-      if (previous.id !== note.id || previous.revision !== note.revision) changed.push(note.id)
-      else if (!('content' in note)) {
-        if ('content' in previous) reader.remember(note, previous)
-        else workspace.notes[i] = previous
-      }
     }
     if (changed.length) setExternalEdits(previous => {
       const next = new Map(previous)

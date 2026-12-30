@@ -145,7 +145,7 @@ export function NoteModal({
   const files = useAttachmentInputs({
     editor: editorRef, disabled: note.trashed, onAttachFile, holdSync,
     onInserted(afterLeave) {
-      if (afterLeave !== undefined) change({ content: afterLeave, images: markdown.images })
+      if (afterLeave !== undefined) change(markdown.edit(afterLeave))
       void flush()
     },
   })
@@ -224,7 +224,7 @@ export function NoteModal({
                 notePath={note.path}
                 autoFocus={focusEditor && !note.trashed}
                 readOnly={note.trashed}
-                onChange={content => change({ content, images: markdown.images })}
+                onChange={content => change(markdown.edit(content))}
               />
             </div>
             <NoteImages images={markdown.images} onRemove={note.trashed ? undefined : images => {

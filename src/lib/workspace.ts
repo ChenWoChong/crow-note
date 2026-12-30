@@ -1,4 +1,4 @@
-import { sameMetadata, sameItems } from './notePayload.ts'
+import { sameNoteFields, sameItems } from './notePayload.ts'
 import type { Note, NoteEntry } from '../types/note'
 
 // Inputs are full receipts or verified rows from the same vault. An external
@@ -28,7 +28,7 @@ export function replaceLabel(labels: string[], old: string, replacement?: string
 // A revision and timestamp can change independently of the persisted fields.
 export function sameNoteData(a: Note, b: Note) {
   return a.id === b.id && a.path === b.path && a.createdAt === b.createdAt && a.order === b.order &&
-    a.title === b.title && a.content === b.content && sameMetadata(a, b)
+    sameNoteFields(a, b)
 }
 
 export type NoteChange = Partial<Pick<Note, 'pinned' | 'archived' | 'trashed' | 'color' | 'labels'>>

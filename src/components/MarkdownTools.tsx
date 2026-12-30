@@ -14,6 +14,7 @@ import { isComposing } from '../lib/shortcuts'
 import { Button } from './ui/button'
 import { Input } from './ui/input'
 import { PreviewImage } from './previewImageContext'
+import { ReadingPage } from './ReadingBlocks'
 
 type Editor = RefObject<Crepe | null>
 export type Format = 'Markdown' | 'CSV' | 'HTML'
@@ -144,7 +145,7 @@ function CodeLanguage({ block, editor, readOnly }: {
   )
 }
 
-function CodeLines({ language, text }: { language: string, text: string }) {
+function CodeRows({ language, text }: { language: string, text: string }) {
   const [tokens, setTokens] = useState<Awaited<ReturnType<typeof codeTokens>>>()
   useEffect(() => {
     let current = true
@@ -153,16 +154,29 @@ function CodeLines({ language, text }: { language: string, text: string }) {
     }, () => {}) // The original text is readable even if an optional grammar fails to load.
     return () => { current = false }
   }, [language, text])
-  return (
-    <div className="cm-scroller">
-      <div className="cm-content">
-        {text.split('\n').map((line, i) => (
-          <div className="cm-line" key={i}>{tokens?.[i]?.map(({ text, style }, j) =>
-            style ? <span className={style} key={j}>{text}</span> : text) ?? line}</div>
-        ))}
-      </div>
-    </div>
-  )
+  return text.split('\n').map((line, i) => (
+    <div className="cm-line" key={i}>{tokens?.[i]?.map(({ text, style }, j) =>
+      style ? <span className={style} key={j}>{text}</span> : text) ?? line}</div>
+  ))
+}
+
+function CodeLines({ language, text }: { language: string, text: string }) {
+  const lines = text.split('\n')
+  if (lines.length <= 160) return <CodeRows language={language} text={text} />
+  const groups = []
+  let start = 0
+  for (let i = 0; i < lines.length; i += 24) {
+    const rows = lines.slice(i, i + 24)
+    const part = rows.join('\n')
+    const offset = start
+    groups.push(<ReadingPage key={i} estimate={rows.length * 21} initial={i < 48}>
+      {() => <div data-code-start={offset} style={{ counterSet: 'line ' + i }}>
+        <CodeRows language={language} text={part} />
+      </div>}
+    </ReadingPage>)
+    start += part.length + 1
+  }
+  return groups
 }
 
 export function StaticCode({ language, text, block, editor, readOnly, mobile, read }: {
@@ -175,7 +189,9 @@ export function StaticCode({ language, text, block, editor, readOnly, mobile, re
         <span className="cn-code-language" title={language}><LanguageLabel language={language} /></span>}
       {!mobile && <BlockActions block={block} code read={read} />}
     </div>
-    <CodeLines key={language + text} language={language} text={text} />
+    <div className="cm-scroller"><div className="cm-content">
+      <CodeLines key={language + text} language={language} text={text} />
+    </div></div>
   </>
 }
 
@@ -282,6 +298,17 @@ function ImageActions({ block, editor }: { block: HTMLElement, editor: Editor })
   const preview = useContext(PreviewImage)
   const [open, setOpen] = useState(false)
   const image = block.querySelector('img')!
+  const [small, setSmall] = useState(false)
+
+  // Keep tools out of the centre of a small image. WebKit can resize
+  // the paper if an observer directly moves the tools during layout.
+  useEffect(() => {
+    const size = new ResizeObserver(([{ contentRect }]) => {
+      setSmall(contentRect.width < 100 || contentRect.height < 80)
+    })
+    size.observe(image)
+    return () => size.disconnect()
+  }, [image])
 
   function update(description?: { alt: string, title: string }) {
     if (!block.isConnected) return
@@ -305,7 +332,7 @@ function ImageActions({ block, editor }: { block: HTMLElement, editor: Editor })
   }
 
   return (
-    <span className="cn-image-tools" contentEditable={false} onClick={event => {
+    <span className="cn-image-tools" data-small={small || undefined} contentEditable={false} onClick={event => {
       event.preventDefault()
       event.stopPropagation()
     }}>
@@ -343,7 +370,7 @@ const hosts = '.milkdown-table-block, .tools-button-group, .cn-md-image, .cn-cod
 // Crepe mounts and discards CodeMirror as blocks enter and leave the viewport.
 // Portal only into non-editable parts of its node views, outside the Markdown.
 export function MarkdownTools({ host, editor, readOnly }: {
-  host: RefObject<HTMLElement | null>, editor: Editor, readOnly: boolean
+  host: RefObject<HTMLElement | null>, editor?: Editor, readOnly: boolean
 }) {
   const [actions, setActions] = useState<(ReactPortal | null)[]>([])
   useEffect(() => {
@@ -388,13 +415,14 @@ export function MarkdownTools({ host, editor, readOnly }: {
         visible.unobserve(target)
         portals.delete(target)
       }
-      for (const target of root.querySelectorAll<HTMLElement>(hosts)) {
+      for (const target of root.querySelectorAll<HTMLElement>(editor ? hosts : '.cn-code-dormant')) {
         if (portals.has(target)) continue
         if (target.classList.contains('cn-code-dormant')) {
           portals.set(target, null)
           visible.observe(target)
           continue
         }
+        if (!editor) continue
         if (target.classList.contains('cn-md-image')) {
           if (!readOnly) portals.set(target, createPortal(<ImageActions block={target} editor={editor} />, target, ++count))
           continue

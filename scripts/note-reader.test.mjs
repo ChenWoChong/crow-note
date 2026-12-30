@@ -5,6 +5,26 @@ import { createNoteReader } from '../src/lib/noteReader.ts'
 const row = (id, contentLength = 1000) => ({ id, path: '/' + id + '.md', revision: 'v' + id, contentLength })
 const result = entry => ({ note: { ...entry, content: '原文 ' + entry.id } })
 
+test('刷新只预读正在打开的正文，按版本验收，最后一个使用者离开才解除订阅', async () => {
+  const reads = []
+  const reader = createNoteReader(async entries => {
+    reads.push(...entries)
+    return entries.map(result)
+  })
+  const open = row('a')
+  const leave = reader.watch(open.id)
+  const second = reader.watch(open.id)
+  leave()
+  assert.equal(reader.readOpen(row('b')), undefined)
+  assert.equal(reader.readOpen(result(open).note), undefined)
+  assert.equal((await reader.readOpen(open)).revision, open.revision)
+  const next = { ...open, revision: 'next' }
+  assert.equal((await reader.readOpen(next)).revision, 'next')
+  second()
+  assert.equal(reader.readOpen({ ...next, revision: 'closed' }), undefined)
+  assert.deepEqual(reads, [open, next])
+})
+
 test('按篇数和字符数分批，新版本不使用旧缓存，超大原件单独读且不挤掉其他篇', async () => {
   const groups = []
   const reader = createNoteReader(async entries => {

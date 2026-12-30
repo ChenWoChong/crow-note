@@ -21,12 +21,12 @@ export function useAttachmentInputs({
 
   async function attach(files: File[], image?: boolean, point?: DropPoint) {
     if (disabled || pending.current || !files.length) return
-    const insert = editor.current?.prepareAttachment(point)
-    if (!insert) return
     pending.current = true
     const release = holdSync?.()
     onBusy?.(true)
     try {
+      const insert = await editor.current?.prepareAttachment(point)
+      if (!insert) return
       const items: Attachment[] = []
       for (const file of files) {
         const href = await onAttachFile(file)

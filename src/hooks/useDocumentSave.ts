@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
-import { noteFields } from '../lib/notePayload'
+import { noteFields, sameNoteFields } from '../lib/notePayload'
 import { hasCardContent } from '../lib/notes'
 import type { Note, NoteFields, SaveNotePayload } from '../types/note'
 import type { CloudSync, EditPhase } from './useCloudSync'
@@ -85,16 +85,17 @@ export function useDocumentSave({ initial, note, externalVersion, holdSync, onSa
     recover((!creating.current || hasCardContent(value)) ? value : null)
   }
 
+  function unchanged(input: Input) {
+    const saved = persisted.current
+    return input === saved || sameNoteFields(fields(input), fields(saved))
+  }
+
   async function write(input: Input) {
     if (finished.current) return true
     const previous = source.current
-    const saved = persisted.current
-    const unchanged = input === saved || (input.title === saved.title && input.content === saved.content &&
-      input.images === saved.images && input.labels === saved.labels && input.color === saved.color &&
-      input.pinned === saved.pinned && input.archived === saved.archived)
     const value = fields(input)
     // Keep the last nonempty version for undo if a new note is cleared.
-    if (previous?.trashed || unchanged || (creating.current && !hasCardContent(value))) {
+    if (previous?.trashed || unchanged(input) || (creating.current && !hasCardContent(value))) {
       if (latest.current === input) {
         recover(null)
         setStatus('clean')
@@ -127,6 +128,9 @@ export function useDocumentSave({ initial, note, externalVersion, holdSync, onSa
     window.clearTimeout(timer.current)
     const queued = pending.current
     if (queued?.input === input) return queued.task
+    // Pure reading, caret movement and an already acknowledged edit can
+    // leave without projecting the document or creating a save operation.
+    if (!queued && input === persisted.current && !backup.current && !pause.current) return Promise.resolve(true)
     if (pause.current) hold()
     // Resolve source inside write, after the previous path and revision are known.
     const task = queued ? queued.task.then(() => write(input)) : write(input)
@@ -182,12 +186,23 @@ export function useDocumentSave({ initial, note, externalVersion, holdSync, onSa
   function change(patch: Partial<Input> | ((current: Input) => Partial<Input>)) {
     if (source.current?.trashed) return
     const current = latest.current
-    latest.current = { ...current, ...(typeof patch === 'function' ? patch(current) : patch) }
+    const next = { ...current, ...(typeof patch === 'function' ? patch(current) : patch) }
+    if (sameNoteFields(fields(current), fields(next))) return
+    // An undo while a write is in flight must be compared again AFTER the
+    // receipt. Otherwise the older write could become the final version.
+    const clean = !pending.current && unchanged(next)
+    latest.current = clean ? persisted.current : next
     setDraft(latest.current)
+    window.clearTimeout(timer.current)
+    if (clean && !composing.current) {
+      recover(null)
+      release()
+      setStatus('clean')
+      return
+    }
     if (!composing.current) checkpoint()
     hold()
     setStatus('pending')
-    window.clearTimeout(timer.current)
     if (!composing.current) timer.current = window.setTimeout(() => void flush(), 450)
   }
 
@@ -201,7 +216,11 @@ export function useDocumentSave({ initial, note, externalVersion, holdSync, onSa
     onCompositionEndCapture() {
       if (!composing.current) return
       composing.current = null
-      if (latest.current === persisted.current && !pending.current) release()
+      if (latest.current === persisted.current && !pending.current) {
+        recover(null)
+        release()
+        setStatus('clean')
+      }
       else {
         checkpoint()
         timer.current = window.setTimeout(() => void flush(), 450)

@@ -81,6 +81,11 @@ export function stripMarkdownSyntax(markdown: string): string {
     .trim()
 }
 
+export function previewText(content: string) {
+  const snippet = firstChars(content, 160)
+  return stripMarkdownSyntax(snippet) || (snippet.includes('![') ? '图片' : snippet.trim())
+}
+
 function summaryText(content: string) {
   return stripMarkdownSyntax(content).replace(/\s+/g, ' ')
 }
@@ -93,6 +98,10 @@ export function firstChars(text: string, count: number) {
 
 export function excerpt(note: NoteEntry) {
   return 'content' in note ? note.content : note.excerpt
+}
+
+export function contentLength(note: NoteEntry) {
+  return 'content' in note ? note.content.length : note.contentLength
 }
 
 export function indexTitle(note: NoteEntry, body?: string) {

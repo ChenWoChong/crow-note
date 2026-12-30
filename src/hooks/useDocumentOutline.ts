@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type RefObject } from 'react'
+import { motionAllowed } from '../lib/motion'
 
 interface Section {
   element: HTMLElement
@@ -94,8 +95,17 @@ export function useDocumentOutline(scroll: RefObject<HTMLDivElement | null>) {
     }
     const resize = new ResizeObserver(schedule)
     resize.observe(body)
-    const host = body.querySelector('.cn-milkdown-host')
-    if (host) resize.observe(host)
+    // A card may replace its reading surface with an editor. Observe the
+    // current document, including late code and image height changes.
+    let host: Element | null = null
+    function observeHost() {
+      const next = body!.querySelector('.cn-milkdown-host:not([hidden])')
+      if (next === host) return
+      if (host) resize.unobserve(host)
+      host = next
+      if (host) resize.observe(host)
+    }
+    observeHost()
     const mutations = new MutationObserver(changes => {
       for (const change of changes) {
         // Syntax spans and editor tools cannot change headings. The host
@@ -105,6 +115,7 @@ export function useDocumentOutline(scroll: RefObject<HTMLDivElement | null>) {
         // rename or structural edit may keep the same height.
         if (change.type !== 'characterData' ||
           change.target.parentElement?.closest('h1,h2,h3,h4,h5,h6')) {
+          observeHost()
           schedule()
           break
         }
@@ -154,7 +165,7 @@ export function useDocumentOutline(scroll: RefObject<HTMLDivElement | null>) {
     destination.current = Math.abs(body.scrollTop - top) > 1 ? top : null
     setActive(index)
     body.scrollTo({
-      top, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
+      top, behavior: motionAllowed() ? 'smooth' : 'instant',
     })
   }
   return { sections, open, setOpen, folded, visible, current, fold, jump }

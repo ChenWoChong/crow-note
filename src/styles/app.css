@@ -1688,6 +1688,13 @@ body,
   max-width: 1440px;
   margin: 0 auto;
   padding-inline: 24px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  overflow-anchor: none;
+}
+
+.cn-card-sections {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 16px;
@@ -1746,7 +1753,14 @@ body,
 .cn-masonry {
   container-type: inline-size;
   position: relative;
-  overflow-anchor: none;
+  /* WebKit needs a real row to include gaps when sizing absolute cells. */
+  grid-template-rows: 1fr;
+}
+
+.cn-scroll-window {
+  position: sticky;
+  grid-area: 2 / 1 / 3 / -1;
+  min-width: 0;
 }
 
 .cn-masonry-cell {
@@ -1754,6 +1768,9 @@ body,
   position: absolute;
   inset-inline: 0;
   contain: layout style;
+  /* Only nearby cells are mounted. Let WebKit reuse their painted text
+     and shadows when the shared scroll window moves. */
+  will-change: transform;
 }
 
 /* Note Card */
@@ -1771,7 +1788,7 @@ body,
 .cn-card:not(.cn-pinned-summary) { min-height: 120px; }
 
 /* Keep the masonry cell measured while its card is in the foreground. */
-.cn-card[data-lifted] { visibility: hidden; }
+.cn-workspace-root:has(+ .cn-card-backdrop:not([inert])) .cn-card[data-lifted] { visibility: hidden; }
 .cn-card[data-stable] { container: slot / size; }
 
 .cn-card[data-stable] .cn-card-inner {
@@ -1957,7 +1974,7 @@ body,
 }
 
 .cn-milkdown-host:has(.ProseMirror) + .cn-opening-excerpt { display: none; }
-.cn-opening-input:not([hidden]) {
+.cn-opening-input {
   display: block;
   width: 100%;
   padding: 0;
@@ -1973,7 +1990,7 @@ body,
   width: 1px;
   height: 1px;
 }
-.cn-milkdown-host:has(+ .cn-opening-input:not([hidden])) { max-height: 0; overflow: clip; }
+.cn-milkdown-host:has(+ .cn-opening-input) { max-height: 0; overflow: clip; }
 .cn-opening-excerpt, .cn-card-excerpt {
   margin: 0;
   white-space: pre-wrap;
@@ -2825,7 +2842,7 @@ body,
   font-weight: 600;
 }
 
-.cn-index-rows { position: relative; }
+.cn-index-rows { display: grid; grid-template-columns: minmax(0, 1fr); }
 
 .cn-entry {
   position: absolute;
@@ -3180,6 +3197,7 @@ body:has(.cn-caret-menu) .milkdown-toolbar { visibility: hidden; }
 }
 
 .cn-milkdown-host.cn-markdown .milkdown .ProseMirror {
+  --cn-md-action-size: 24px;
   font: 400 var(--cn-md-size)/var(--cn-md-leading) var(--cn-md-font);
   /* Use system glyph metrics for mixed CJK/Latin text. Keep the page's lang. */
   -webkit-locale: auto;
@@ -3291,8 +3309,8 @@ body:has(.cn-caret-menu) .milkdown-toolbar { visibility: hidden; }
     opacity: 1;
     pointer-events: auto;
   }
-  .cn-md-image[data-small] .cn-image-tools { inset: auto auto 100% 0; }
-  & > :first-child .cn-md-image[data-small] .cn-image-tools { inset: 100% auto auto 0; }
+  .cn-image-tools[data-small] { inset: auto auto 100% 0; }
+  & > :first-child .cn-image-tools[data-small] { inset: 100% auto auto 0; }
   hr {
     height: 1px;
     margin: 0;
@@ -3314,13 +3332,16 @@ body:has(.cn-caret-menu) .milkdown-toolbar { visibility: hidden; }
   ol ol { list-style-type: lower-alpha; }
   ol ol ol { list-style-type: lower-roman; }
   li { display: list-item; }
+  li.cn-deferred-block { list-style: none; }
   li::marker { font-variant-numeric: tabular-nums; }
-  li + li { margin-top: .25rem; }
-  :is(ul, ol)[data-spread='true'] > li + li,
+  :is(li, template) + li { margin-top: .25rem; }
+  :is(ul, ol)[data-spread='true'] > :is(li, template) + li,
   li:has(> :is(ol, ul):last-child) + li { margin-top: .65rem; }
   :is(ul, ol)[data-spread='false'] > li > p { margin: 0; }
-  & > :first-child, :is(li, .cn-md-task > div) > :first-child { margin-top: 0; }
-  & > :last-child, :is(li, .cn-md-task > div) > :last-child { margin-bottom: 0; }
+  & > :first-child, & > .cn-reading-page:first-child > :first-child,
+  :is(li, .cn-md-task > div) > :first-child { margin-top: 0; }
+  & > :last-child, & > .cn-reading-page:last-child > :last-child,
+  :is(li, .cn-md-task > div) > :last-child { margin-bottom: 0; }
 
   li.cn-md-task {
     position: relative;
@@ -3427,10 +3448,18 @@ body:has(.cn-caret-menu) .milkdown-toolbar { visibility: hidden; }
 }
 .cn-card-sheet .cn-document-actions { gap: 4px; }
 .cn-card-sheet .cn-document { flex: 0 1 auto; }
-.cn-card-sheet .cn-editor-page .cn-composer-body:has(.cn-markdown) {
+.cn-card-sheet .cn-editor-page .cn-composer-body {
   flex: 0 1 auto;
   padding: 4px var(--cn-sheet-inset) 20px;
   overscroll-behavior: contain;
+}
+/* Keep the same line breaks when WebKit measures the editor between
+   removing the reader and showing the first frame with a scrollbar. */
+.cn-card-backdrop[data-long] .cn-composer-body { overflow-y: scroll; }
+/* Keep the first line under the pointer while the excerpt is replaced. */
+.cn-card-backdrop[data-long] .cn-card-sheet[aria-busy='true'] .cn-composer-body,
+.cn-card-backdrop[data-long] .cn-composer-body:has(.cn-reading[aria-busy='true']) {
+  height: 85vh;
 }
 .cn-card-sheet .cn-document:has(+ .cn-composer-chips) .cn-composer-body:has(.cn-markdown) {
   padding-bottom: 4px;
@@ -3455,6 +3484,23 @@ body:has(.cn-caret-menu) .milkdown-toolbar { visibility: hidden; }
 .cn-card-sheet .cn-document-title::after { overflow: clip; }
 .cn-card-sheet .cn-note-title-input { overflow-y: auto; overscroll-behavior: contain; }
 .cn-card-sheet .cn-editor-page .cn-markdown .milkdown .ProseMirror { min-height: 32px; }
+/* The first table has no space above it for the column menu. Keep the
+   handle and its hover bridge inside the scrolling paper, below the title. */
+.cn-card-sheet .ProseMirror > .milkdown-table-block:first-child [data-role='col-drag-handle'] {
+  translate: 0 4px;
+  .button-group { top: calc(100% + 8px); }
+  .button-group::after { bottom: 100%; }
+}
+.cn-reading { cursor: text; }
+/* The reading surface owns the side margins so a click there resolves to
+   the nearest line. Space below the paper still appends to the document. */
+.cn-reading .cn-milkdown-host {
+  margin-inline: calc(-1 * var(--cn-sheet-inset));
+  padding-inline: var(--cn-sheet-inset);
+}
+div.cn-reading-page { display: flow-root; }
+.cn-composer-body:has(.cn-reading) { overflow-anchor: none; }
+.cn-opening-input:placeholder-shown:has(+ .cn-reading) { opacity: 0; pointer-events: none; }
 .cn-card-sheet .cn-popover { max-height: min(340px, 46vh); }
 
 /* Black labels in transparent SVG diagrams need a light surface at any zoom. */
@@ -3606,8 +3652,8 @@ body:has(.cn-caret-menu) .milkdown-toolbar { visibility: hidden; }
   gap: 2px;
   user-select: none;
   & > [data-slot='button'] {
-    width: 24px;
-    height: 24px;
+    width: var(--cn-md-action-size);
+    height: var(--cn-md-action-size);
     padding: 0;
     border-radius: var(--cn-radius-panel);
     opacity: 1;
@@ -3623,7 +3669,15 @@ body:has(.cn-caret-menu) .milkdown-toolbar { visibility: hidden; }
   }
 }
 
-.cn-markdown .milkdown-table-block > .cn-markdown-actions { margin: 2px -4px 0; }
+/* The editor attaches table actions after the rows have mounted. Reserve
+   their line during that first layout so tables above the caret stay put. */
+.cn-card-sheet .ProseMirror[contenteditable='true'] .milkdown-table-block:not(:has(> .cn-markdown-actions))::after {
+  content: '';
+  display: block;
+  height: var(--cn-md-action-size);
+}
+.cn-markdown .milkdown-table-block > .cn-markdown-actions,
+.cn-card-sheet .milkdown-table-block::after { margin: 2px -4px 0; }
 
 .cn-markdown-positioner { z-index: 110; }
 .cn-image-details form {

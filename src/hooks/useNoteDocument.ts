@@ -1,8 +1,10 @@
-import { useEffect, useEffectEvent, useMemo, useState } from 'react'
+import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useState } from 'react'
 import type { NoteReader } from '../lib/noteReader'
 import type { Note, NoteEntry } from '../types/note'
 
 export function useNoteDocument(reader: NoteReader, entry?: NoteEntry, urgent = false, onError?: (message: string) => void) {
+  const activeId = urgent && entry?.id
+  useLayoutEffect(() => activeId ? reader.watch(activeId) : undefined, [reader, activeId])
   const [result, setResult] = useState<{ entry: NoteEntry, note?: Note, error?: string }>()
   const current = result?.entry === entry ? result : undefined
   // Retain a cache hit for the lifetime of the mounted revision, without a

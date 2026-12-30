@@ -1,3 +1,4 @@
+import type { DocumentSnapshot } from '../lib/documentMarkdown'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { X } from 'lucide-react'
@@ -5,7 +6,9 @@ import { useDialogFocus } from '../hooks/useDialogFocus'
 import { blankCard } from '../hooks/useRecovery'
 import type { useNoteVault } from '../hooks/useNoteVault'
 import { noteFields } from '../lib/notePayload'
-import { excerpt } from '../lib/notes'
+import { contentLength, excerpt } from '../lib/notes'
+import { longDocumentCharacters } from '../lib/markdownPreview'
+import { motionAllowed, waitForExit } from '../lib/motion'
 import { OpeningText } from './OpeningText'
 import { composerShortcut, isComposing, type ComposerCommand } from '../lib/shortcuts'
 import type { Note, NoteEntry, SaveNotePayload } from '../types/note'
@@ -14,17 +17,18 @@ import { NoteComposer, type NoteComposerHandle } from './NoteComposer'
 
 interface CardOverlayProps {
   note: NoteEntry
+  edit: boolean
   error?: string
   onRetry: () => void
   origin: DOMRect
   vault: ReturnType<typeof useNoteVault>
   onCopy: (note: Note) => void
   onUploadChange: (busy: boolean) => void
-  previousContent?: string
-  onClose: (next?: boolean, saved?: Note) => void
+  previousDocument?: DocumentSnapshot
+  onClose: (next?: boolean, saved?: Note, before?: DocumentSnapshot) => void
 }
 
-export function CardOverlay({ note, error, onRetry, origin, vault, onCopy, onUploadChange, previousContent, onClose }: CardOverlayProps) {
+export function CardOverlay({ note, edit, error, onRetry, origin, vault, onCopy, onUploadChange, previousDocument, onClose }: CardOverlayProps) {
   const composer = useRef<NoteComposerHandle>(null)
   const backdrop = useRef<HTMLDivElement>(null)
   const outside = useRef(false)
@@ -33,8 +37,11 @@ export function CardOverlay({ note, error, onRetry, origin, vault, onCopy, onUpl
   const [composing, setComposing] = useState(false)
   const [copying, setCopying] = useState(false)
   const [hasInput, setHasInput] = useState(false)
+  const [editing, setEditing] = useState(edit)
   const afterRead = useRef<ComposerCommand | null>(null)
-  const loaded = 'content' in note && !composing
+  const [positionLost, setPositionLost] = useState(false)
+  const loaded = 'content' in note && !composing && !positionLost
+  const failure = positionLost ? '正文已变化，无法定位。下方是尚未插入的文字。' : error
   // Until a verified body is available, keep only the user's confirmed
   // keystrokes in a separate recovery entry. Never write a catalog excerpt.
   const [input] = useState(() => {
@@ -49,6 +56,10 @@ export function CardOverlay({ note, error, onRetry, origin, vault, onCopy, onUpl
     }
     return {
       release,
+      lostPosition() {
+        if (backup) setPositionLost(true)
+        else vault.showToast('正文已变化，请重新定位')
+      },
       get text() { return backup?.content ?? '' },
       get copy() { return backup && noteFields(backup) },
       record(text: string) {
@@ -78,30 +89,37 @@ export function CardOverlay({ note, error, onRetry, origin, vault, onCopy, onUpl
     if (loaded) void composer.current?.submit(command)
     else if (!input.text && !composing) {
       if (command !== 'save') onClose(command === 'new')
-    } else if (error) vault.showToast('当前输入尚未保存，请重试或另存副本')
+    } else if (failure) vault.showToast(positionLost ? '当前输入尚未保存，请另存副本' : '当前输入尚未保存，请重试或另存副本')
     else if (command !== 'save' || !afterRead.current) afterRead.current = command
   }
   useDialogFocus(pending, !loaded, submit)
   useEffect(() => {
-    if (error) afterRead.current = null
+    if (failure) afterRead.current = null
     if (!loaded || !afterRead.current) return
     void composer.current?.submit(afterRead.current)
     afterRead.current = null
-  }, [loaded, error])
+  }, [loaded, failure])
 
   const transition = useCallback((reverse: boolean, width?: number) => {
-    const sheet = backdrop.current?.firstElementChild
-    if (!sheet || matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    const layer = backdrop.current
+    const sheet = layer?.firstElementChild
+    if (!layer || !sheet || !motionAllowed()) return
     const x = origin.left + origin.width / 2 - innerWidth / 2
     const y = origin.top + origin.height / 2 - innerHeight / 2
     const scale = Math.min(1, origin.width / (width ?? sheet.clientWidth))
-    const frames = [
-      { transform: `translate(${x}px, ${y}px) scale(${scale})`, opacity: reverse ? 0 : 1 },
-      { transform: 'none', opacity: 1 },
-    ]
-    return sheet.animate(reverse ? frames.reverse() : frames, {
-      duration: reverse ? 100 : 180, easing: 'cubic-bezier(.2,.7,.25,1)', fill: reverse ? 'forwards' : 'none',
-    })
+    const card = `translate(${x}px, ${y}px) scale(${scale})`
+    const easing = 'cubic-bezier(.2,.7,.25,1)'
+    if (!reverse) return sheet.animate({ transform: [card, 'none'] }, { duration: 180, easing })
+    // A second click may arrive mid-expansion. Return from the displayed
+    // size, and stop accepting edits once the save has been acknowledged.
+    const current = getComputedStyle(sheet).transform
+    // Retire the dialog before making its entire subtree inaccessible.
+    // WebKit otherwise searches for a visible modal for every text node.
+    sheet.removeAttribute('aria-modal')
+    layer.inert = true
+    const timing = { duration: 84, easing, fill: 'forwards' } as const
+    sheet.animate({ transform: [current, card] }, timing)
+    return layer.animate({ opacity: [1, 0] }, timing)
   }, [origin])
 
   useLayoutEffect(() => {
@@ -121,6 +139,7 @@ export function CardOverlay({ note, error, onRetry, origin, vault, onCopy, onUpl
 
   return (
     <div className="cn-modal-backdrop cn-card-backdrop" ref={backdrop}
+      data-long={contentLength(note) >= longDocumentCharacters || undefined}
       onPointerDown={event => {
         // Let the editor blur so the input method can commit before the click.
         outside.current = event.target === event.currentTarget && event.button === 0 && event.isPrimary
@@ -134,19 +153,23 @@ export function CardOverlay({ note, error, onRetry, origin, vault, onCopy, onUpl
         if (outside.current && event.target === event.currentTarget) submit()
         outside.current = false
       }}>
-      {loaded ? <NoteComposer ref={composer} note={note} vault={vault} previousContent={previousContent}
-        openingInput={input} onCopy={onCopy}
+      {loaded ? <NoteComposer ref={composer} note={note} vault={vault} previousDocument={previousDocument}
+        openingInput={input} readFirst={!editing || note.trashed} onCopy={onCopy}
         autoFocus={!note.trashed} onUploadChange={onUploadChange}
         onAttachFile={file => vault.attachFile(file, note.path)}
-        onFinish={async (saved, next) => {
+        onFinish={async (saved, next, before) => {
           const animation = transition(true)
-          if (animation) await animation.finished.catch(() => {})
-          // Restore the card in the animation's final frame.
-          flushSync(() => onClose(next, saved))
+          if (animation) await waitForExit(animation)
+          flushSync(() => onClose(next, saved, before))
         }} /> : (
         <div className="cn-composer-wrap is-page cn-card-sheet" ref={pending} role="dialog" aria-modal
-          aria-label={note.title || '编辑笔记'} aria-busy={!error}
+          aria-label={note.title || '编辑笔记'} aria-busy={!failure}
           onKeyDown={event => {
+            if (event.key === 'F2' && !note.trashed && !isComposing(event.nativeEvent)) {
+              event.preventDefault()
+              setEditing(true)
+              return
+            }
             const command = composerShortcut(event.nativeEvent)
             if (!command || isComposing(event.nativeEvent)) return
             event.preventDefault()
@@ -159,11 +182,12 @@ export function CardOverlay({ note, error, onRetry, origin, vault, onCopy, onUpl
               <Button variant="ghost" size="icon" data-initial-focus aria-label="关闭" onClick={() => submit()}><X /></Button>
             </div>
             <div className="cn-document" inert={copying}><div className="cn-composer-body">
-              {error && <div role="alert" className="cn-write-failure">{error}
+              {failure && <div role="alert" className="cn-write-failure">{failure}
                 {hasInput && <Button variant="ghost" size="sm" onClick={saveInput}>另存副本</Button>}
-                <Button variant="outline" size="sm" onClick={() => { onRetry(); field.current?.focus() }}>重试</Button>
+                {!positionLost && <Button variant="outline" size="sm" onClick={() => { onRetry(); field.current?.focus() }}>重试</Button>}
               </div>}
-              <OpeningText field={field} input={note.trashed ? undefined : input} content={excerpt(note)} onCompose={setComposing} />
+              <OpeningText field={field} input={note.trashed ? undefined : input}
+                content={positionLost ? undefined : excerpt(note)} onCompose={setComposing} />
             </div></div>
           </div>
         </div>

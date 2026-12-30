@@ -53,3 +53,80 @@ export function cardsInBox(layout: CardLayout, box: Parameters<typeof intersects
     return intersects(box, { left, right: left + width, top: top[i], bottom: top[i] + heights[i] })
   })
 }
+
+export type CardStage = 'excerpt' | 'prefetch' | 'preview'
+
+interface CardWindow {
+  start: number
+  end: number
+  top: number
+  height: number
+  direction: number
+  moving: boolean
+  jumping: boolean
+  retained: Set<number>
+}
+
+interface CardSlot {
+  index: number
+  path: string
+  key: number
+  stage: CardStage
+}
+
+interface CardWindowState {
+  layout: CardLayout
+  range: CardWindow
+  cards: CardSlot[]
+  pending: number[]
+  sequence: number
+}
+
+// New arrivals have two independent budgets. A nearby note can be read while
+// scrolling without constructing its Markdown view, even on a cache hit.
+export function windowCards(layout: CardLayout, range: CardWindow, notes: { path: string }[],
+  previous?: CardWindowState): CardWindowState {
+  const { top, height, direction, moving, jumping, retained } = range
+  const ahead = height * (jumping ? .35 : 1.6)
+  const behind = height * (jumping ? .25 : .65)
+  const start = range.start - (direction < 0 ? ahead : behind)
+  const end = range.end + (direction > 0 ? ahead : behind)
+  const indices = new Set(cardsBetween(layout, start, end))
+  for (const i of retained) indices.add(i)
+  const old = new Map(previous?.cards.map(card => [card.path, card]))
+  // Only recycle plain excerpts, never a note's menu, links, task queue or
+  // selection. A re-sort or new search gets a fresh set of spare slots.
+  const spare = previous?.layout === layout
+    ? previous.cards.filter(card => card.stage !== 'preview' && !indices.has(card.index))
+    : []
+  let sequence = previous?.sequence ?? 0
+  let reused = 0
+  const visible: number[] = []
+  const nearby: number[] = []
+  // Keep document order even in motion. Reordering reused cells on focus
+  // detaches the pressed card between pointerdown and click in WebKit.
+  const cards = [...indices].sort((a, b) => a - b).map((index, position) => {
+    const { path } = notes[index]
+    const prior = old.get(path)
+    const y = layout.top[index]
+    const bottom = y + layout.heights[index]
+    let stage: CardStage = 'excerpt'
+    if (retained.has(index) || prior?.stage === 'preview') {
+      stage = 'preview'
+    } else if (!jumping && y < range.end && bottom > range.start) {
+      stage = 'prefetch'
+      if (!moving) (y < top + height && bottom > top ? visible : nearby).push(position)
+    }
+    const key = prior?.key ?? spare[reused++]?.key ?? sequence++
+    return { index, path, key, stage }
+  })
+  return { layout, range, cards, pending: visible.concat(nearby), sequence }
+}
+
+export function promoteCards(current: CardWindowState) {
+  const cards = current.cards.slice()
+  for (const position of current.pending.slice(0, 3)) {
+    cards[position] = { ...cards[position], stage: 'preview' }
+  }
+  return { ...current, cards, pending: current.pending.slice(3) }
+}

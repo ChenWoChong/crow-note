@@ -1,12 +1,13 @@
 import { useRef, type TouchEvent } from 'react'
+import { motionAllowed, waitForExit } from '../lib/motion'
 
 export async function slideOut(page: HTMLElement | null) {
-  if (!page || document.hidden || matchMedia('(prefers-reduced-motion: reduce)').matches) return
+  if (!page || !motionAllowed()) return
   const animation = page.animate(
     [{ transform: getComputedStyle(page).transform }, { transform: 'translateX(100%)' }],
     { duration: 175, easing: 'ease-out', fill: 'forwards' },
   )
-  await animation.finished.catch(() => {})
+  await waitForExit(animation)
 }
 
 export function useBackSwipe(back: () => Promise<void>) {

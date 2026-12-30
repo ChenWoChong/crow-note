@@ -1,6 +1,22 @@
 import { markdownParser, pairUnderlineHtmlNodes, taskOffset, type Block, type MdAstNode } from './markdownIndex.ts'
 
 export const previewCharacters = 2048
+export const longDocumentCharacters = 12000
+export const rowsPerPage = 20
+export const largeGroup = 3 * rowsPerPage
+export const tableRowHeight = 42
+
+// Keep short notes fully selectable even if they have many short paragraphs.
+// A single large table or list can still page its own rows independently.
+export function shouldPageDocument(characters: number, blocks: number) {
+  return characters >= longDocumentCharacters || (characters >= previewCharacters && blocks > largeGroup)
+}
+
+// The sheet fits about 40 CJK or 80 Latin characters on one line. This
+// estimate is only for offscreen space, never for wrapping rendered text.
+export function estimatedLines(text: string) {
+  return (text.length + (text.match(/\P{ASCII}/gu)?.length ?? 0)) / 80
+}
 
 interface LinkPreview {
   url: string
@@ -52,10 +68,13 @@ export interface PreviewNode extends MdAstNode {
   children?: PreviewNode[]
   title?: string | null
   depth?: number
+  align?: Extract<Block, { type: 'table' }>['align']
   lang?: string | null
   start?: number
   spread?: boolean
   checked?: boolean
+  block?: number
+  task?: number
   offset?: number
   end?: number
 }
@@ -93,21 +112,24 @@ export function updatedPreview(preview: MarkdownPreview, before: string, after: 
   if (changed) return { ...preview, blocks }
 }
 
-// Parse first. A definition after the cutoff can resolve an image or link on
-// the first line. Only a bounded projection crosses the worker boundary.
-export function markdownPreview({ title, content }: { title: string, content: string }, fullBlock?: number,
+// Always resolve references against the entire source. Cards are bounded,
+// reading requests the complete projection, copy requests one source block.
+export function markdownPreview({ title, content }: { title: string, content: string }, fullBlock?: number | 'document',
   tree = markdownParser.parse(content)): MarkdownPreview {
   const definitions = content.includes(']:') ? definitionsOf(tree.children) : new Map()
   const summary = fullBlock == null
     ? summarizeLinks(title, content, tree.children, definitions) : { links: [], linkCount: 0 }
   let remaining = fullBlock == null ? previewCharacters : Infinity
   let nodes = fullBlock == null ? 180 : Infinity
-  let lines = fullBlock == null ? 20 : Infinity
+  let lines = fullBlock == null ? rowsPerPage : Infinity
   let clipped = false
+  let block = 0
+  let task = 0
 
-  function project(node: Block): PreviewNode {
+  function project(node: Block, parent = 'root'): PreviewNode {
     const offset = node.position?.start.offset
     let result: PreviewNode = { type: node.type }
+    if (/^(paragraph|heading|code|tableCell)$/.test(node.type)) result.block = block++
     if ('value' in node) {
       let value = node.value
       if (value.length > remaining) {
@@ -128,10 +150,10 @@ export function markdownPreview({ title, content }: { title: string, content: st
       remaining -= value.length
     }
     if (node.type === 'table') {
+      result.align = node.align
       result.offset = offset
       result.end = node.position?.end.offset
     }
-    if (node.type === 'paragraph' || node.type === 'heading' || node.type === 'tableRow') lines--
     if (node.type === 'heading') result.depth = node.depth
     if (node.type === 'list') {
       result.spread = !!node.spread
@@ -142,6 +164,7 @@ export function markdownPreview({ title, content }: { title: string, content: st
       if (index != null) {
         result.checked = content[index] !== ' '
         result.offset = index
+        result.task = task++
       }
     }
     if (node.type === 'image' || node.type === 'imageReference' || node.type === 'link' || node.type === 'linkReference') {
@@ -149,19 +172,29 @@ export function markdownPreview({ title, content }: { title: string, content: st
       result = { type: 'alt' in node ? 'image' : 'link', url: target?.url, title: target?.title }
       if ('alt' in node) result.alt = node.alt ?? ''
     }
-    if ('children' in node) result.children = children(node.children)
+    // Milkdown wraps a standalone raw HTML fragment in a paragraph. Its
+    // literal value is one inline atom, even if it occupies many glyphs.
+    if (node.type === 'html' && /^(root|blockquote|listItem|footnoteDefinition)$/.test(parent)) {
+      return { type: 'paragraph', block: block++, children: [result] }
+    }
+    if ('children' in node) result.children = children(node.children, node.type)
+    // Finish the last line's inline content, then stop at the next sibling
+    // at any depth. A clipped list must not emit a run of empty bullets.
+    if (node.type === 'paragraph' || node.type === 'heading' || node.type === 'tableRow') lines--
     return result
   }
 
-  function children(input: readonly Block[]) {
+  function children(input: readonly Block[], parent = 'root') {
     const output: PreviewNode[] = []
     for (const node of input) {
       if (node.type === 'definition') continue
-      if (nodes-- <= 0 || remaining <= 0 || (lines <= 0 && /^(paragraph|heading|code|tableRow)$/.test(node.type))) {
+      if (clipped || nodes-- <= 0 || remaining <= 0 || lines <= 0) {
         clipped = true
         break
       }
-      output.push(project(node))
+      const child = project(node, parent)
+      if (clipped && 'children' in node && node.children.length && !child.children?.length) break
+      output.push(child)
     }
     return output
   }
@@ -177,7 +210,7 @@ export function markdownPreview({ title, content }: { title: string, content: st
     }
     return []
   }
-  const blocks = fullBlock == null ? children(tree.children) : find(tree.children)
+  const blocks = typeof fullBlock === 'number' ? find(tree.children) : children(tree.children)
   pairUnderlineHtmlNodes({ type: 'root', children: blocks })
   return { blocks, clipped, ...summary }
 }

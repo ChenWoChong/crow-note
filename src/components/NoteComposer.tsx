@@ -1,3 +1,4 @@
+import type { DocumentSnapshot } from '../lib/documentMarkdown'
 import { useEditorMarkdown } from '../hooks/useMarkdownPreview'
 import { NoteImages } from './ImagePreview'
 import { useAttachmentInputs, type AttachmentProps } from '../hooks/useAttachmentInputs'
@@ -56,8 +57,9 @@ export interface NoteComposerHandle {
 
 interface NoteComposerProps extends AttachmentProps {
   note: Note
-  previousContent?: string
+  previousDocument?: DocumentSnapshot
   openingInput?: OpeningInput
+  readFirst?: boolean
   vault: ReturnType<typeof useNoteVault>
   compact?: boolean
   onExpand?: () => void
@@ -65,7 +67,7 @@ interface NoteComposerProps extends AttachmentProps {
   onFullscreen?: (value: boolean) => void
   autoFocus: boolean
   onUploadChange: (uploading: boolean) => void
-  onFinish: (saved?: Note, next?: boolean) => void
+  onFinish: (saved?: Note, next?: boolean, before?: DocumentSnapshot) => void
   onContent?: (hasContent: boolean) => void
   onCopy?: (note: Note) => void
 }
@@ -75,7 +77,7 @@ type Popover = 'color' | 'more' | 'labels'
 export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
   function NoteComposer(
     {
-      note, previousContent, openingInput, vault, compact, onExpand, fullscreen, onFullscreen, autoFocus, onAttachFile,
+      note, previousDocument, openingInput, readFirst, vault, compact, onExpand, fullscreen, onFullscreen, autoFocus, onAttachFile,
       onUploadChange, onFinish, onContent, onCopy,
     },
     ref,
@@ -128,18 +130,20 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
     async function submit(command: ComposerCommand = 'close', action?: (current: Note) => Promise<void>) {
       if (command === 'save') {
         await editorRef.current?.pendingInput()
-        return flush()
+        return openingInput?.text ? false : flush()
       }
       if (busy || copying || closing.current) return false
       closing.current = true
       await editorRef.current?.pendingInput()
-      if (!await finish()) {
+      if (openingInput?.text || !await finish()) {
         closing.current = false
         return false
       }
       const current = savedNote()
       if (action && current) await action(current)
-      onFinish(hasContent && !action ? current : undefined, command === 'new')
+      const saved = hasContent && !action ? current : undefined
+      const before = overlay && saved ? editorRef.current?.snapshot(saved.content) : undefined
+      onFinish(saved, command === 'new', before)
       return true
     }
 
@@ -210,6 +214,12 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
 
     const handleKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
       if (isComposing(event.nativeEvent) || isEditorMenuTarget(event.target)) return
+      if (overlay && event.key === 'F2' && !note.trashed) {
+        event.preventDefault()
+        event.stopPropagation()
+        editorRef.current?.focus()
+        return
+      }
       if (event.key === 'Escape' && !popover) {
         if (event.target instanceof Element && event.target.closest('.cn-outline, .cn-format-bar')) return
         if (document.querySelector('dialog[open], .cn-caret-menu, .cn-markdown-positioner, .cn-format-popover')) return
@@ -249,7 +259,7 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
     const files = useAttachmentInputs({
       editor: editorRef, disabled: busy || note.trashed, onAttachFile, holdSync: cloud.hold,
       onInserted(afterLeave) {
-        if (afterLeave !== undefined) onChange({ content: afterLeave, images: markdown.images })
+        if (afterLeave !== undefined) onChange(markdown.edit(afterLeave))
       },
       onBusy(uploading) {
         restoreAfterUpload.current = !uploading
@@ -299,7 +309,7 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
       <LabelStrip labels={labels} document={fullscreen}
         onRemove={note.trashed ? undefined : label => {
           onChange({ labels: labels.filter(l => l !== label) })
-          editorRef.current?.focus()
+          editorRef.current?.focus('resume')
         }}
         onPick={page ? undefined : trigger => {
           overflowTrigger.current = trigger
@@ -465,13 +475,14 @@ export const NoteComposer = forwardRef<NoteComposerHandle, NoteComposerProps>(
                 insert={files}
                 onFormatChange={setFormat}
                 notePath={draft.path}
-                initialValue={draft.images.length ? markdown.content : content}
+                initialValue={overlay || draft.images.length ? markdown.content : content}
                 placeholder="记录此刻的想法…"
                 autoFocus={focusOnMount}
                 openingInput={openingInput}
-                previousContent={previousContent}
+                readFirst={readFirst ? note : undefined}
+                previousDocument={previousDocument}
                 externalVersion={externalVersion}
-                onChange={(value) => onChange({ content: value, images: markdown.images })}
+                onChange={value => onChange(markdown.edit(value))}
               />
               <NoteImages images={markdown.images} onRemove={note.trashed ? undefined : images => onChange({ images })} />
             </div>

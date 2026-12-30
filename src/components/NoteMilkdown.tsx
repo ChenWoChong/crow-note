@@ -7,7 +7,7 @@ import { orderedListAttrs } from '../lib/markdown'
 import { enterCodeBlock, lazyCodeBlock } from '../lib/lazyCodeBlock'
 import { markdownCodeConfig } from '../lib/markdownCode'
 
-import { adjacentTask, pasteTasks, stepTask, taskInput, taskKey, taskListPlugins, toggleTasks } from '../lib/markdownTasks'
+import { adjacentTask, pasteTasks, stepTask, taskInput, taskKey, taskListPlugins, taskPosition, toggleTaskAt, toggleTasks } from '../lib/markdownTasks'
 import { attachmentAnchor, prepareAttachment, type DropPoint } from '../lib/markdownAttachments'
 import { Crepe } from '@milkdown/crepe'
 import '@milkdown/crepe/theme/common/style.css'
@@ -19,6 +19,7 @@ import {
   serializerCtx,
   remarkStringifyOptionsCtx,
 } from '@milkdown/kit/core'
+import { listener } from '@milkdown/kit/plugin/listener'
 import { redoCommand, undoCommand } from '@milkdown/kit/plugin/history'
 import { trailingConfig } from '@milkdown/kit/plugin/trailing'
 import { uploadConfig } from '@milkdown/kit/plugin/upload'
@@ -43,13 +44,18 @@ import { insertTableCommand, toggleStrikethroughCommand } from '@milkdown/kit/pr
 import { toggleMark } from '@milkdown/kit/prose/commands'
 import { closeHistory, redoDepth, undoDepth } from '@milkdown/kit/prose/history'
 import { nativeCaret, noteDocument } from '../lib/nativeCaret'
-import { documentMarkdown } from '../lib/documentMarkdown'
-import { Plugin, Selection, TextSelection, type EditorState } from '@milkdown/kit/prose/state'
+import { documentMarkdown, type DocumentSnapshot } from '../lib/documentMarkdown'
+import { AllSelection, Plugin, Selection, TextSelection, type EditorState } from '@milkdown/kit/prose/state'
 import type { EditorView } from '@milkdown/kit/prose/view'
-import { takeDocument } from '../lib/previewQueue'
+import { afterOpeningPaint, takeDocument } from '../lib/previewQueue'
 import { previewCharacters } from '../lib/markdownPreview'
 import { resolveMarkdownImage } from '../lib/notes'
 import { OpeningText, type OpeningInput } from './OpeningText'
+import { ReadingBody, type ReadingIntent } from './ReadingBody'
+import { editorBlocks } from '../lib/editorBlocks'
+import { readingPosition, restoreReadingLine, selectionAtReadingPosition } from '../lib/readingPosition'
+import type { Note } from '../types/note'
+import { flushSync } from 'react-dom'
 import { $view, $prose, $command, $markSchema, $remark, callCommand } from '@milkdown/kit/utils'
 import {
   forwardRef,
@@ -117,24 +123,26 @@ function readFormat(state: EditorState): EditorFormat {
 }
 
 export interface NoteEditorHandle {
+  snapshot: (current: string) => DocumentSnapshot | undefined
   exec: (action: NoteFormatAction) => void
   openLink: () => void
-  prepareAttachment: (point?: DropPoint) => ReturnType<typeof prepareAttachment> | undefined
+  prepareAttachment: (point?: DropPoint) => Promise<ReturnType<typeof prepareAttachment> | undefined>
   undo: () => void
   redo: () => void
-  focus: (edge?: 'start' | 'end') => void
+  focus: (edge?: 'start' | 'end' | 'resume') => void
   pendingInput: () => Promise<void> | undefined
 }
 
 interface NoteMilkdownProps {
   mobile?: boolean
   notePath?: string
-  previousContent?: string
+  previousDocument?: DocumentSnapshot
   initialValue: string
   externalVersion?: number
   placeholder?: string
   autoFocus?: boolean
   openingInput?: OpeningInput
+  readFirst?: Note
   readOnly?: boolean
   imageClick?: 'preview' | 'select'
   onChange: (markdown: string) => void
@@ -191,11 +199,11 @@ const offlineImages = $remark('offlineImages', () => () => tree => previewMedia(
 // Apply a saved version without replacing the focused DOM. Positions after
 // the changed range follow the text, including backwards selections.
 function updateDocument(crepe: Crepe, markdown: string, editable: boolean) {
-  crepe.editor.action(ctx => {
+  return crepe.editor.action(ctx => {
     const view = ctx.get(editorViewCtx)
     const { state } = view
     const doc = ctx.get(parserCtx)(markdown)
-    if (doc.eq(state.doc)) return
+    if (doc.eq(state.doc)) return noteDocument(state)
     const tr = state.tr.replaceWith(0, state.doc.content.size, doc.content)
     if (editable) {
       const end = state.doc.content.findDiffEnd(doc.content)
@@ -206,6 +214,7 @@ function updateDocument(crepe: Crepe, markdown: string, editable: boolean) {
       tr.setSelection(TextSelection.between(resolve(state.selection.anchor), resolve(state.selection.head)))
     }
     view.updateState(state.apply(tr.setMeta('addToHistory', false)))
+    return noteDocument(view.state)
   })
 }
 
@@ -215,10 +224,11 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
       notePath,
       initialValue,
       externalVersion,
-      previousContent,
+      previousDocument,
       placeholder = '写点什么…',
       autoFocus = false,
       openingInput,
+      readFirst,
       readOnly = false,
       imageClick = readOnly ? 'preview' : 'select',
       mobile = false,
@@ -234,19 +244,52 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
     const crepeRef = useRef<Crepe | null>(null)
     const onChangeRef = useRef(onChange)
     const formatRef = useRef(onFormatChange)
-    const undoSource = useRef(previousContent)
+    const undoSource = useRef(previousDocument)
+    const [markdown] = useState(documentMarkdown)
     const initialValueRef = useRef(initialValue)
     const versionRef = useRef(externalVersion)
     const applying = useRef(false)
     const notePathRef = useRef(notePath)
     const [menu, setMenu] = useState<CaretMenu | null>(null)
-    const [opening, setOpening] = useState(!!openingInput && !readOnly &&
-      (!!openingInput.text || initialValue.length >= previewCharacters))
+    const [phase, setPhase] = useState<'reading' | 'opening' | 'editor'>(() => {
+      if (readFirst && !openingInput?.text) return 'reading'
+      if (openingInput && !readOnly && (openingInput.text || initialValue.length >= previewCharacters)) return 'opening'
+      return 'editor'
+    })
+    const reading = phase === 'reading'
+    const opening = phase !== 'editor'
+    const reader = useRef<HTMLDivElement>(null)
+    const target = useRef<(ReadingIntent & { version?: number }) | null>(null)
     const firstInput = useRef<HTMLTextAreaElement>(null)
     const ready = useRef<Promise<void> | undefined>(undefined)
+    const commands = useRef<((editor: Crepe['editor']) => void)[]>([])
     const composing = useRef(false)
     const committed = useRef<(() => void) | undefined>(undefined)
     const closeMenu = useCallback(() => setMenu(null), [])
+
+    // Keep the same native input through reading, composition and editor
+    // startup. A command issued in this event can await the creation promise.
+    const activate = useCallback((intent?: ReadingIntent) => {
+      if (readOnly) return
+      if (reading && !crepeRef.current) {
+        target.current = { ...intent, version: versionRef.current }
+        firstInput.current?.focus({ preventScroll: true })
+        flushSync(() => setPhase('opening'))
+      }
+      return ready.current
+    }, [readOnly, reading])
+
+    // A shortcut can precede both the first character and the editor. Run
+    // it at the resolved selection before consuming the native input.
+    const withEditor = useCallback((command: (editor: Crepe['editor']) => void) => {
+      if (readOnly) return
+      if (opening) {
+        commands.current.push(command)
+        void activate()
+      } else if (crepeRef.current?.editor.status === EditorStatus.Created) {
+        command(crepeRef.current.editor)
+      }
+    }, [readOnly, opening, activate])
 
     // A new document acquires its path on first save. Keep its cursor and undo history.
     useEffect(() => {
@@ -265,9 +308,9 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
       const crepe = crepeRef.current
       if (crepe?.editor.status !== EditorStatus.Created) return
       applying.current = true
-      try { updateDocument(crepe, initialValue, !readOnly) }
+      try { markdown.reset(updateDocument(crepe, initialValue, !readOnly), initialValue) }
       finally { applying.current = false }
-    }, [readOnly, initialValue, externalVersion])
+    }, [readOnly, initialValue, externalVersion, markdown])
 
     const runAction = useCallback((action: NoteFormatAction) => {
       const crepe = crepeRef.current
@@ -363,12 +406,12 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
 
     useEffect(() => {
       const root = containerRef.current
-      if (!root) return
+      if (reading || !root) return
 
       let disposed = false
+      let releaseLine: (() => void) | undefined
       const defaultValue = initialValueRef.current
       const first = firstInput.current
-      const markdown = documentMarkdown()
       const crepe = new Crepe({
         root,
         defaultValue,
@@ -464,17 +507,8 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
         .use(toggleUnderlineCommand)
 
       const prepared = takeDocument(defaultValue)
-      if (openingInput && defaultValue.length >= previewCharacters) {
-        // A cached parse can resolve before the next paint. Give the real
-        // excerpt and input a frame before creating the full document view.
-        // Background windows can suspend animation frames while saving.
-        crepe.editor.config(() => new Promise<void>(resolve => {
-          const fallback = window.setTimeout(resolve, 80)
-          requestAnimationFrame(() => {
-            window.clearTimeout(fallback)
-            window.setTimeout(resolve)
-          })
-        }))
+      if (openingInput && !reader.current && defaultValue.length >= previewCharacters) {
+        crepe.editor.config(afterOpeningPaint)
       }
       if (prepared) {
         // Reuse the exact remark-parse + GFM tree, once. All editor-specific
@@ -486,6 +520,7 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
             this.parser = (text, file) => {
               if (!tree || text !== defaultValue) return parse(text, file)
               const initial = tree
+              markdown.sourceBlocks(text, initial)
               tree = undefined
               return initial
             }
@@ -494,6 +529,9 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
       const deferCode = !mobile && defaultValue.length >= 4096
       if (deferCode) crepe.editor.use(lazyCodeBlock)
       crepe.editor.use(taskListPlugins(mobile))
+      if (openingInput) {
+        crepe.editor.use(editorBlocks(defaultValue.length, target.current?.position, target.current?.edge === 'end'))
+      }
       if (mobile && readOnly) crepe.editor.use(offlineImages)
       // Keep the CommonMark image node, including its alt text, in every surface.
       // Only its DOM view gets a WebView URL. Clipboard and Markdown keep the source.
@@ -502,12 +540,6 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
         dom.className = 'cn-md-image'
         const img = document.createElement('img')
         img.alt = node.attrs.alt ?? ''
-        // Keep the centre clear for selection and preview. A
-        // wide panorama can become short when the document column narrows.
-        const size = !readOnly && !mobile ? new ResizeObserver(([{ contentRect }]) => {
-          dom.toggleAttribute('data-small', contentRect.width < 100 || contentRect.height < 80)
-        }) : null
-        size?.observe(img)
         if (node.attrs.title) img.title = node.attrs.title
         img.decoding = 'async'
         img.loading = 'lazy'
@@ -529,7 +561,6 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
         return {
           dom,
           stopEvent: event => Boolean((event.target as Element).closest('.cn-image-tools')),
-          destroy: () => size?.disconnect(),
         }
       }))
       if (!readOnly) crepe.editor.use(nativeCaret).use(attachmentAnchor)
@@ -557,7 +588,11 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
           if (!readOnly) syncFormat(view.state)
           return {
             update(view, previous) {
-              if (disposed || readOnly || view.state === previous) return
+              if (disposed || readOnly) return
+              // Revealing a distant block or scrolling to the caret changes
+              // plugin state only. Leave formatting and the link dialog alone.
+              const { doc: current, selection, storedMarks } = view.state
+              if (current === previous.doc && selection.eq(previous.selection) && storedMarks === previous.storedMarks) return
               syncFormat(view.state)
               if (!mobile && initialized && !applying.current && view.hasFocus()) {
                 const query = slashQuery(view)
@@ -574,7 +609,11 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
 
       crepeRef.current = crepe
 
-      ready.current = crepe.create().then(async () => {
+      // Crepe's optional listener serializes the entire initial document
+      // even with no subscribers. The synchronous plugin above owns changes.
+      ready.current = crepe.editor.remove(listener).then(() => {
+        if (!disposed) return crepe.create()
+      }).then(async () => {
         // Keep the native input alive until the IME commits or cancels.
         // Do not send provisional characters into the editor or its history.
         if (!disposed && composing.current) await new Promise<void>(resolve => { committed.current = resolve })
@@ -588,75 +627,99 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
           const view = ctx.get(editorViewCtx)
           // Reopen the last saved body with one undo step. Apply both
           // transactions before mounting the result, without emitting edits.
+          let previous
           if (!readOnly && undoSource.current != null && defaultValue === initialValueRef.current) {
-            const before = ctx.get(parserCtx)(undoSource.current)
+            const before = view.state.schema.nodeFromJSON(undoSource.current.json)
+            previous = { doc: before, content: undoSource.current.content }
             const current = view.state.doc
             if (!before.eq(current)) {
               const base = view.state.apply(view.state.tr.replaceWith(0, current.content.size, before.content)
                 .setMeta('addToHistory', false))
               const restored = base.apply(base.tr.replaceWith(0, base.doc.content.size, current.content))
-              view.updateState(restored.apply(closeHistory(restored.tr)))
+              view.updateState(restored.apply(closeHistory(restored.tr).setMeta('reopened', true)))
             }
           }
           if (mobile && readOnly) view.dom.removeAttribute('role')
           view.dispatch(view.state.tr.setMeta('addToHistory', false))
+          const initial = defaultValue === initialValueRef.current ? noteDocument(view.state) :
+            updateDocument(crepe, initialValueRef.current, !readOnly)
+          markdown.reset(initial, initialValueRef.current, previous)
         })
-        if (defaultValue !== initialValueRef.current) updateDocument(crepe, initialValueRef.current, !readOnly)
         initialized = true
         if (readOnly) return
         const focus = autoFocus && (first === document.activeElement || !document.activeElement?.matches('input, textarea'))
         const typed = first?.value
-        if (first) {
-          first.hidden = true
-          setOpening(false)
-        }
-        if (!focus && !typed) return
+        const intent = target.current
+        target.current = null
+        // Retire the reader and native input before focus and shortcuts
+        // can reach the editor. A hidden reader still owns its controls.
+        if (first) flushSync(() => setPhase('editor'))
+        const pending = commands.current.splice(0)
+        if (!focus && !typed && !intent && !pending.length) return
         crepe.editor.action(ctx => {
           const view = ctx.get(editorViewCtx)
           const doc = view.state.doc
           const emptyTask = /^[-*+] \[ \]\s*(?:<br \/>)?\s*$/.test(initialValueRef.current)
-          const atStart = emptyTask || !!root.closest('.cn-card-sheet')
-          const selection = atStart ? Selection.atStart(doc) : Selection.atEnd(doc)
+          const atStart = intent?.edge ? intent.edge === 'start' : emptyTask || !!root.closest('.cn-card-sheet')
+          const selection = intent?.position ? selectionAtReadingPosition(doc, intent.position)
+            : atStart ? Selection.atStart(doc) : Selection.atEnd(doc)
+          const task = intent?.task != null ? taskPosition(doc, intent.task) : undefined
+          if (!selection || (intent?.task != null && task == null) || (intent && intent.version !== versionRef.current)) {
+            openingInput?.lostPosition()
+            return
+          }
           // A new sheet starts at the top. Measuring the caret and scrolling
           // through all its ancestors would force a second full layout.
           if (!view.state.selection.eq(selection)) {
             const tr = view.state.tr.setSelection(selection)
-            view.dispatch(atStart ? tr : tr.scrollIntoView())
+            view.dispatch(atStart || intent?.position ? tr : tr.scrollIntoView())
           }
+          if (task != null) toggleTaskAt(view, task)
+          for (const command of pending) command(crepe.editor)
           if (typed) {
             if (!typed.includes('\n') || !view.pasteText(typed)) view.dispatch(view.state.tr.insertText(typed))
             openingInput?.record('')
           }
           if (focus) view.focus()
+          if (intent?.position) releaseLine = restoreReadingLine(view, intent.position)
         })
       })
 
       return () => {
         disposed = true
+        releaseLine?.()
         committed.current?.()
         committed.current = undefined
         crepeRef.current = null
         void crepe.destroy()
       }
-    }, [autoFocus, mobile, openingInput, placeholder, readOnly, imageClick, runAction, vaultPath])
+    }, [autoFocus, mobile, openingInput, placeholder, readOnly, imageClick, runAction, vaultPath, reading, markdown])
 
     useImperativeHandle(ref, () => ({
-      exec: runAction,
-      pendingInput() {
-        return firstInput.current?.value || composing.current ? ready.current : undefined
+      snapshot: markdown.snapshot,
+      exec(action) {
+        withEditor(() => runAction(action))
       },
-      prepareAttachment(point) {
+      pendingInput() {
+        return firstInput.current?.value || composing.current || commands.current.length || target.current?.task != null
+          ? ready.current : undefined
+      },
+      async prepareAttachment(point) {
+        if (reading || opening) {
+          const position = reader.current && point ? readingPosition(reader.current, point.left, point.top) : undefined
+          await activate({ position })
+          if (position) point = undefined
+        }
         const editor = crepeRef.current?.editor
         if (readOnly || editor?.status !== EditorStatus.Created) return
         return editor.action(ctx => prepareAttachment(ctx.get(editorViewCtx), ctx.get(serializerCtx), point))
       },
       openLink() {
-        if (readOnly || crepeRef.current?.editor.status !== EditorStatus.Created) return
-        crepeRef.current.editor.action(ctx => {
+        withEditor(editor => editor.action(ctx => {
           const view = ctx.get(editorViewCtx)
           view.dispatch(view.state.tr.scrollIntoView())
           setMenu({ view, query: null })
-        })
+        }))
       },
       undo() {
         const crepe = crepeRef.current
@@ -677,19 +740,27 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
         }
       },
       focus(edge) {
+        if (opening && edge === 'resume') {
+          firstInput.current?.focus({ preventScroll: true })
+          return
+        }
+        if (reading && edge !== 'resume') {
+          void activate({ edge })
+          return
+        }
         const editor = crepeRef.current?.editor
         if (readOnly || editor?.status !== EditorStatus.Created) return
         editor.action(ctx => {
           const view = ctx.get(editorViewCtx)
           // ProseMirror scrolls the DOM selection only when the editor owns focus.
           view.focus()
-          if (edge) {
+          if (edge && edge !== 'resume') {
             const selection = edge === 'start' ? Selection.atStart(view.state.doc) : Selection.atEnd(view.state.doc)
             view.dispatch(view.state.tr.setSelection(selection).scrollIntoView())
           }
         })
       },
-    }), [runAction, readOnly])
+    }), [runAction, readOnly, activate, withEditor, reading, opening, markdown])
 
     const handleKeyDownCapture = (event: ReactKeyboardEvent<HTMLDivElement>) => {
       if (readOnly || isComposing(event.nativeEvent) || (event.target as Element).closest('.cn-popover')) return
@@ -745,17 +816,35 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
       }
     }
 
-    const previewImage = (event: ReactMouseEvent<HTMLDivElement>) => {
+    const previewImage = useCallback((event: ReactMouseEvent<HTMLDivElement>) => {
       const image = event.target
       if (!(image instanceof HTMLImageElement) || !image.src || image.closest('a')) return
       event.stopPropagation()
       preview(image.src)
+    }, [preview])
+
+    const openingShortcut = (event: ReactKeyboardEvent<HTMLTextAreaElement>) => {
+      if (isComposing(event.nativeEvent) || !hasPrimaryModifier(event.nativeEvent) || event.currentTarget.value) return
+      const { code, shiftKey } = event
+      if (!['KeyA', 'KeyZ', 'KeyB', 'KeyI', 'KeyU'].includes(code)) return
+      event.preventDefault()
+      event.stopPropagation()
+      withEditor(editor => {
+        if (code === 'KeyZ') editor.action(callCommand(shiftKey ? redoCommand.key : undoCommand.key))
+        else if (code === 'KeyA') editor.action(ctx => {
+          const view = ctx.get(editorViewCtx)
+          view.dispatch(view.state.tr.setSelection(new AllSelection(view.state.doc)))
+        })
+        else runAction(code === 'KeyB' ? 'bold' : code === 'KeyI' ? 'italic' : 'underline')
+      })
     }
+    const showReader = opening && readFirst
 
     return (
       <>
-        <div
+        {!reading && <div
           ref={containerRef}
+          hidden={!!showReader}
           className="cn-milkdown-host cn-markdown"
           data-image-click={mobile ? undefined : imageClick}
           onClick={!mobile && imageClick === 'preview' ? previewImage : undefined}
@@ -771,17 +860,22 @@ export const NoteMilkdown = forwardRef<NoteEditorHandle, NoteMilkdownProps>(
               event.stopPropagation()
             }
           }}
-        />
-        <OpeningText field={firstInput} input={opening ? openingInput : undefined}
-          content={initialValueRef.current.length >= previewCharacters ? initialValueRef.current : undefined}
-          onCompose={active => {
-            composing.current = active
-            if (!active) {
-              committed.current?.()
-              committed.current = undefined
-            }
-          }} />
-        {!mobile && <MarkdownTools host={containerRef} editor={crepeRef} readOnly={readOnly} />}
+        />}
+        {(opening || !openingInput) && (
+          <OpeningText field={firstInput} input={readOnly ? undefined : openingInput}
+            content={!showReader && initialValueRef.current.length >= previewCharacters ? initialValueRef.current : undefined}
+            onType={reading ? () => { void activate() } : undefined} onKeyDown={openingShortcut}
+            onCompose={active => {
+              composing.current = active
+              if (!active) {
+                committed.current?.()
+                committed.current = undefined
+              }
+            }} />
+        )}
+        {showReader && <ReadingBody host={reader} note={showReader} content={initialValue} onImage={previewImage}
+          onEdit={readOnly || !reading ? undefined : activate} />}
+        {!mobile && !reading && <MarkdownTools host={containerRef} editor={crepeRef} readOnly={readOnly} />}
         {menu && insert && <CaretPopover menu={menu} close={closeMenu} run={action => {
           const { view, query } = menu
           closeMenu()

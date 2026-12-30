@@ -1,5 +1,7 @@
 import { useNoteDocument } from '../hooks/useNoteDocument'
 import type { NoteReader } from '../lib/noteReader'
+import type { CardSlotProps } from './CardGrid'
+import { textSelectionIn } from '../lib/shortcuts'
 import { useCardPopover } from '../hooks/usePopover'
 import { NoteImages } from './ImagePreview'
 import {
@@ -12,20 +14,18 @@ import {
 } from 'lucide-react'
 import { memo, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { clipPreviewControls, searchPattern, useCardTasks, useMarkdownPreview } from '../hooks/useMarkdownPreview'
-import { prepareDocument } from '../lib/previewQueue'
+import { prepareReading } from '../lib/previewQueue'
 import { CardLinks } from './CardLinks'
-import { excerpt, getNoteSurface, stripMarkdownSyntax } from '../lib/notes'
+import { excerpt, getNoteSurface, previewText, stripMarkdownSyntax } from '../lib/notes'
 import type { Note, NoteEntry, SaveNotePayload } from '../types/note'
 import { NoteMoreMenu, type NotePanel } from './NotePopovers'
 import { MarkdownPreview } from './MarkdownPreview'
 import { Badge } from './ui/badge'
 import { Button } from './ui/button'
 
-interface NoteCardProps {
+interface NoteCardProps extends CardSlotProps {
   note: NoteEntry
   reader: NoteReader
-  reservedHeight: number
-  jumping: boolean
   lifted: boolean
   selected: boolean
   bulkMode: boolean
@@ -64,20 +64,25 @@ function highlightText(text: string, query: string): ReactNode {
   )
 }
 
-function useCardPreview(note: NoteEntry, searchQuery: string) {
-  const { bodyRef, hasBody, preview, markdown } = useMarkdownPreview(note, false, searchQuery)
+function useCardPreview(note: NoteEntry, searchQuery: string, deferred: boolean, index: number, onMeasure: CardSlotProps['onMeasure']) {
+  const { bodyRef, hasBody, preview, markdown } = useMarkdownPreview(note, deferred ? 'excerpt' : 'preview', searchQuery)
   const cardRef = useRef<HTMLElement>(null)
   const [clipped, setClipped] = useState(true)
   useLayoutEffect(() => {
     const card = cardRef.current
-    if (!card || (hasBody && !preview)) return
+    if (!card || deferred || (hasBody && !preview)) return
     const elements = Array.from(card.querySelectorAll<HTMLElement>('.cn-card-title, .cn-card-body, .cn-card-inner'))
     const body = bodyRef.current
     const measure = () => {
+      onMeasure(index, note.path, card.getBoundingClientRect().height)
       if (body) clipPreviewControls(body, true)
       setClipped(elements.some(el => el.scrollHeight > el.clientHeight + 1))
     }
+    // Replace the estimate and reposition the following cards in the same
+    // commit. Waiting for ResizeObserver alone leaves a gap for one frame.
+    measure()
     const observer = new ResizeObserver(measure)
+    observer.observe(card)
     elements.forEach(el => observer.observe(el))
     // Once the preview hits the height cap, the wrapper stops resizing.
     // Watch the actual content too, including delayed image and code layout.
@@ -87,7 +92,7 @@ function useCardPreview(note: NoteEntry, searchQuery: string) {
       observer.disconnect()
       if (body) clipPreviewControls(body, false)
     }
-  }, [note, searchQuery, hasBody, preview, bodyRef])
+  }, [note, searchQuery, hasBody, preview, bodyRef, deferred, index, onMeasure])
 
   return { cardRef, bodyRef, hasBody, preview, markdown, clipped: clipped || preview?.clipped }
 }
@@ -134,8 +139,10 @@ export function PinnedSummary({ note, selected, onSelectToggle, onFocusNote, onO
 export const NoteCard = memo(function NoteCard({
   note: entry,
   reader,
+  index,
+  onMeasure,
   reservedHeight,
-  jumping,
+  stage,
   lifted,
   selected,
   bulkMode,
@@ -156,14 +163,16 @@ export const NoteCard = memo(function NoteCard({
   onCopyText,
   onCreateLabel,
 }: NoteCardProps) {
-  const { note: full } = useNoteDocument(reader, jumping ? reader.peek(entry) : entry)
-  const note = full ?? entry
-  const { cardRef, bodyRef, hasBody, preview, markdown, clipped } = useCardPreview(note, searchQuery)
+  const deferred = stage !== 'preview'
+  const { note: full } = useNoteDocument(reader, stage === 'excerpt' ? undefined : entry)
+  const note = deferred ? entry : full ?? entry
+  const { cardRef, bodyRef, hasBody, preview, markdown, clipped } = useCardPreview(note, searchQuery, deferred, index, onMeasure)
   // A short catalog excerpt must not shrink the lane before the real body
   // arrives. Edited cards retain their original slot even after loading.
-  const slot = height ?? (hasBody && !preview ? reservedHeight : undefined)
+  const slot = height ?? (deferred || (hasBody && !preview) ? reservedHeight : undefined)
   const menuTrigger = useRef<HTMLButtonElement>(null)
   const [popover, setPopover] = useCardPopover<NotePanel>(cardRef, menuTrigger)
+  const selectedBeforeMenu = useRef<boolean | undefined>(undefined)
 
   useEffect(() => {
     if (bulkMode) setPopover(null)
@@ -176,8 +185,12 @@ export const NoteCard = memo(function NoteCard({
     <article
       ref={cardRef}
       onPointerDown={event => {
+        // WebKit selects the word under a secondary click before firing
+        // contextmenu. Keep only a selection the reader actually made.
+        selectedBeforeMenu.current = event.button === 2 || event.ctrlKey
+          ? !!textSelectionIn(event.currentTarget) : undefined
         if (event.button !== 0 || (event.target as Element).closest(cardControls)) return
-        if (full) void prepareDocument(markdown.content)
+        if (full && !deferred) void prepareReading(markdown.content)
         else void reader.read(entry, { urgent: true }).catch(() => {})
       }}
       tabIndex={-1}
@@ -190,10 +203,12 @@ export const NoteCard = memo(function NoteCard({
       className={`cn-card ${selected ? 'is-selected' : ''} ${popover ? 'has-popover' : ''}`}
       style={{ backgroundColor: getNoteSurface(note.color), height: slot }}
       onContextMenu={event => {
-        const selection = window.getSelection()
-        if (!canModify || bulkMode || (event.target as Element).closest(cardControls) ||
-          (selection && !selection.isCollapsed && selection.containsNode(event.currentTarget, true))) return
+        const selected = textSelectionIn(event.currentTarget)
+        const preserve = selectedBeforeMenu.current ?? !!selected
+        selectedBeforeMenu.current = undefined
+        if (!canModify || bulkMode || preserve || (event.target as Element).closest(cardControls)) return
         event.preventDefault()
+        selected?.removeAllRanges()
         setPopover('more')
       }}
       onClick={(event) => {
@@ -202,8 +217,7 @@ export const NoteCard = memo(function NoteCard({
           setPopover(null)
           return
         }
-        const selection = window.getSelection()
-        if (selection && !selection.isCollapsed && selection.containsNode(event.currentTarget, true)) return
+        if (textSelectionIn(event.currentTarget)) return
         onOpen(note.path)
       }}
     >
@@ -219,7 +233,7 @@ export const NoteCard = memo(function NoteCard({
           }}>仅此篇</Button>
       )}
 
-      {canModify && !bulkMode && (!jumping || note.pinned || popover) && (
+      {canModify && !bulkMode && (!deferred || note.pinned || popover) && (
         <div className="cn-card-pin" onClick={event => event.stopPropagation()}>
           {note.pinned && <Pin className="cn-pin-mark" size={14} aria-label="已置顶" />}
           <Button variant="ghost" size="icon" title="更多" aria-label="更多"
@@ -255,16 +269,16 @@ export const NoteCard = memo(function NoteCard({
             {preview
               ? <MarkdownPreview path={note.path} content={markdown.content} preview={preview}
                   onToggle={canModify ? toggleTask : undefined} />
-              : <p className="cn-card-excerpt">{stripMarkdownSyntax(excerpt(note).slice(0, 320))}</p>}
+              : <p className="cn-card-excerpt">{previewText(markdown.content) || (markdown.images.length ? '图片' : note.fileName)}</p>}
           </div>
         ) : null}
       </div>
 
-      <NoteImages images={markdown.images} inCard />
+      {!deferred && <NoteImages images={markdown.images} inCard />}
       <CardLinks preview={preview} />
 
       <div className="cn-card-toolbar">
-        {note.labels.length > 0 && (
+        {!deferred && note.labels.length > 0 && (
           <div className="cn-chip-row cn-chip-row--card">
             {note.labels.map((label) => (
               <Badge
@@ -300,7 +314,7 @@ export const NoteCard = memo(function NoteCard({
             </Button>
           </div>
         ) : null}
-        {clipped && !jumping && <Button variant="ghost" size="icon-sm" className="cn-card-toggle"
+        {clipped && !deferred && <Button variant="ghost" size="icon-sm" className="cn-card-toggle"
           aria-label="打开全文" title="打开全文" onClick={() => onOpen(note.path)}>
           <ChevronDown size={15} />
         </Button>}

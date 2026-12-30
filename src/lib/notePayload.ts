@@ -10,6 +10,10 @@ export function sameMetadata(a: NoteFields, b: NoteFields) {
     sameItems(a.labels, b.labels) && sameItems(a.images, b.images)
 }
 
+export function sameNoteFields(a: NoteFields, b: NoteFields) {
+  return a === b || (a.title === b.title && a.content === b.content && sameMetadata(a, b))
+}
+
 // Project explicitly: a full note or a persisted draft carries extra runtime fields.
 export function noteFields(note: NoteFields, patch: Partial<NoteFields> = {}): NoteFields {
   return {

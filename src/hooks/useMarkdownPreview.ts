@@ -1,9 +1,11 @@
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { MarkdownVault } from '../components/previewImageContext'
 import { markdownBody } from '../lib/markdownIndex'
+import { excerpt } from '../lib/notes'
 import { toggleMarker } from '../lib/markdownPreview'
 import { cachedPreview, requestPreview, type LoadedPreview } from '../lib/previewQueue'
 import type { Note, NoteEntry, SaveNotePayload } from '../types/note'
+import { textSelectionIn } from '../lib/shortcuts'
 
 export function searchPattern(needle: string) {
   const escaped = needle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
@@ -17,24 +19,35 @@ type MarkdownSource = Pick<Note, 'content' | 'images'> & { path?: string }
 // part of the current document until it is reopened or externally reloaded.
 export function useEditorMarkdown(draft: MarkdownSource, source = draft, version?: number) {
   const vault = useContext(MarkdownVault)
-  const load = (value: MarkdownSource) => ({ version, ...markdownBody(value.content, value.images, vault, source.path) })
+  const load = ({ content, images }: MarkdownSource) => ({
+    version, original: { content, images }, ...markdownBody(content, images, vault, source.path),
+  })
   const [loaded, setLoaded] = useState(() => load(draft))
   if (loaded.version !== version) setLoaded(load(source))
-  return { content: loaded.content, images: loaded.images.length ? draft.images : loaded.images }
+  const images = loaded.images.length ? draft.images : loaded.images
+  function edit(content: string) {
+    // A converted legacy gallery only exists in the editor until a real edit.
+    // Undoing it must restore both the original body and its image field.
+    if (!loaded.images.length && loaded.original.images.length && content === loaded.content) return loaded.original
+    return { content, images }
+  }
+  return { content: loaded.content, images, edit }
 }
 
-export function useMarkdownPreview(note: NoteEntry, expanded: boolean, searchQuery: string, covered?: boolean) {
+export function useMarkdownPreview(note: NoteEntry, mode: 'preview' | 'excerpt' | 'expanded', searchQuery: string, covered?: boolean) {
   const vault = useContext(MarkdownVault)
-  const markdown = useMemo(() => 'content' in note
-    ? markdownBody(note.content, note.images, vault, note.path)
-    : { content: note.excerpt, images: note.images }, [note, vault])
   const mobile = covered !== undefined
+  const deferred = mode === 'excerpt'
+  const markdown = useMemo(() => 'content' in note && !deferred
+    ? markdownBody(note.content, note.images, vault, note.path)
+    : { content: excerpt(note), images: note.images }, [note, vault, deferred])
   const [nearby, setNearby] = useState(!mobile)
   const bodyRef = useRef<HTMLDivElement>(null)
 
   // The desktop grid already removes offscreen cards. Only the phone feed
   // needs a separate intersection check for its collapsible rows.
-  const hasBody = 'content' in note ? /\S/.test(markdown.content) : note.contentLength > 0
+  const hasBody = deferred ? (markdown.content.length || markdown.images.length) > 0
+    : 'content' in note ? /\S/.test(markdown.content) : note.contentLength > 0
   useLayoutEffect(() => {
     const body = bodyRef.current
     // The keyboard can pan the inert feed behind a document. Resume with
@@ -43,7 +56,7 @@ export function useMarkdownPreview(note: NoteEntry, expanded: boolean, searchQue
     const observer = new IntersectionObserver(entries => {
       const visible = entries.at(-1)?.isIntersecting ?? false
       if (!visible && body.firstElementChild) {
-        if (body.matches(':focus-within') || window.getSelection()?.containsNode(body, true)) return
+        if (body.matches(':focus-within') || textSelectionIn(body)) return
         body.style.setProperty('--cn-preview-height', `${body.getBoundingClientRect().height}px`)
       }
       setNearby(visible)
@@ -54,21 +67,21 @@ export function useMarkdownPreview(note: NoteEntry, expanded: boolean, searchQue
 
   const [loaded, setLoaded] = useState<LoadedPreview>()
   const preview = useMemo(() => {
-    if (!nearby || expanded || !('content' in note)) return
+    if (!nearby || mode !== 'preview' || !('content' in note)) return
     return loaded?.note === note ? loaded.preview : cachedPreview(note, markdown.content, loaded)
-  }, [expanded, nearby, loaded, note, markdown])
+  }, [mode, nearby, loaded, note, markdown])
   if (preview && loaded?.note !== note && 'content' in note) setLoaded({ note, content: markdown.content, preview })
   useEffect(() => {
-    if (preview || !nearby || expanded || !('content' in note)) return
+    if (preview || !nearby || mode !== 'preview' || !('content' in note)) return
     return requestPreview(note, markdown.content, preview => setLoaded({ note, content: markdown.content, preview }))
-  }, [expanded, nearby, preview, note, markdown])
+  }, [mode, nearby, preview, note, markdown])
 
   // Highlight rendered text, including CodeMirror, without mutating either
   // editor's DOM or putting a mark in the Markdown.
   useEffect(() => {
     const body = bodyRef.current
     const needle = searchQuery.trim()
-    if (!body || !needle || !CSS.highlights || !(expanded || nearby)) return
+    if (!body || !needle || !CSS.highlights || !(mode === 'expanded' || nearby)) return
     const matches = CSS.highlights.get('cn-search') ?? new Highlight()
     CSS.highlights.set('cn-search', matches)
     const pattern = searchPattern(needle)
@@ -98,7 +111,7 @@ export function useMarkdownPreview(note: NoteEntry, expanded: boolean, searchQue
       observer.disconnect()
       clear()
     }
-  }, [searchQuery, hasBody, expanded, nearby])
+  }, [searchQuery, hasBody, mode, nearby])
 
   return { bodyRef, hasBody, preview, markdown }
 }

@@ -10,13 +10,19 @@ interface PreviewJob {
   ready: (preview: MarkdownPreview) => void
 }
 interface OpenJob {
+  type: 'open'
   content: string
   ready: (tree?: MarkdownTree) => void
+}
+interface ReadJob {
+  type: 'read'
+  content: string
+  ready: (preview?: MarkdownPreview) => void
 }
 
 const cache = new ByteCache<Note, MarkdownPreview>(12 * 1024 * 1024)
 const waiting = new Set<PreviewJob>()
-const opening = new Set<OpenJob>()
+const opening = new Set<OpenJob | ReadJob>()
 let worker: Worker | null | undefined
 let busy = false
 
@@ -34,14 +40,15 @@ function processNext() {
   busy = true
   const request: PreviewRequest = 'note' in job
     ? { type: 'preview', title: job.note.title, content: job.content }
-    : { type: 'open', content: job.content }
+    : { type: job.type, content: job.content }
 
   const finish = (result?: MarkdownPreview | MarkdownTree) => {
     busy = false
     if ('note' in job) {
       if (waiting.delete(job) && result && 'blocks' in result) job.ready(remember(job.note, result))
     } else if (opening.delete(job)) {
-      job.ready(result && 'children' in result ? result : undefined)
+      if (job.type === 'read') job.ready(result && 'blocks' in result ? result : undefined)
+      else job.ready(result && 'children' in result ? result : undefined)
     }
     processNext()
   }
@@ -93,26 +100,43 @@ export function requestPreview(note: Note, content: string, ready: PreviewJob['r
   return () => { waiting.delete(job) }
 }
 
-// At most one gesture is speculative. The body itself identifies its version,
-// even for a local edit with no disk revision. Small notes parse synchronously.
-let prepared: (OpenJob & { result: Promise<MarkdownTree | undefined> }) | undefined
-export function prepareDocument(content: string) {
+// Only pointer gestures are speculative. Keep a single reading projection,
+// keyed by the exact source including any projected legacy gallery.
+let prepared: (ReadJob & { result: Promise<MarkdownPreview | undefined> }) | undefined
+export function prepareReading(content: string) {
   if (prepared?.content === content) return prepared.result
-  // Only a pointer gesture can be superseded. Once an editor takes the
-  // promise, its job remains in the queue until the worker replies.
   if (prepared && opening.delete(prepared)) prepared.ready()
   prepared = undefined
   if (content.length < previewCharacters || worker === null) return
-  let ready!: OpenJob['ready']
-  const result = new Promise<MarkdownTree | undefined>(resolve => { ready = resolve })
-  prepared = { content, result, ready }
+  let ready!: ReadJob['ready']
+  const result = new Promise<MarkdownPreview | undefined>(resolve => { ready = resolve })
+  prepared = { type: 'read', content, result, ready }
   opening.add(prepared)
   processNext()
   return result
 }
 
 export function takeDocument(content: string) {
-  const result = prepareDocument(content)
-  if (result) prepared = undefined
-  return result
+  if (content.length < previewCharacters || worker === null) return
+  // Each editor owns its copy. Milkdown transforms the tree in place.
+  return new Promise<MarkdownTree | undefined>(ready => {
+    opening.add({ type: 'open', content, ready })
+    processNext()
+  })
+}
+
+// A cached worker result can resolve in the same task as the opening
+// click. Paint the available text before mounting a large document. A
+// background webview may suspend animation frames while saving.
+export function afterOpeningPaint() {
+  return new Promise<void>(resolve => {
+    const frame = requestAnimationFrame(() => {
+      window.clearTimeout(fallback)
+      window.setTimeout(resolve)
+    })
+    const fallback = window.setTimeout(() => {
+      cancelAnimationFrame(frame)
+      resolve()
+    }, 80)
+  })
 }

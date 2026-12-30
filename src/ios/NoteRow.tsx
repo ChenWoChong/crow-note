@@ -7,6 +7,7 @@ import { clipPreviewControls, useMarkdownPreview } from '../hooks/useMarkdownPre
 import { dayKey } from '../lib/noteDate'
 import { noteContainsImages } from '../lib/markdownIndex'
 import { getNoteSurface, stripMarkdownSyntax } from '../lib/notes'
+import { textSelectionIn } from '../lib/shortcuts'
 import type { Note } from '../types/note'
 import { Photos } from './Photos'
 
@@ -25,7 +26,7 @@ export const NoteRow = memo(function NoteRow({ note, covered, open }: {
   const [expanded, setExpanded] = useState(false)
   const [clipped, setClipped] = useState<'body' | 'other' | null>(null)
   const card = useRef<HTMLElement>(null)
-  const { bodyRef, preview, hasBody, markdown: body } = useMarkdownPreview(note, expanded, '', covered)
+  const { bodyRef, preview, hasBody, markdown: body } = useMarkdownPreview(note, expanded ? 'expanded' : 'preview', '', covered)
   const plain = stripMarkdownSyntax(note.content).slice(0, 240)
   const { ref: tags, visible, hidden } = useLabelLimit(note.labels, expanded ? 0 : 2)
   const canExpand = expanded || clipped || hidden > 0 || preview?.clipped
@@ -67,8 +68,7 @@ export const NoteRow = memo(function NoteRow({ note, covered, open }: {
       data-expanded={expanded} data-clipped={clipped} style={{ backgroundColor: getNoteSurface(note.color) }}
       onClick={event => {
         if ((event.target as Element).closest('button, a, img')) return
-        const selection = window.getSelection()
-        if (!selection?.isCollapsed && selection?.anchorNode && event.currentTarget.contains(selection.anchorNode)) return
+        if (textSelectionIn(event.currentTarget)) return
         open(note)
       }}>
       <button className="cn-ios-open" aria-label={label} onClick={() => open(note)}>

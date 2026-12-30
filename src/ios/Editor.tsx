@@ -100,7 +100,7 @@ export function Editor({ vault, note, initial, close }: EditorProps) {
           <NoteMilkdown ref={editor} mobile notePath={note?.path} initialValue={markdown.content}
             externalVersion={externalVersion}
             autoFocus={!note} placeholder="写下此刻的想法…"
-            onChange={content => change({ content, images: markdown.images })} />
+            onChange={content => change(markdown.edit(content))} />
           {markdown.images.length > 0 && <Photos images={markdown.images} />}
         </div>
       </div>

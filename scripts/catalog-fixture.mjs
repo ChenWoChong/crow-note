@@ -109,7 +109,8 @@ export async function measureInteractions({ rounds, saveKey }) {
 
   const pane = one('.cn-main')
   const sheet = '.cn-card-sheet'
-  const editable = sheet + ' .ProseMirror'
+  const reading = sheet + ' .cn-reading .ProseMirror'
+  const editable = sheet + ' .ProseMirror[contenteditable="true"]'
   const scratch = 'crow-note:drafts-v1:/test/notes'
   const records = []
   const typing = []
@@ -122,15 +123,20 @@ export async function measureInteractions({ rounds, saveKey }) {
     const click = performance.now()
     title.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerType: 'mouse', isPrimary: true, button: 0 }))
     title.click()
-    const visible = await until(() => one(sheet + ' .cn-opening-excerpt, ' + editable)?.textContent.includes('原文 ' + id),
+    const visible = await until(() => one(sheet + ' .cn-opening-excerpt, ' + reading)?.textContent.includes('原文 ' + id),
       '正文首屏')
-    const input = () => document.activeElement.matches(sheet + ' .cn-opening-input, ' + editable)
-    const accepts = input() ? visible : await until(input, '接收输入')
-    const ready = () => document.activeElement.matches(editable)
-    const full = ready() ? accepts : await until(ready, '全文焦点')
     await new Promise(resolve => setTimeout(resolve, 210))
-    let save
+    if (one(editable) || !one(reading) || probe.writes.length !== writes) throw new Error('点击卡片应只阅读')
+    let save, accepts, full
     if (change) {
+      const target = one(reading + ' p')
+      const rect = target.getBoundingClientRect()
+      const request = performance.now()
+      target.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: rect.left + 3, clientY: rect.top + 8 }))
+      const input = () => document.activeElement.matches(sheet + ' .cn-opening-input, ' + editable)
+      accepts = await until(input, '接收输入') - request
+      const ready = () => document.activeElement.matches(editable)
+      full = ready() ? accepts : await until(ready, '全文焦点') - request
       const paragraph = one(editable + ' p')
       getSelection().collapse(paragraph, 0)
       await frame()
@@ -158,7 +164,7 @@ export async function measureInteractions({ rounds, saveKey }) {
       if (last.id !== id || !last.content.includes('改'.repeat(12) + '终') ||
         !last.content.includes('文末 ' + id)) throw new Error('关闭前未保存完整版本')
     }
-    records.push({ id, visible: visible - click, accepts: accepts - click, full: full - click, save, close: back - close })
+    records.push({ id, visible: visible - click, accepts, full, save, close: back - close })
     await new Promise(resolve => setTimeout(resolve, 260))
   }
   for (let round = 0; round < rounds; round++) {

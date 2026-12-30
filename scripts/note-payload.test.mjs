@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { noteFields, savePayload } from '../src/lib/notePayload.ts'
+import { noteFields, sameNoteFields, savePayload } from '../src/lib/notePayload.ts'
 
 const fields = {
   title: '旧标题', content: '- [ ] 保留', labels: ['甲'], images: ['图.png'],
@@ -25,4 +25,13 @@ test('恢复副本不继承原件身份或草稿位置，只有新建且未指�
   assert.equal(savePayload(copy).order, -123)
   assert.equal(savePayload({ ...copy, order: null }).order, null)
   assert.equal(savePayload({ ...draft, order: undefined }).order, null)
+})
+
+test('按实际值比较全部笔记字段，数组副本相同，图片及标签顺序变化不同', () => {
+  const note = { ...fields, labels: ['甲', '乙'], images: ['一', '二'] }
+  assert.ok(sameNoteFields(note, structuredClone(note)))
+  for (const [key, value] of Object.entries(note)) {
+    const different = Array.isArray(value) ? value.toReversed() : typeof value === 'string' ? value + ' ' : !value
+    assert.equal(sameNoteFields(note, { ...note, [key]: different }), false, key)
+  }
 })

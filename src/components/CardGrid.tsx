@@ -1,17 +1,25 @@
-import { useCallback, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { useScrollWindow } from '../hooks/useScrollWindow'
-import { cardsBetween, layoutCards, type CardLayout } from '../lib/cardLayout'
+import { createContext, useCallback, useContext, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { revealNote, scrollFrame, useNoteRange, useScrollWindow } from '../hooks/useScrollWindow'
+import { cardsBetween, layoutCards, promoteCards, windowCards, type CardLayout, type CardStage } from '../lib/cardLayout'
+import { contentLength } from '../lib/notes'
 import type { NoteEntry } from '../types/note'
 
 interface CardGridProps {
   notes: NoteEntry[]
   focusedId: string | null
   register: (grid: HTMLElement, layout: CardLayout, notes: NoteEntry[]) => () => void
-  renderCard: (note: NoteEntry, reservedHeight: number, jumping: boolean) => ReactNode
+  renderCard: (note: NoteEntry, slot: CardSlotProps) => ReactNode
+}
+
+export interface CardSlotProps {
+  index: number
+  reservedHeight: number
+  stage: CardStage
+  onMeasure: (index: number, path: string, height: number) => void
 }
 
 function estimate(note: NoteEntry) {
-  const body = Math.min(360, Math.ceil(('content' in note ? note.content.length : note.contentLength) / 18) * 26)
+  const body = Math.min(360, Math.ceil(contentLength(note) / 18) * 26)
   return Math.max(120, body + (note.title ? 106 : 70))
 }
 
@@ -30,11 +38,41 @@ function sizesFor(notes: NoteEntry[], previous?: Sizes): Sizes {
   return { notes, heights }
 }
 
+const Viewport = createContext<ReturnType<typeof useScrollWindow> | null>(null)
+
+// Keep section headers and all lanes on the same sticky layer. Each section
+// retains its own layout coordinates for selection and keyboard navigation.
+export function CardViewport({ children }: { children: ReactNode }) {
+  const track = useRef<HTMLDivElement>(null)
+  const sections = useRef<HTMLDivElement>(null)
+  const range = useScrollWindow(track)
+  const [extent, setExtent] = useState(0)
+  useLayoutEffect(() => {
+    const content = sections.current!
+    const measure = () => setExtent(content.offsetHeight)
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(content)
+    return () => observer.disconnect()
+  }, [])
+  const frame = scrollFrame(range, extent)
+  return (
+    <div className="cn-notes-container" ref={track} style={frame.track}>
+      <div className="cn-scroll-window" style={frame.layer}>
+        <div className="cn-card-sections" ref={sections} style={{ top: -frame.origin }}>
+          <Viewport value={range}>{children}</Viewport>
+        </div>
+      </div>
+    </div>
+  )
+}
+
 export function CardGrid({ notes, focusedId, register, renderCard }: CardGridProps) {
   const gridRef = useRef<HTMLDivElement>(null)
-  const range = useScrollWindow(gridRef, notes, focusedId)
-  const [geometry, setGeometry] = useState({ columns: 1, width: 0, gap: 0 })
-  const { columns, width, gap } = geometry
+  const [geometry, setGeometry] = useState({ columns: 1, width: 0, gap: 0, offset: 0 })
+  const { columns, width, gap, offset } = geometry
+  const viewport = useContext(Viewport)!
+  const range = useNoteRange(viewport, notes, focusedId, offset)
   const [sizes, setSizes] = useState(() => sizesFor(notes))
   const current = notes === sizes.notes ? sizes : sizesFor(notes, sizes)
   if (current !== sizes) setSizes(current)
@@ -48,45 +86,40 @@ export function CardGrid({ notes, focusedId, register, renderCard }: CardGridPro
       const tracks = style.gridTemplateColumns.split(' ')
       const width = parseFloat(tracks[0])
       const gap = parseFloat(style.columnGap)
+      const offset = grid.offsetTop
       if (!width) return
-      setGeometry(old => old.width === width && old.columns === tracks.length && old.gap === gap
-        ? old : { columns: tracks.length, width, gap })
+      setGeometry(old => old.width === width && old.columns === tracks.length && old.gap === gap && old.offset === offset
+        ? old : { columns: tracks.length, width, gap, offset })
     }
     measure()
     const resize = new ResizeObserver(measure)
     resize.observe(grid)
+    // A preceding section may fold or change height without resizing this grid.
+    resize.observe(grid.closest('.cn-card-sections')!)
     return () => resize.disconnect()
-  }, [])
+  }, [notes])
 
-  const cells = useMemo(() => new ResizeObserver(entries => {
-    const updates = entries.flatMap(({ target, contentRect: { height } }) => {
-      if (!height || target.querySelector('.cn-card-excerpt')) return []
-      const { index, path } = (target as HTMLElement).dataset
-      return [{ index: Number(index), path, height }]
-    })
-    if (!updates.length) return
+  const onMeasure = useCallback((index: number, path: string, height: number) => {
+    if (!height) return
     setSizes(previous => {
-      let heights = previous.heights
-      for (const { index, path, height } of updates) {
-        if (previous.notes[index]?.path !== path || heights[index] === height) continue
-        if (heights === previous.heights) heights = heights.slice()
-        heights[index] = height
-      }
-      return heights === previous.heights ? previous : { notes: previous.notes, heights }
+      if (previous.notes[index]?.path !== path || previous.heights[index] === height) return previous
+      const heights = previous.heights.slice()
+      heights[index] = height
+      return { notes: previous.notes, heights }
     })
-  }), [])
-  const observe = useCallback((el: HTMLDivElement | null) => {
-    if (!el) return
-    cells.observe(el)
-    return () => cells.unobserve(el)
-  }, [cells])
+  }, [])
 
   useLayoutEffect(() => {
     const grid = gridRef.current!
     const pane = grid.closest<HTMLElement>('.cn-main')!
     const old = previous.current
     previous.current = { notes, layout }
-    if (old?.notes === notes && old.layout.width && pane.scrollTop > 0) {
+    const target = document.activeElement
+    if (target instanceof HTMLElement && target.hasAttribute('data-keyboard-anchor') && grid.contains(target)) {
+      // Apply the new layout and reveal the destination in the same frame.
+      // The first visible card can move independently in a different lane.
+      revealNote(target)
+    } else if (old?.notes === notes && old.layout.width && pane.scrollTop > 0) {
       // Keep the first visible note at its old screen coordinate when a
       // previously unknown height above it is replaced by a real measurement.
       const top = pane.getBoundingClientRect().top - grid.getBoundingClientRect().top
@@ -98,14 +131,23 @@ export function CardGrid({ notes, focusedId, register, renderCard }: CardGridPro
     return register(grid, layout, notes)
   }, [layout, notes, register])
 
-  const visible = new Set(range.retained)
-  for (const index of cardsBetween(layout, range.start, range.end)) visible.add(index)
+  const [previousWindow, setWindow] = useState(() => windowCards(layout, range, notes))
+  const visible = previousWindow.layout === layout && previousWindow.range === range
+    ? previousWindow : windowCards(layout, range, notes, previousWindow)
+  if (visible !== previousWindow) setWindow(visible)
+  useLayoutEffect(() => {
+    if (!visible.pending.length) return
+    const frame = requestAnimationFrame(() => setWindow(current =>
+      current === visible ? promoteCards(current) : current))
+    return () => cancelAnimationFrame(frame)
+  }, [visible])
+
   return (
     <div className="cn-masonry" ref={gridRef} style={{ height: layout.height }}>
-      {width > 0 && [...visible].sort((a, b) => a - b).map(i => (
-        <div className="cn-masonry-cell" key={notes[i].path} data-path={notes[i].path} data-index={i} ref={range.jumping ? undefined : observe}
+      {width > 0 && visible.cards.map(({ index: i, key, stage }) => (
+        <div className="cn-masonry-cell" key={key}
           style={{ top: layout.top[i], gridColumn: (layout.column[i] + 1) + ' / span 1' }}>
-          {renderCard(notes[i], layout.heights[i], range.jumping && !range.retained.has(i))}
+          {renderCard(notes[i], { index: i, reservedHeight: layout.heights[i], stage, onMeasure })}
         </div>
       ))}
     </div>

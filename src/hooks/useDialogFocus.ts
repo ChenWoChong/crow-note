@@ -28,7 +28,9 @@ export function useDialogFocus(ref: RefObject<HTMLElement | null>, enabled = tru
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || isComposing(event) || (event.key !== 'Tab' && event.key !== 'Escape')) return
       // A confirmation can sit above the label editor or the document reader.
-      const dialogs = document.querySelectorAll('[aria-modal="true"]')
+      // HTMLDialogElement.close() removes open synchronously, while its
+      // close event (and React unmount) can follow the next Escape key.
+      const dialogs = document.querySelectorAll('[aria-modal="true"]:not(dialog:not([open]))')
       if (dialogs[dialogs.length - 1] !== dialog) return
       if (event.key === 'Escape') return escape(event)
       const controls = targets()
@@ -44,7 +46,9 @@ export function useDialogFocus(ref: RefObject<HTMLElement | null>, enabled = tru
     document.addEventListener('keydown', onKeyDown)
     return () => {
       document.removeEventListener('keydown', onKeyDown)
-      if (!(previous instanceof HTMLElement) || previous === document.body || !previous.isConnected) return
+      // The workspace is still inert while a sheet unmounts. Its owner
+      // restores the card after commit, when focus can actually move.
+      if (!(previous instanceof HTMLElement) || previous === document.body || !previous.isConnected || previous.closest('[inert]')) return
       previous.focus({ preventScroll: true })
       if (selection && range && previous.contains(range.commonAncestorContainer)) {
         const { startContainer, startOffset, endContainer, endOffset } = range

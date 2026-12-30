@@ -7,6 +7,23 @@ import type { EditorView } from '@milkdown/kit/prose/view'
 import { $remark, $view } from '@milkdown/kit/utils'
 import { taskOffset } from './markdownIndex'
 
+// The DOM may contain only a few chapters. Resolve the checkbox against
+// the same complete document that owns undo history, including nested tasks.
+export function taskPosition(doc: ProseNode, index: number) {
+  let position: number | undefined
+  doc.descendants((node, pos) => {
+    if (position != null) return false
+    if (node.attrs.checked != null && index-- === 0) position = pos
+  })
+  return position
+}
+
+export function toggleTaskAt(view: EditorView, pos: number) {
+  const checked = view.state.doc.nodeAt(pos)?.attrs.checked
+  if (checked == null || !view.editable) return
+  view.dispatch(closeHistory(view.state.tr).setNodeAttribute(pos, 'checked', !checked))
+}
+
 export function taskListPlugins(mobile: boolean) {
   const emptyTasks = $remark('emptyTasks', () => () => (tree, file) => {
     const source = file.toString()
@@ -69,12 +86,9 @@ export function taskListPlugins(mobile: boolean) {
     }
     toggle.onclick = () => {
       const pos = getPos()
-      if (pos == null) return
-      if (view.editable) {
-        const checked = view.state.doc.nodeAt(pos)?.attrs.checked
-        view.dispatch(closeHistory(view.state.tr).setNodeAttribute(pos, 'checked', !checked))
-        view.focus()
-      }
+      if (pos == null || !view.editable) return
+      toggleTaskAt(view, pos)
+      view.focus()
     }
     const contentDOM = document.createElement('div')
     dom.className = 'cn-md-task'

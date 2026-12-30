@@ -79,6 +79,11 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
 
 // A portalled menu can be visible for a frame before it receives focus.
 // During that frame Escape still belongs to it, not to the editor behind it.
+export function textSelectionIn(element: Element) {
+  const selection = window.getSelection()
+  if (selection && !selection.isCollapsed && selection.containsNode(element, true)) return selection
+}
+
 export function isEditorMenuTarget(target: EventTarget | null) {
   return target instanceof Element && !!target.closest('.cn-popover, .cn-markdown [aria-expanded="true"]')
 }

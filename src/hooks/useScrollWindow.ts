@@ -1,27 +1,80 @@
 import { useLayoutEffect, useMemo, useState, type RefObject } from 'react'
 import { flushSync } from 'react-dom'
 
-// Track the viewport in the coordinate space of a single section. The outer
-// buffer lets native scrolling run without a React update for every pixel.
-export function useScrollWindow(ref: RefObject<HTMLElement | null>, notes: { id: string }[], focusedId: string | null) {
-  const [range, setRange] = useState({ start: 0, end: 0, keep: [] as string[], jumping: false })
+// WebKit can discard pixels just beyond the viewport even when the DOM
+// already contains several screens of cards. Bound unreported movement
+// separately from the larger buffer used to fetch and render those cards.
+const paintMargin = 32
+
+export function scrollFrame({ top, height }: { top: number, height: number }, extent: number) {
+  const size = Math.min(height, extent)
+  const origin = Math.max(0, Math.min(top, extent - size))
+  return {
+    origin,
+    track: { height: extent, gridTemplateRows: origin + 'px minmax(0, 1fr)' },
+    layer: { height: size },
+  }
+}
+
+// During a jump the browser can still be holding the previous window at
+// the edge. Measure against its normal grid row for keyboard navigation.
+// Restore the sticky bounds before paint, including for a second jump.
+export function revealNote(target: HTMLElement) {
+  const layer = target.closest<HTMLElement>('.cn-scroll-window')
+  const bounds = layer?.style.insetBlock
+  if (layer && bounds) layer.style.insetBlock = 'auto'
+  target.scrollIntoView({ block: 'nearest' })
+  if (layer && bounds) layer.style.insetBlock = bounds
+}
+
+// A single pane can include pinned, regular and archived groups. All groups
+// move together, even when a fling crosses more than one section at once.
+export function useScrollWindow(ref: RefObject<HTMLElement | null>) {
+  const [range, setRange] = useState({
+    start: 0, end: 0, top: 0, height: 0, direction: 0, moving: false, jumping: false, keep: [] as string[],
+  })
   useLayoutEffect(() => {
-    const section = ref.current
-    const pane = section?.closest<HTMLElement>('[data-scrollbar]')
-    if (!section || !pane) return
-    let previous = -Infinity
+    const track = ref.current
+    const pane = track?.closest<HTMLElement>('[data-scrollbar]')
+    const layer = track?.querySelector<HTMLElement>('.cn-scroll-window')
+    if (!track || !pane || !layer) return
+    const style = getComputedStyle(pane)
+    let previous = 0
     let previousHeight = 0
     let resume: number | undefined
-    const measure = () => {
+    let settled: typeof range | undefined
+    const schedulePreview = () => {
+      window.clearTimeout(resume)
+      if (!settled) return
+      resume = window.setTimeout(() => {
+        if (settled) setRange(settled)
+        settled = undefined
+      }, 70)
+    }
+    const measure = (event?: Event) => {
       const height = pane.clientHeight
-      const top = section === pane ? pane.scrollTop
-        : pane.getBoundingClientRect().top - section.getBoundingClientRect().top
+      const top = track === pane ? pane.scrollTop
+        : pane.getBoundingClientRect().top - track.getBoundingClientRect().top
       const buffer = Math.max(320, height * .7)
       const distance = Math.abs(previous - top)
-      if (previousHeight === height && distance < buffer / 3) return
-      // A resize callback can see a new scroll position before the scroll
-      // event, especially as the first previews replace their estimates.
-      const jump = !!previousHeight && distance > buffer
+      const update = previousHeight !== height || distance >= buffer / 3
+      // Recenter the sticky limits even between React commits. Keep both
+      // edges relative to the last painted rows, excluding the pane's padding.
+      const offset = Math.max(0, update ? top : previous) - top
+      const start = offset - paintMargin - parseFloat(style.paddingTop)
+      const end = -offset - paintMargin - parseFloat(style.paddingBottom)
+      layer.style.insetBlock = start + 'px ' + end + 'px'
+      if (!update) {
+        // Short deltas still belong to the same gesture. Don't replace
+        // the visible excerpts until the last scroll event has settled.
+        if (event && settled) schedulePreview()
+        return
+      }
+      // ResizeObserver can fire when the composer or a section folds. Only
+      // commit synchronously for scrolling to avoid a resize feedback loop.
+      const moving = event?.type === 'scroll' && previousHeight > 0 && distance >= buffer / 3
+      const direction = moving ? Math.sign(top - previous) : 0
+      const jumping = moving && distance > buffer
       previous = top
       previousHeight = height
       const keep: string[] = []
@@ -29,28 +82,25 @@ export function useScrollWindow(ref: RefObject<HTMLElement | null>, notes: { id:
       if (selection && !selection.isCollapsed) {
         for (const node of [selection.anchorNode, selection.focusNode]) {
           const item = node?.parentElement?.closest<HTMLElement>('[data-note-id]')
-          if (item && section.contains(item)) keep.push(item.dataset.noteId!)
+          if (item && track.contains(item)) keep.push(item.dataset.noteId!)
         }
       }
-      for (const item of section.querySelectorAll<HTMLElement>('[data-note-id]:is(:focus-within,.has-popover)')) {
+      for (const item of track.querySelectorAll<HTMLElement>('[data-note-id]:is(:focus-within,:active,.has-popover,[data-lifted])')) {
         keep.push(item.dataset.noteId!)
       }
-      const next = { start: top - buffer, end: top + height + buffer, keep, jumping: false }
-      window.clearTimeout(resume)
-      // A scrollbar drag can leave every mounted card behind in one frame.
-      // Commit real titles and excerpts before paint. Read bodies only at rest.
-      if (!jump) return setRange(next)
-      flushSync(() => setRange({ start: top - buffer / 3, end: top + height + buffer / 3, keep, jumping: true }))
-      resume = window.setTimeout(() => setRange(next), 80)
+      const next = { start: top - buffer, end: top + height + buffer, top, height, direction, keep, moving, jumping }
+      // Commit new coordinates together with their content. A scrollbar
+      // jump can leave every mounted row behind, so narrow the range first.
+      if (moving) flushSync(() => setRange(jumping
+        ? { ...next, start: top - buffer / 3, end: top + height + buffer / 3 } : next))
+      else setRange(next)
+      settled = moving ? { ...next, moving: false, jumping: false } : undefined
+      schedulePreview()
     }
     measure()
-    const observer = new ResizeObserver(measure)
+    const observer = new ResizeObserver(() => measure())
     observer.observe(pane)
-    if (pane !== section) {
-      observer.observe(section)
-      // An earlier section (e.g. pinned notes) can move this one without resizing it.
-      if (section.parentElement?.parentElement) observer.observe(section.parentElement.parentElement)
-    }
+    if (pane !== track) observer.observe(track)
     pane.addEventListener('scroll', measure, { passive: true })
     return () => {
       observer.disconnect()
@@ -58,12 +108,19 @@ export function useScrollWindow(ref: RefObject<HTMLElement | null>, notes: { id:
       pane.removeEventListener('scroll', measure)
     }
   }, [ref])
-  // The parent can focus a distant Home/End target immediately after commit.
+  return range
+}
+
+export function useNoteRange(viewport: ReturnType<typeof useScrollWindow>, notes: { id: string }[],
+  focusedId: string | null, offset = 0) {
   const byId = useMemo(() => new Map(notes.map((note, i) => [note.id, i])), [notes])
-  const retained = new Set<number>()
-  for (const id of [...range.keep, focusedId]) {
-    const index = id && byId.get(id)
-    if (typeof index === 'number') retained.add(index)
-  }
-  return { start: range.start, end: range.end, retained, jumping: range.jumping }
+  return useMemo(() => {
+    const retained = new Set<number>()
+    for (const id of [...viewport.keep, focusedId]) {
+      const index = id && byId.get(id)
+      if (typeof index === 'number') retained.add(index)
+    }
+    const { start, end, top } = viewport
+    return { ...viewport, start: start - offset, end: end - offset, top: top - offset, retained }
+  }, [viewport, byId, focusedId, offset])
 }
